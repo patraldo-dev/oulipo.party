@@ -383,6 +383,8 @@ export async function roundView(db, row, draft, { purse = null } = {}) {
         pays: contractPays(row.rope_count, pot),
         craft: row.craft === null || row.craft === undefined ? null : Number(row.craft),
         jailbreak: row.hostage_bonus === null || row.hostage_bonus === undefined ? null : Number(row.hostage_bonus),
+        echoHits: row.echo_hits === null || row.echo_hits === undefined ? null : Number(row.echo_hits),
+        echoBonus: row.echo_bonus === null || row.echo_bonus === undefined ? null : Number(row.echo_bonus),
         wagers: (await readRoundWagers(db, String(row.id))).map((wager) => ({
             word: String(wager.word_form),
             side: String(wager.side),
@@ -465,20 +467,39 @@ export async function lockDuel(db, ai, { userId, locale, day, story, ropes }) {
     // only — a miss costs nothing but its slot — rounded to points once.
     const pot = potFor(countWords(story));
     const craft = await gradeCraft(ai, /** @type {Lang} */ (locale), /** @type {string} */ (story));
-    const score = wagerScore(verdict.hits, wanted.length, pot, craft);
+
+    // The echo: the pieces this member already unlocked today showed their
+    // words, and Gulliver repeats about a third of his vocabulary on the same
+    // prompt. A sent word he had written before, hitting again, earns its
+    // bonus — knowledge earned in an earlier round, spent in this one.
+    const { results: earlierPieces } = await db
+        .prepare(
+            `SELECT d.content
+               FROM oulipo_duel_rounds r JOIN oulipo_duel_drafts d ON d.id = r.draft_id
+              WHERE r.user_id = ? AND r.duel_date = ? AND r.status = 'locked'`
+        )
+        .bind(userId, day)
+        .all();
+    const echoKeys = new Set();
+    for (const row of earlierPieces ?? []) {
+        for (const type of analyze(String(row.content), locale, policy).types) echoKeys.add(type.key);
+    }
+    const echoHits = verdict.ropes.filter((rope) => rope.hit && echoKeys.has(rope.key)).length;
+    const echoBonus = echoHits * SIDE_BET.echoPays;
+    const score = wagerScore(verdict.hits, wanted.length, pot, craft) + echoBonus;
     const saved = await db
         .prepare(
             `UPDATE oulipo_duel_rounds
                 SET story = ?, policy = ?, ropes = ?, rope_count = ?, story_types = ?,
                     hits = ?, misses = ?, score = ?, muzzle_pct = ?, draft_tokens = ?,
-                    craft = ?, status = 'locked', locked_at = datetime('now'),
-                    updated_at = datetime('now')
-              WHERE id = ? AND status = 'writing'`
+                    craft = ?, echo_hits = ?, echo_bonus = ?, status = 'locked',
+                    locked_at = datetime('now'), updated_at = datetime('now')
+                  WHERE id = ? AND status = 'writing'`
         )
         .bind(
             story, JSON.stringify(policy), JSON.stringify(verdict.ropes), verdict.ropes.length, verdict.storyTypes,
             verdict.hits, verdict.misses, score, verdict.muzzlePct, verdict.draftTokens,
-            craft, String(open.id)
+            craft, echoHits, echoBonus, String(open.id)
         )
         .run();
     if (saved.meta?.changes !== 1) {
@@ -498,7 +519,7 @@ export async function lockDuel(db, ai, { userId, locale, day, story, ropes }) {
             .bind(
                 crypto.randomUUID(), String(open.id), userId, locale, day,
                 rope.key, rope.forms[0] ?? rope.key,
-                hers.has(rope.key) ? 'prompt' : 'other',
+                hers.has(rope.key) ? 'prompt' : echoKeys.has(rope.key) ? 'echo' : 'other',
                 rope.hit ? 1 : 0, wanted.length, contractPays(wanted.length, pot)
             )
             .run();

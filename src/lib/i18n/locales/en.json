@@ -240,5 +240,6 @@
   "duel.jailbreak": "Jailbreak +{n}: he smuggled {m} of your hostages back into his rewrite.",
   "duel.streak": "Streak: {n} days",
   "duel.streak_one": "Streak: 1 day",
-  "duel.sent_tile": "Sent"
+  "duel.sent_tile": "Sent",
+  "duel.echo_line": "Echo +{n}: {m} words he had written before found their way into this piece."
 }

@@ -240,5 +240,6 @@
   "duel.jailbreak": "Fuga +{n}: contrabandeó {m} de tus rehenes en su reescritura.",
   "duel.streak": "Racha: {n} días",
   "duel.streak_one": "Racha: 1 día",
-  "duel.sent_tile": "Enviadas"
+  "duel.sent_tile": "Enviadas",
+  "duel.echo_line": "Eco +{n}: {m} palabras que él ya había escrito encontraron su camino a esta pieza."
 }

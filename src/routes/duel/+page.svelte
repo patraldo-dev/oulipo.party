@@ -227,6 +227,9 @@
             streak = streak > 0 ? streak : 1;
             rewrite();
             loadBoard();
+            // While the result is read, Gulliver writes the next piece: the
+            // next Play another round has nothing to wait for.
+            call('prepare', {}).catch(() => {});
         } else {
             notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
         }
@@ -493,6 +496,9 @@
             {/if}
             {#if round.craft !== null}
                 <p class="caption craft">{fill($t('duel.craft_line'), { stars: '✦'.repeat(round.craft + 1), name: $t(`duel.craft.${round.craft}`) })}</p>
+            {/if}
+            {#if round.echoBonus !== null && round.echoBonus > 0}
+                <p class="caption echo">{fill($t('duel.echo_line'), { n: round.echoBonus ?? 0, m: round.echoHits ?? 0 })}</p>
             {/if}
             {#if round.jailbreak !== null && round.jailbreak > 0}
                 <p class="caption jailbreak">{fill($t('duel.jailbreak'), { n: round.jailbreak, m: Math.round(round.jailbreak / 2) })}</p>

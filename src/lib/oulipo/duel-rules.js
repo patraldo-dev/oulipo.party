@@ -137,5 +137,12 @@ export const SIDE_BET = Object.freeze({
     /** What a new member's purse holds, so betting works on day one. */
     startPurse: 10,
     /** Each hit word she smuggles back into her rewrite pays its dividend. */
-    jailbreakPays: 2
+    jailbreakPays: 2,
+    /**
+     * The echo: a word Gulliver wrote in an earlier round today, revealed at
+     * its lock, weaving its way into a later round and hitting — pays this
+     * bonus on top of its share. He repeats about a third of his vocabulary
+     * on the same prompt; remembering what he showed is the skill.
+     */
+    echoPays: 2
 });

@@ -240,5 +240,6 @@
   "duel.jailbreak": "Évasion +{n} : il a fait passer {m} de tes otages dans sa réécriture.",
   "duel.streak": "Série : {n} jours",
   "duel.streak_one": "Série : 1 jour",
-  "duel.sent_tile": "Envoyés"
+  "duel.sent_tile": "Envoyés",
+  "duel.echo_line": "Écho +{n} : {m} mots qu’il avait déjà écrits se sont retrouvés dans cette pièce."
 }

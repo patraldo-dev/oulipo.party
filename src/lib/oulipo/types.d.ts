@@ -153,6 +153,10 @@ export interface RoundView {
     craft: number | null;
     /** Points paid back for hit words she smuggled into her rewrite; null until the rewrite settles. */
     jailbreak: number | null;
+    /** Hit words he had already written in an earlier round today; null for old rounds. */
+    echoHits: number | null;
+    /** What those echoing hits paid, already inside the score. */
+    echoBonus: number | null;
     /** The round's side bets, settled at lock. */
     wagers: WagerOutcome[];
     /** The member's purse when the view was made; null when nobody asked. */

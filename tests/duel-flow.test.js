@@ -491,6 +491,33 @@ test('one round ends, another begins: no once-a-day, and every round its own pie
     assert.equal((await readLatestLocked(db, 'player', DAY)).id, second.id);
 });
 
+test('a word he wrote in round one echoes into round two and pays again', async () => {
+    const db = await setup('es');
+    // Round one: his piece is 'La guardiana del faro miraba el mar…' —
+    // 'guardiana' is in it, and the lock reveals the piece.
+    const first = await lock(db, { ropes: ['padre'] });
+    // Round two: a fresh piece, which still carries 'guardiana' — he repeats
+    // himself — and the writer weaves the revealed word back in.
+    await prepareDuel(db, fakeAi(['La guardiana volvió al mar con la niebla.']), 'player', 'es', DAY);
+    const second = await lockDuel(db, fakeAi(), {
+        userId: 'player', locale: 'es', day: DAY, story: SCENES.es.story, ropes: ['guardiana', 'faro']
+    });
+    assert.equal(second.echoHits, 1, 'guardiana hit, and he had written it before');
+    assert.equal(second.echoBonus, SIDE_BET.echoPays);
+    const pot = potFor(countWords(SCENES.es.story));
+    // Two words sent share the pot; the echoing hit adds its bonus on top.
+    assert.equal(second.score, Math.round(pot / 2) + SIDE_BET.echoPays);
+    // The ledger names every word he had written before as an echo candidate —
+    // faro was in round one's piece too, though it missed this time.
+    const bands = db
+        .rows(`SELECT word_key, band FROM duel_ledger WHERE round_id = ? ORDER BY word_key`, second.id)
+        .map((row) => [row.word_key, row.band]);
+    assert.deepEqual(bands, [['faro', 'echo'], ['guardiana', 'echo']]);
+    // The first round's round had no earlier piece to echo from.
+    assert.equal(first.echoHits, 0);
+    assert.equal(first.echoBonus, 0);
+});
+
 test('the same round cannot be locked twice, even asked at once', async () => {
     const db = await setup('es');
     const ask = () =>
@@ -824,7 +851,8 @@ test('the board ranks by score, shows the name each member chose, and honours th
         return lockDuel(db, fakeAi(), { userId: id, locale: 'es', day: DAY, story: SCENES.es.story, ropes });
     };
     // pia plays twice: a four-word moon shot (3 hits, 1 miss), then a single
-    // word — which, hitting, pays the whole pot and stands as her best.
+    // word — which, hitting, pays the whole pot, and echoes (guardiana was in
+    // round one's piece, now revealed): +2 more. It stands as her best.
     await play('pia', SCENES.es.ropes);
     await play('pia', ['guardiana']);
     await play('ana', ['guardiana']);
@@ -833,7 +861,10 @@ test('the board ranks by score, shows the name each member chose, and honours th
 
     const pot = potFor(countWords(SCENES.es.story));
     const moonShot = Math.round((3 * pot) / 4);
-    const oneHit = pot;
+    // pia's second single hit echoes — guardiana was in her first round's
+    // piece, revealed. ana and shy never played a first round: no echo.
+    const oneHit = pot + SIDE_BET.echoPays;
+    const plainHit = pot;
     const piaBest = Math.max(moonShot, oneHit);
     const board = await getBoard(db, 'es', DAY, { userId: 'pia' });
     // shy asked not to appear on scoreboards, so shy does not, round or no round.
@@ -842,7 +873,7 @@ test('the board ranks by score, shows the name each member chose, and honours th
     const rows = board.map((row) => [row.name, row.score, row.mine]);
     assert.deepEqual(
         [...rows].sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
-        [['Pluma', piaBest, true], ['ana', oneHit, false], ['rio', 0, false]]
+        [['Pluma', oneHit, true], ['ana', plainHit, false], ['rio', 0, false]]
     );
     assert.deepEqual([...board.map((row) => row.mine)].sort(), [false, false, true]);
     assert.ok(!JSON.stringify(board).includes('shy'), 'an opt-out is an opt-out');
@@ -870,7 +901,7 @@ test('the board ranks by score, shows the name each member chose, and honours th
     // A member who changes their mind appears again.
     await db.prepare('UPDATE "user" SET show_in_scoreboard = 1 WHERE id = ?').bind('shy').run();
     const after = (await getBoard(db, 'es', DAY)).map((row) => `${row.name}:${row.score}`);
-    assert.deepEqual(after.slice(0, 3).sort(), [`Pluma:${piaBest}`, `ana:${oneHit}`, `shy:${oneHit}`]);
+    assert.deepEqual(after.slice(0, 3).sort(), [`Pluma:${oneHit}`, `ana:${plainHit}`, `shy:${plainHit}`]);
     assert.deepEqual(after.slice(3), ['rio:0']);
 });
 
