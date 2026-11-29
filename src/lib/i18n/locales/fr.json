@@ -75,7 +75,7 @@
   "duel.pick_one": "Choisis au moins un mot à envoyer : bouge le curseur ou touche un mot.",
   "duel.too_long": "Un duel accepte {n} mots au maximum. Recharge la page et renvoie : seuls les {n} premiers compteront.",
   "duel.choose_title": "Envoie tes mots",
-  "duel.choose_body": "Choisis des mots de ta propre pièce pour les lui interdire ; ceux du prompt sont grisés. Les mots sont dans l’ordre où tu les as écrits, et le curseur les prend du début : descends-le pour envoyer moins de mots et que chaque trouvaille paie plus. Touche un mot pour l’ajouter ou le retirer. Rien n’est envoyé avant que tu confirmes.",
+  "duel.choose_body": "Choisis des mots de ta propre pièce pour les lui interdire ; ceux du prompt sont grisés. Choisis comment le pari marche : dans l’ordre, un mot sur deux ou sur trois, ou par Fibonacci et les puissances de deux — puis le curseur dit combien. Rien n’est envoyé avant que tu confirmes.",
   "duel.ropes_count": "{n} mots choisis sur {total}",
   "duel.send_all": "Tout choisir",
   "duel.lock": "Envoyer et verrouiller",
@@ -242,5 +242,11 @@
   "duel.streak_one": "Série : 1 jour",
   "duel.sent_tile": "Envoyés",
   "duel.echo_line": "Écho +{n} : {m} mots qu’il avait déjà écrits se sont retrouvés dans cette pièce.",
-  "duel.tally": "Manches jouées : {n} · Points gagnés : {m}"
+  "duel.tally": "Manches jouées : {n} · Points gagnés : {m}",
+  "duel.pattern_label": "Comment le pari marche",
+  "duel.pattern.order": "Dans l’ordre",
+  "duel.pattern.every2": "Un mot sur deux",
+  "duel.pattern.every3": "Un mot sur trois",
+  "duel.pattern.fibonacci": "Fibonacci",
+  "duel.pattern.powers": "Puissances de deux"
 }

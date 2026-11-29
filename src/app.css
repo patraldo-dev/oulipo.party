@@ -787,6 +787,39 @@ html[data-theme='dark'] .game-page {
 .game-page .wager {
   font-weight: 600;
 }
+/* The stepping patterns: small toggles before the slider, and a pill that
+   names the standing one beside the count. */
+.game-page .patterns {
+  margin-top: 0.9rem;
+}
+.game-page .pattern {
+  border: 1.5px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 0.86rem;
+  padding: 0.3rem 0.8rem;
+  cursor: pointer;
+}
+.game-page .pattern:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.game-page .pattern.on {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.game-page .pattern-pill {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  border: 1.5px dashed var(--border);
+  border-radius: 999px;
+  padding: 0.2rem 0.7rem;
+}
 /* The spelling advice is not a failure: said in muted ink, not the red. */
 .game-page .notice.spell {
   color: var(--text-muted);

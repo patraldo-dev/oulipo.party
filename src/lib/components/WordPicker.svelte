@@ -11,6 +11,7 @@
     import GameIcon from '#lib/components/GameIcon.svelte';
     import { tierFor } from '#lib/oulipo/engine.js';
     import { DUEL, contractName } from '#lib/oulipo/duel-rules.js';
+    import { PATTERNS, patternPick } from '#lib/pattern.js';
 
     /**
      * @type {{
@@ -31,6 +32,9 @@
         children
     } = $props();
 
+    /** How the wager walks through the piece: in order, or by a stride. */
+    let pattern = $state(/** @type {import('#lib/pattern.js').Pattern} */ ('order'));
+
     /** Where the slider stands. */
     let target = $state(0);
     const chosenSet = $derived(new Set(chosen));
@@ -38,6 +42,12 @@
     /** The words there are to send: the piece's own words, never hers. */
     const sendable = $derived(candidates.filter((type) => !neutral.has(type.key)));
     const hers = $derived(candidates.length - sendable.length);
+    /**
+     * The walk: the sendable words, in the piece's order, stepped through the
+     * way the pattern says. The slider takes from the START of the walk, so
+     * the same count under a different pattern names different words.
+     */
+    const walked = $derived(patternPick(sendable, pattern));
 
     /**
      * How much of the piece is being sent, as the game names it: a thread, a
@@ -66,10 +76,18 @@
         }
     });
 
-    /** The slider takes the first `count` words that can be sent. @param {number} count */
+    // A new pattern keeps the wager — the standing count — and re-walks it:
+    // the same number of words, spread the new way.
+    $effect(() => {
+        if (target > 0) {
+            chosen = walked.slice(0, target).map((type) => type.key);
+        }
+    });
+
+    /** The slider takes the first `count` words of the walk. @param {number} count */
     function sendFirst(count) {
         target = count;
-        chosen = sendable.slice(0, count).map((type) => type.key);
+        chosen = walked.slice(0, count).map((type) => type.key);
     }
 
     /** @param {string} key */
@@ -83,6 +101,18 @@
 <section class="glass-surface card">
     <h2><GameIcon icon="send" />{$t('duel.choose_title')}</h2>
     <p class="note">{$t('duel.choose_body')}</p>
+    <div class="row wrap patterns" role="group" aria-label={$t('duel.pattern_label')}>
+        {#each PATTERNS as name (name)}
+            <button
+                class="pattern"
+                class:on={pattern === name}
+                type="button"
+                disabled={disabled}
+                aria-pressed={pattern === name}
+                onclick={() => (pattern = name)}
+            >{$t(`duel.pattern.${name}`)}</button>
+        {/each}
+    </div>
     <input
         class="slider"
         type="range"
@@ -106,6 +136,7 @@
         <span class="count">{fill($t('duel.ropes_count'), { n: chosen.length, total: sendable.length })}</span>
         {#if chosen.length}
             <span class="tier-pill" style="background: {tierColor}; color: {tierInk}">{$t(`duel.contract.${wager}`)}</span>
+            <span class="pattern-pill">{$t(`duel.pattern.${pattern}`)}</span>
         {/if}
         <button class="btn-secondary small" type="button" onclick={() => sendFirst(sendable.length)} disabled={disabled || target === sendable.length}>
             {$t('duel.send_all')}

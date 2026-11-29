@@ -75,7 +75,7 @@
   "duel.pick_one": "Pick at least one word to send: move the slider or tap a word.",
   "duel.too_long": "A duel takes {n} words at most. Reload the page and send again: the first {n} will count.",
   "duel.choose_title": "Send your words",
-  "duel.choose_body": "Pick words from your own piece to forbid him; the prompt’s words are greyed out. The words stand in the order you wrote them, and the slider takes them from the start — slide it down to send fewer words for a bigger pay. Tap a word to add it or take it back. Nothing is sent until you lock in.",
+  "duel.choose_body": "Pick words from your own piece to forbid him; the prompt’s words are greyed out. Choose how the wager walks: in order, every second or third word, or by Fibonacci and powers of two — then the slider says how many. Nothing is sent until you lock in.",
   "duel.ropes_count": "{n} of {total} words picked",
   "duel.send_all": "Pick all",
   "duel.lock": "Send them and lock in",
@@ -242,5 +242,11 @@
   "duel.streak_one": "Streak: 1 day",
   "duel.sent_tile": "Sent",
   "duel.echo_line": "Echo +{n}: {m} words he had written before found their way into this piece.",
-  "duel.tally": "Rounds played: {n} · Points earned: {m}"
+  "duel.tally": "Rounds played: {n} · Points earned: {m}",
+  "duel.pattern_label": "How the wager walks",
+  "duel.pattern.order": "In order",
+  "duel.pattern.every2": "Every 2nd word",
+  "duel.pattern.every3": "Every 3rd word",
+  "duel.pattern.fibonacci": "Fibonacci",
+  "duel.pattern.powers": "Powers of two"
 }
