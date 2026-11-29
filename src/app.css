@@ -812,6 +812,9 @@ html[data-theme='dark'] .game-page {
   background: var(--surface);
   color: var(--text);
 }
+.game-page .tally {
+  font-weight: 600;
+}
 .game-page .bet-list {
   list-style: none;
   padding: 0;

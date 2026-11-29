@@ -43,7 +43,7 @@ import {
     potFor,
     wagerScore
 } from '#lib/oulipo/duel-rules.js';
-import { ensurePrompt, PromptError } from './daily-prompt.js';
+import { PromptError, PROMPT_MODEL, writePrompt } from './daily-prompt.js';
 import { betterAttempt, generateDraft, rewritePass } from './oulipo-sappho.js';
 import { gradeCraft } from './sappho-craft.js';
 import { addPurse, readRoundWagers, settleWagers, voidWagers } from './purse.js';
@@ -183,18 +183,39 @@ export function readPrompt(db, day, locale) {
 }
 
 /**
- * The day's prompt, and a prompt that cannot be had reported in the duel's
- * own terms.
- * @param {Db} db @param {Engine | null | undefined} ai @param {Lang} locale @param {string} day
+ * The round's own stimulus, written fresh when the round is prepared —
+ * another round is another invitation to write. The unique index on
+ * round_id settles the race of two requests preparing at once.
+ * @param {Db} db @param {Engine} ai @param {Row} round @param {Lang} locale @param {string} day
  * @returns {Promise<{ id: string, prompt_text: string }>}
  */
-async function ensureTodayPrompt(db, ai, locale, day) {
+async function ensureRoundPrompt(db, ai, round, locale, day) {
+    const existing = await db
+        .prepare('SELECT id, prompt_text FROM daily_prompts WHERE round_id = ?')
+        .bind(String(round.id))
+        .first();
+    if (existing) return { id: String(existing.id), prompt_text: String(existing.prompt_text) };
     try {
-        return await ensurePrompt(db, ai, locale, day);
+        const text = await writePrompt(ai, locale);
+        const id = crypto.randomUUID();
+        await db
+            .prepare(
+                `INSERT INTO daily_prompts (id, locale, prompt_date, prompt_text, model, round_id)
+                 VALUES (?, ?, ?, ?, ?, ?)`
+            )
+            .bind(id, locale, day, text, PROMPT_MODEL, String(round.id))
+            .run();
+        return { id, prompt_text: text };
     } catch (error) {
+        // Two requests at once: the stimulus that won the race is the round's.
+        const winner = await db
+            .prepare('SELECT id, prompt_text FROM daily_prompts WHERE round_id = ?')
+            .bind(String(round.id))
+            .first();
+        if (winner) return { id: String(winner.id), prompt_text: String(winner.prompt_text) };
         if (error instanceof PromptError) {
             console.error('[duel] prompt failed:', reason(error));
-            throw new DuelError(503, 'prompt_failed', error.code);
+            throw new DuelError(503, 'prompt_failed', reason(error));
         }
         throw error;
     }
@@ -213,7 +234,7 @@ async function ensureRoundDraft(db, ai, round, locale, day) {
     const existing = await readRoundDraft(db, String(round.id));
     if (existing) return existing;
 
-    const prompt = await ensureTodayPrompt(db, ai, locale, day);
+    const prompt = await ensureRoundPrompt(db, ai, round, locale, day);
     const content = await generateDraft(ai, locale, prompt.prompt_text);
     /** @type {Row} */
     const row = {

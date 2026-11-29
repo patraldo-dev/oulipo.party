@@ -85,7 +85,7 @@ test('a prompt that cannot be written is the duel’s own failure, and nothing i
     try {
         await assert.rejects(
             prepareDuel(db, fakeAi([new Error('gateway down')]), 'player', 'es', DAY),
-            (error) => error.code === 'prompt_failed' && error.status === 503 && error.detail === 'engine_failed'
+            (error) => error.code === 'prompt_failed' && error.status === 503 && String(error.detail).startsWith('engine_failed')
         );
         await assert.rejects(prepareDuel(db, fakeAi(['Too short.']), 'player', 'es', DAY), (error) => error.code === 'prompt_failed');
         assert.equal(db.rows('SELECT COUNT(*) AS n FROM oulipo_duel_drafts')[0].n, 0, 'no draft without a prompt');

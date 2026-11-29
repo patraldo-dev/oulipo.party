@@ -17,6 +17,7 @@ export async function load({ locals }) {
         draftReady: false,
         purse: null,
         streak: 0,
+        tally: { rounds: 0, points: 0 },
         board: /** @type {import('#lib/oulipo/types.js').BoardRow[]} */ ([])
     };
     if (!locals.user) return empty;

@@ -57,11 +57,11 @@
   "error.generic": "Cela n'a pas fonctionné. Réessaie.",
   "duel.title": "Le duel",
   "duel.tagline": "Écris un texte. Puis envoie ses mots contre celui que Gulliver a déjà écrit.",
-  "duel.rule_1": "Gulliver a déjà écrit son texte pour le stimulus du jour. Personne ne peut encore le lire.",
+  "duel.rule_1": "Gulliver a déjà écrit son texte pour le stimulus de cette manche. Personne ne peut encore le lire.",
   "duel.rule_2": "Écris ta propre pièce, puis envoie quelques-uns de ses mots contre les siens. Seuls tes propres mots comptent : les siens sont grisés. L’enjeu, c’est ton écriture : une pièce plus longue joue pour plus, et moins de mots envoyés paie plus par trouvaille.",
   "duel.rule_3": "Puis il réécrit son texte sans un seul des mots que tu as envoyés.",
   "duel.note": "Les petits mots — le, et, être — ne comptent jamais. Seuls les mots de quatre lettres et plus.",
-  "duel.prompt_label": "Le stimulus du jour",
+  "duel.prompt_label": "Le stimulus de cette manche",
   "duel.signin": "Connecte-toi pour jouer au duel du jour.",
   "duel.preparing": "Gulliver écrit son texte…",
   "duel.prepare_failed": "Gulliver n'a pas pu écrire aujourd'hui. Réessaie dans un moment.",
@@ -75,7 +75,7 @@
   "duel.pick_one": "Choisis au moins un mot à envoyer : bouge le curseur ou touche un mot.",
   "duel.too_long": "Un duel accepte {n} mots au maximum. Recharge la page et renvoie : seuls les {n} premiers compteront.",
   "duel.choose_title": "Envoie tes mots",
-  "duel.choose_body": "Choisis des mots de ta propre pièce pour les lui interdire ; ceux du prompt sont grisés. Le curseur, c’est ton pari : descends-le pour envoyer moins de mots et que chaque trouvaille paie plus. Touche un mot pour l’ajouter ou le retirer. Rien n’est envoyé avant que tu confirmes.",
+  "duel.choose_body": "Choisis des mots de ta propre pièce pour les lui interdire ; ceux du prompt sont grisés. Les mots sont dans l’ordre où tu les as écrits, et le curseur les prend du début : descends-le pour envoyer moins de mots et que chaque trouvaille paie plus. Touche un mot pour l’ajouter ou le retirer. Rien n’est envoyé avant que tu confirmes.",
   "duel.ropes_count": "{n} mots choisis sur {total}",
   "duel.send_all": "Tout choisir",
   "duel.lock": "Envoyer et verrouiller",
@@ -241,5 +241,6 @@
   "duel.streak": "Série : {n} jours",
   "duel.streak_one": "Série : 1 jour",
   "duel.sent_tile": "Envoyés",
-  "duel.echo_line": "Écho +{n} : {m} mots qu’il avait déjà écrits se sont retrouvés dans cette pièce."
+  "duel.echo_line": "Écho +{n} : {m} mots qu’il avait déjà écrits se sont retrouvés dans cette pièce.",
+  "duel.tally": "Manches jouées : {n} · Points gagnés : {m}"
 }

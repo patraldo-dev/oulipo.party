@@ -42,7 +42,11 @@
         round: /** @type {RoundView | null} */ (data.round ?? null),
         board: data.board ?? [],
         purse: typeof data.purse === 'number' ? data.purse : null,
-        streak: typeof data.streak === 'number' ? data.streak : 0
+        streak: typeof data.streak === 'number' ? data.streak : 0,
+        tally:
+            data.tally && typeof data.tally.rounds === 'number'
+                ? { rounds: data.tally.rounds, points: data.tally.points }
+                : { rounds: 0, points: 0 }
     };
 
     const lang = start.locale;
@@ -94,9 +98,10 @@
     /** Passes Sappho has made so far, while the rewrite is still going. */
     let pass = $state(0);
     let pollTimer = $state(/** @type {number | undefined} */ (undefined));
-    /** The purse — banked points — and the member's day streak. */
+    /** The purse — banked points — the day streak, and the standing tally. */
     let purse = $state(start.purse);
     let streak = $state(start.streak);
+    let tally = $state(start.tally);
     /**
      * The pre-submit spelling gate: words the dictionary does not know, said
      * once, then forgotten the moment the piece changes. A second press of
@@ -225,6 +230,7 @@
             myWagers = round.wagers.filter((wager) => wager.status !== 'open');
             if (typeof round.purse === 'number') purse = round.purse;
             streak = streak > 0 ? streak : 1;
+            tally = { rounds: tally.rounds + 1, points: tally.points + (round?.score ?? 0) };
             rewrite();
             loadBoard();
             // While the result is read, Gulliver writes the next piece: the
@@ -422,6 +428,9 @@
                 <h2><GameIcon icon="coin" />{$t('duel.bet_title')}</h2>
                 <p class="note">{$t('duel.bet_body')}</p>
                 <p class="purse-line">{fill($t('duel.purse'), { n: purse ?? 0 })}</p>
+                {#if tally.rounds > 0}
+                    <p class="note tally">{fill($t('duel.tally'), { n: tally.rounds, m: tally.points })}</p>
+                {/if}
                 <div class="row wrap">
                     <label class="bet-field">
                         <span class="note">{$t('duel.bet_word')}</span>

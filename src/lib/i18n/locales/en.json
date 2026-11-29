@@ -57,11 +57,11 @@
   "error.generic": "That did not work. Try again.",
   "duel.title": "The Duel",
   "duel.tagline": "Write a piece. Then send its words against the one Gulliver has already written.",
-  "duel.rule_1": "Gulliver has written his piece for today’s prompt. Nobody can read it yet.",
+  "duel.rule_1": "Gulliver has written his piece for this round’s prompt. Nobody can read it yet.",
   "duel.rule_2": "Write your own piece, then send some of its words against his. Only your own words count — his are greyed out. The pot is your writing: a longer piece plays for more, and fewer words sent means more per hit.",
   "duel.rule_3": "Then he rewrites his piece without a single word you sent.",
   "duel.note": "Small words — the, and, to be — never count. Only words of four letters or more.",
-  "duel.prompt_label": "Today's prompt",
+  "duel.prompt_label": "This round’s prompt",
   "duel.signin": "Sign in to play today's duel.",
   "duel.preparing": "Gulliver is writing his piece…",
   "duel.prepare_failed": "Gulliver could not write today. Try again in a little while.",
@@ -75,7 +75,7 @@
   "duel.pick_one": "Pick at least one word to send: move the slider or tap a word.",
   "duel.too_long": "A duel takes {n} words at most. Reload the page and send again: the first {n} will count.",
   "duel.choose_title": "Send your words",
-  "duel.choose_body": "Pick words from your own piece to forbid him; the prompt’s words are greyed out. The slider is your wager: slide it down to send fewer words for a bigger pay. Tap a word to add it or take it back. Nothing is sent until you lock in.",
+  "duel.choose_body": "Pick words from your own piece to forbid him; the prompt’s words are greyed out. The words stand in the order you wrote them, and the slider takes them from the start — slide it down to send fewer words for a bigger pay. Tap a word to add it or take it back. Nothing is sent until you lock in.",
   "duel.ropes_count": "{n} of {total} words picked",
   "duel.send_all": "Pick all",
   "duel.lock": "Send them and lock in",
@@ -241,5 +241,6 @@
   "duel.streak": "Streak: {n} days",
   "duel.streak_one": "Streak: 1 day",
   "duel.sent_tile": "Sent",
-  "duel.echo_line": "Echo +{n}: {m} words he had written before found their way into this piece."
+  "duel.echo_line": "Echo +{n}: {m} words he had written before found their way into this piece.",
+  "duel.tally": "Rounds played: {n} · Points earned: {m}"
 }

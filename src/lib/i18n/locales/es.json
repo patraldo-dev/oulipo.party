@@ -57,11 +57,11 @@
   "error.generic": "No funcionó. Inténtalo de nuevo.",
   "duel.title": "El duelo",
   "duel.tagline": "Escribe un texto. Luego envía sus palabras contra el que Gulliver ya escribió.",
-  "duel.rule_1": "Gulliver ya escribió su texto para el estímulo de hoy. Nadie puede leerlo todavía.",
+  "duel.rule_1": "Gulliver ya escribió su texto para el estímulo de esta ronda. Nadie puede leerlo todavía.",
   "duel.rule_2": "Escribe tu propia pieza y envía algunas de sus palabras contra la suya. Solo tus propias palabras cuentan: las suyas van en gris. El bote es tu escritura: una pieza más larga juega por más, y enviar menos palabras paga más por acierto.",
   "duel.rule_3": "Después él reescribe su texto sin una sola palabra de las que enviaste.",
   "duel.note": "Las palabras gramaticales — el, y, ser — nunca cuentan. Solo las palabras de cuatro letras o más.",
-  "duel.prompt_label": "El estímulo de hoy",
+  "duel.prompt_label": "El estímulo de esta ronda",
   "duel.signin": "Inicia sesión para jugar el duelo de hoy.",
   "duel.preparing": "Gulliver está escribiendo su texto…",
   "duel.prepare_failed": "Hoy Gulliver no pudo escribir. Vuelve a intentarlo dentro de un rato.",
@@ -75,7 +75,7 @@
   "duel.pick_one": "Elige al menos una palabra para enviar: mueve el control o toca una palabra.",
   "duel.too_long": "Un duelo admite {n} palabras como máximo. Recarga la página y envía de nuevo: contarán las primeras {n}.",
   "duel.choose_title": "Envía tus palabras",
-  "duel.choose_body": "Elige palabras de tu propia pieza para vedárselas; las del prompt van en gris. El slider es tu apuesta: bájalo para enviar menos palabras y que cada acierto pague más. Toca una palabra para añadirla o quitarla. Nada se envía hasta que confirmas.",
+  "duel.choose_body": "Elige palabras de tu propia pieza para vedárselas; las del prompt van en gris. Las palabras están en el orden en que las escribiste, y el slider las toma desde el inicio: bájalo para enviar menos palabras y que cada acierto pague más. Toca una palabra para añadirla o quitarla. Nada se envía hasta que confirmas.",
   "duel.ropes_count": "{n} de {total} palabras elegidas",
   "duel.send_all": "Elegir todas",
   "duel.lock": "Enviarlas y bloquear",
@@ -241,5 +241,6 @@
   "duel.streak": "Racha: {n} días",
   "duel.streak_one": "Racha: 1 día",
   "duel.sent_tile": "Enviadas",
-  "duel.echo_line": "Eco +{n}: {m} palabras que él ya había escrito encontraron su camino a esta pieza."
+  "duel.echo_line": "Eco +{n}: {m} palabras que él ya había escrito encontraron su camino a esta pieza.",
+  "duel.tally": "Rondas jugadas: {n} · Puntos ganados: {m}"
 }
