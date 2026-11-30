@@ -5,14 +5,17 @@ import assert from 'node:assert/strict';
 import {
     EmailError,
     emailConfigured,
+    isReservedAddress,
     languageOf,
     resetMail,
     sendEmail,
     verificationMail
 } from '../src/lib/server/email-sender.js';
 
+// An address the sender lets through. example.com is a reserved name, which
+// is never sent to — the test at the end of the sending section.
 const MESSAGE = Object.freeze({
-    to: 'member@example.com',
+    to: 'member@somewhere.earth',
     subject: 'Welcome',
     html: '<p>Welcome</p>',
     text: 'Welcome'
@@ -63,6 +66,28 @@ test('a refusal from the service is passed on with its code', async () => {
         ),
         { code: 'E_RECIPIENT_NOT_ALLOWED' }
     );
+});
+
+test('a name reserved for examples and tests is sent nothing', async () => {
+    let asked = 0;
+    const env = withBinding(async () => void asked++);
+    for (const to of [
+        'throwaway@example.com',
+        'Someone@Example.ORG',
+        'member@list.example.net',
+        'member@anything.test',
+        'nobody@example.invalid',
+        'member@example',
+        'member@host.localhost'
+    ]) {
+        await assert.rejects(sendEmail(env, { ...MESSAGE, to }), { code: 'reserved_recipient' }, to);
+    }
+    assert.equal(asked, 0, 'the mail service was never asked');
+    // An ordinary address is not caught by a likeness: latest, contest, a
+    // real example.co, and a domain that merely ends in the same letters.
+    for (const address of ['a@latest.com', 'a@contest.com', 'a@example.co', 'a@somedomain.com', 'a@somewhere.earth']) {
+        assert.equal(isReservedAddress(address), false, address);
+    }
 });
 
 test('the verification mail is written in each of the three languages and carries the link in both parts', async () => {

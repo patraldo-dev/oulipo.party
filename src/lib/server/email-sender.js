@@ -3,6 +3,12 @@
 // binding is the credential: there is no key to keep. The binding takes a
 // sender as a bare address, or as an address with a name; the "Name <address>"
 // string other services accept is rejected by it.
+//
+// Nothing is ever sent to a name reserved for examples and tests. Such an
+// address can receive no mail, so the message could only come back a failed
+// delivery — and failed deliveries are what gets a domain's sending paused.
+// Every throwaway test account lives at one of these names; their sign-ups
+// must cost the site nothing.
 
 /** The site's bindings, as `wrangler types` describes them.
  * @typedef {Cloudflare.Env} Env */
@@ -38,12 +44,29 @@ function sender(value) {
 }
 
 /**
- * Send one message. Throws an EmailError when this Worker cannot send at all;
- * a refusal from the service is passed on as it came, with its own code.
+ * Whether the address is at a name reserved for examples and tests, which
+ * can receive no mail: example.com, example.net, example.org, and the names
+ * .example, .test, .invalid and .localhost, under any subdomain (RFC 2606,
+ * RFC 6761).
+ * @param {unknown} address
+ */
+export function isReservedAddress(address) {
+    const text = String(address ?? '').trim().toLowerCase();
+    const domain = text.slice(text.lastIndexOf('@') + 1);
+    return /(?:^|\.)(?:example\.(?:com|net|org)|example|test|invalid|localhost)$/.test(domain);
+}
+
+/**
+ * Send one message. Throws an EmailError when this Worker cannot send at all,
+ * or when the address can receive nothing; a refusal from the service is
+ * passed on as it came, with its own code.
  * @param {Env} env
  * @param {{ to: string, subject: string, html: string, text: string }} message
  */
 export async function sendEmail(env, { to, subject, html, text }) {
+    if (isReservedAddress(to)) {
+        throw new EmailError('reserved_recipient', 'Nothing is sent to a name reserved for examples and tests');
+    }
     if (!env?.EMAIL) {
         throw new EmailError('no_binding', 'This Worker has no EMAIL binding');
     }

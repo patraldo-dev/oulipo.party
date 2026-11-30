@@ -12,7 +12,9 @@ import { ORIGIN, arrives, errorsLogged, request, setup } from './auth-helpers.js
 
 const SENDER = { name: 'oulipo.party', email: 'noreply@oulipo.party' };
 const MEMBER = {
-    email: 'new.member@example.com',
+    // At an address the sender lets through: a reserved name is never sent
+    // to, and these tests check that mail leaves.
+    email: 'new.member@somewhere.earth',
     password: 'a-long-enough-password',
     name: 'New Member',
     username: 'new_member'
@@ -197,7 +199,7 @@ test('a reset mail that leaves is reported as sent, to the member, with a link',
     const { auth, env } = await setup(cloudflare(async (message) => void sent.push(message)));
     await request(auth, 'POST', '/api/auth/sign-up/email', MEMBER);
     const before = sent.length;
-    assert.deepEqual(await resetLink(env, '  New.Member@Example.com '), { sent: true, tooMany: false });
+    assert.deepEqual(await resetLink(env, '  New.Member@Somewhere.earth '), { sent: true, tooMany: false });
     assert.equal(sent.length, before + 1);
     assert.equal(sent[before].to, MEMBER.email, 'the address is trimmed and lower-cased, as the library stores it');
     assert.match(sent[before].html, /reset-password\?token=[A-Za-z0-9]+/);
@@ -209,7 +211,7 @@ test('a reset mail that leaves is reported as sent, to the member, with a link',
 test('an address with no account is answered like any other, and is sent nothing', async () => {
     const sent = [];
     const { env } = await setup(cloudflare(async (message) => void sent.push(message)));
-    assert.deepEqual(await resetLink(env, 'nobody@example.com'), { sent: true, tooMany: false });
+    assert.deepEqual(await resetLink(env, 'nobody@somewhere.earth'), { sent: true, tooMany: false });
     assert.deepEqual(sent, []);
 });
 
@@ -217,6 +219,21 @@ test('a Worker with no mail service cannot send it, and says so', async () => {
     const { auth, env } = await setup();
     await request(auth, 'POST', '/api/auth/sign-up/email', MEMBER);
     assert.deepEqual(await resetLink(env, MEMBER.email), { sent: false, tooMany: false });
+});
+
+test('a member at a name reserved for tests is signed up, sent nothing, and told nothing left', async () => {
+    const sent = [];
+    const { auth, env } = await setup(cloudflare(async (message) => void sent.push(message)));
+    let signedUp;
+    const logged = await errorsLogged(async () => {
+        signedUp = await request(auth, 'POST', '/api/auth/sign-up/email', { ...MEMBER, email: 'throwaway@example.com' });
+    });
+    assert.equal(signedUp.status, 200, 'the sign-up itself is not refused');
+    assert.ok(logged.some((line) => line.includes('reserved_recipient')), 'the reason is in the log');
+    await errorsLogged(async () => {
+        assert.deepEqual(await resetLink(env, 'throwaway@example.com'), { sent: false, tooMany: false });
+    });
+    assert.deepEqual(sent, [], 'nothing reached the mail service');
 });
 
 test('asking again and again is cut off at three a minute', async () => {
