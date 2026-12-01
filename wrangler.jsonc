@@ -45,7 +45,7 @@
 		// with this site's two addresses to be added to each. A GitHub OAuth
 		// application allows exactly one return address, so GitHub needs an
 		// application of this site's own.
-		"GOOGLE_CLIENT_ID": "186062141805-7qc8lhn4p9t57bmrh4b0s54v6145haan.apps.googleusercontent.com",
+		"GOOGLE_CLIENT_ID": "186062141805-lf9fif4ktut2f4go8d0s3sbl5u64gcfu.apps.googleusercontent.com",
 		"GITHUB_CLIENT_ID": "Ov23lia7221fIdK3MyLZ",
 		"DISCORD_CLIENT_ID": "1577378545481678918"
 	},
@@ -70,7 +70,7 @@
 			"vars": {
 				"BETTER_AUTH_URL": "https://staging.oulipo.party",
 				"EMAIL_FROM": "oulipo.party (staging) <staging@oulipo.party>",
-				"GOOGLE_CLIENT_ID": "186062141805-7qc8lhn4p9t57bmrh4b0s54v6145haan.apps.googleusercontent.com",
+				"GOOGLE_CLIENT_ID": "186062141805-lf9fif4ktut2f4go8d0s3sbl5u64gcfu.apps.googleusercontent.com",
 				"GITHUB_CLIENT_ID": "Ov23liTQGQ6p1K2KnSyF",
 				"DISCORD_CLIENT_ID": "1577378545481678918"
 			}
