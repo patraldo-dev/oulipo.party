@@ -88,6 +88,11 @@
     <a class="foot-origin" href="https://patrouch.ca">
         {$t('footer.origin')}<span class="arrow" aria-hidden="true">↗</span>
     </a>
+    <p class="foot-legal">
+        <a href="/privacy">{$t('footer.privacy')}</a>
+        <span aria-hidden="true">·</span>
+        <a href="/terms">{$t('footer.terms')}</a>
+    </p>
 </footer>
 
 <style>
@@ -217,6 +222,22 @@
     .foot-origin:hover {
         color: var(--text);
         border-bottom-color: var(--text);
+    }
+    .foot-legal {
+        margin: 0.4rem 0 0;
+        font-size: 0.88rem;
+    }
+    .foot-legal a {
+        color: var(--text-muted);
+        font-weight: 600;
+        text-decoration: none;
+    }
+    .foot-legal a:hover {
+        color: var(--text);
+    }
+    .foot-legal span {
+        color: var(--text-muted);
+        margin: 0 0.4rem;
     }
     .foot-origin:focus-visible {
         outline: 3px solid var(--accent);
