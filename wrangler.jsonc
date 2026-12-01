@@ -46,8 +46,8 @@
 		// application allows exactly one return address, so GitHub needs an
 		// application of this site's own.
 		"GOOGLE_CLIENT_ID": "186062141805-7qc8lhn4p9t57bmrh4b0s54v6145haan.apps.googleusercontent.com",
-		"GITHUB_CLIENT_ID": "",
-		"DISCORD_CLIENT_ID": "1535696170540863588"
+		"GITHUB_CLIENT_ID": "Ov23lia7221fIdK3MyLZ",
+		"DISCORD_CLIENT_ID": "1577378545481678918"
 	},
 	"env": {
 		"staging": {
@@ -71,8 +71,8 @@
 				"BETTER_AUTH_URL": "https://staging.oulipo.party",
 				"EMAIL_FROM": "oulipo.party (staging) <staging@oulipo.party>",
 				"GOOGLE_CLIENT_ID": "186062141805-7qc8lhn4p9t57bmrh4b0s54v6145haan.apps.googleusercontent.com",
-				"GITHUB_CLIENT_ID": "",
-				"DISCORD_CLIENT_ID": "1535696170540863588"
+				"GITHUB_CLIENT_ID": "Ov23liTQGQ6p1K2KnSyF",
+				"DISCORD_CLIENT_ID": "1577378545481678918"
 			}
 		}
 	}
