@@ -10,6 +10,10 @@ import { createAuth } from '#lib/auth.js';
 /** @type {readonly ('en' | 'es' | 'fr')[]} */
 const LANGUAGES = ['en', 'es', 'fr'];
 
+/** The hosts the staging environment answers on: for the people who test the
+ *  site, never for a search index. */
+const STAGING_HOSTS = new Set(['staging.oulipo.party', 'oulipo-party-staging.chef-tech.workers.dev']);
+
 /** @type {import('@sveltejs/kit/hooks').Handle} */
 export async function handle({ event, resolve }) {
     if (building) return resolve(event);
@@ -70,7 +74,15 @@ export async function handle({ event, resolve }) {
     }
 
     // The page's language is the member's, from the first byte.
-    return resolve(event, {
+    const response = await resolve(event, {
         transformPageChunk: ({ html }) => html.replace('<html lang="en">', `<html lang="${event.locals.locale}">`)
     });
+    // A staging clone of the sign-in pages, crawlable under another name, is
+    // exactly the shape a phishing classifier flags: staging is for the
+    // people who test the site, never for a search index. (Static assets
+    // bypass the Worker; this marks what the Worker serves — the pages.)
+    if (STAGING_HOSTS.has(event.url.hostname)) {
+        response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+    }
+    return response;
 }
