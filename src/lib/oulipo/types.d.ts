@@ -101,7 +101,9 @@ export interface Db {
     prepare(query: string): { bind(...args: unknown[]): Statement };
 }
 
-/** What the duel needs from the Workers AI binding. */
+/** What the duel needs from the Workers AI binding. The models on the account
+ *  answer in one of two shapes: `{ response }`, or an OpenAI-style completion
+ *  with the text under its first choice. */
 export interface Engine {
     run(
         model: string,
@@ -109,8 +111,10 @@ export interface Engine {
             messages: { role: string; content: string }[];
             max_tokens: number;
             temperature: number;
+            /** For a model that reasons before it answers: how much to think. */
+            reasoning_effort?: 'low' | 'medium' | 'high';
         }
-    ): Promise<{ response?: unknown }>;
+    ): Promise<{ response?: unknown; choices?: { message?: { content?: string }; text?: string }[] }>;
 }
 
 export interface RewriteView {

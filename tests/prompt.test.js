@@ -2,32 +2,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ensurePrompt, PROMPT_CHARS, PROMPT_MODEL, PromptError, readPrompt, writePrompt } from '../src/lib/server/daily-prompt.js';
+import { ensurePrompt, PROOF_KEEPS, PROOF_MODEL, PROMPT_CHARS, PROMPT_MODEL, PROMPT_TRIES, PromptError, readPrompt, writePrompt } from '../src/lib/server/daily-prompt.js';
 import { prepareDuel } from '../src/lib/server/oulipo-duel.js';
 import { fakeAi, SqliteD1 } from './helpers.js';
 
 const DAY = '2026-11-24';
 const PROMPT = 'Write about a door left open on the last night of winter.';
+// The same invitation in the other two languages: a stimulus is now checked
+// against the language it was asked in.
+const PROMPT_ES = 'Escribe sobre una puerta dejada abierta en la última noche de invierno, y lo que entra por ella.';
+const PROMPT_FR = 'Écris sur une porte restée ouverte, la dernière nuit de l’hiver, et ce qui entre par elle.';
 const isRefused = (code) => (error) => error instanceof PromptError && error.code === code;
 
 test('the first to ask has the model write the prompt, in the language asked for', async () => {
     const db = new SqliteD1();
-    const ai = fakeAi([PROMPT]);
+    const ai = fakeAi([PROMPT_FR]);
     const prompt = await ensurePrompt(db, ai, 'fr', DAY);
-    assert.equal(prompt.prompt_text, PROMPT);
+    assert.equal(prompt.prompt_text, PROMPT_FR);
     assert.equal(typeof prompt.id, 'string');
-    assert.equal(ai.calls.length, 1);
+    assert.equal(ai.calls.length, 2, 'one to write it, one to proofread it');
     assert.equal(ai.calls[0].model, PROMPT_MODEL);
     const [system, user] = ai.calls[0].input.messages;
     assert.ok(system.content.includes('French'), 'asked for French');
     assert.ok(system.content.includes('Output the prompt and nothing else'), 'asked for the prompt alone');
+    assert.ok(system.content.includes('Proofread it'), 'asked to proofread it and finish every sentence');
+    assert.equal(ai.calls[0].input.temperature, 0.6, 'less chance in it than there was');
     assert.ok(/Theme: .+\. Tone: .+\. Form: .+\./.test(user.content), 'given a theme, a tone and a form');
-    assert.equal((await readPrompt(db, DAY, 'fr')).prompt_text, PROMPT);
+    assert.equal((await readPrompt(db, DAY, 'fr')).prompt_text, PROMPT_FR);
 });
 
 test("a prompt already written is everyone's, and the model is not asked again", async () => {
     const db = new SqliteD1();
-    const first = await ensurePrompt(db, fakeAi([PROMPT]), 'es', DAY);
+    const first = await ensurePrompt(db, fakeAi([PROMPT_ES]), 'es', DAY);
     const ai = fakeAi([]);
     const second = await ensurePrompt(db, ai, 'es', DAY);
     assert.deepEqual(second, first);
@@ -62,6 +68,96 @@ test('a prompt that is a fragment, an essay, or in another script is refused and
         await assert.rejects(ensurePrompt(db, fakeAi([bad]), 'fr', DAY), isRefused('bad_prompt'));
         assert.equal(await readPrompt(db, DAY, 'fr'), null, 'nothing is stored');
     }
+});
+
+test('a stimulus that stops mid-sentence is asked for again, and the whole one is kept', async () => {
+    const ai = fakeAi([
+        'As you sit in the bustling café, you overhear a stranger whispering, "I think they moved my',
+        PROMPT,
+        'Never asked for.'
+    ]);
+    assert.equal(await writePrompt(ai, 'en'), PROMPT);
+    assert.equal(ai.calls.length, 3, 'one cut off, one asked for again, one to proofread it');
+    // A quotation opened and closed is whole, and stays as written.
+    assert.equal(
+        await writePrompt(fakeAi(['As you sit in the café, someone asks, "What makes you think that?"']), 'en'),
+        'As you sit in the café, someone asks, "What makes you think that?"'
+    );
+});
+
+test('a trailing ellipsis or an open quotation is not an end either', async () => {
+    const trailing = 'Estás en una cafetería y escuchas a alguien decir que movieron tu medicación, otra vez';
+    for (const cut of [`${trailing}...`, `${trailing}…`, `${trailing}. "¿Qué te hace pensar`, `${trailing}. “¿Qué te hace pensar`]) {
+        await assert.rejects(writePrompt(fakeAi([cut]), 'es'), isRefused('bad_prompt'), cut.slice(-20));
+    }
+    // A quotation opened and closed is whole, and stays as written.
+    assert.equal(
+        await writePrompt(fakeAi([`${trailing}. "¿Qué te hace pensar eso?"`]), 'es'),
+        `${trailing}. "¿Qué te hace pensar eso?"`
+    );
+});
+
+test('a stimulus answered in another language than the one asked for is asked for again', async () => {
+    const english = 'Imagine that you are writing a letter to the family that just bought your childhood home.';
+    const ai = fakeAi([english, PROMPT_FR]);
+    assert.equal(await writePrompt(ai, 'fr'), PROMPT_FR);
+    assert.equal(ai.calls[0].model, PROMPT_MODEL, 'the wrong language counts against the writer, not the proofreader');
+    // And in its own language, the same words are fine.
+    assert.equal(await writePrompt(fakeAi([english]), 'en'), english);
+});
+
+test('and one that never reaches its end is refused rather than stored half-written', async () => {
+    const cut = 'As you sit in the bustling café, you overhear a stranger whispering, "I think they moved my';
+    const ai = fakeAi([cut, cut, cut, PROMPT]);
+    await assert.rejects(writePrompt(ai, 'en'), isRefused('bad_prompt'));
+    assert.equal(ai.calls.length, PROMPT_TRIES, 'asked three times, no more');
+    const db = new SqliteD1();
+    await assert.rejects(ensurePrompt(db, fakeAi([cut]), 'en', DAY), isRefused('bad_prompt'));
+    assert.equal(await readPrompt(db, DAY, 'en'), null, 'nothing is stored');
+});
+
+// ── The proofreader ────────────────────────────────────────────────────
+
+// The stimulus the user was actually shown on 2026-11-29, and its correction.
+const SHOWN = 'El notario te entrega un juego de llaves con una pequeña caja de madera, la cual contienes un diario descolorido por el tiempo.';
+const CORRECTED = 'El notario te entrega un juego de llaves con una pequeña caja de madera, la cual contiene un diario descolorido por el tiempo.';
+
+test('a second model proofreads the stimulus before it is kept, in the language asked for', async () => {
+    const ai = fakeAi([SHOWN], { proof: [CORRECTED] });
+    assert.equal(await writePrompt(ai, 'es'), CORRECTED);
+    const proof = ai.calls[1];
+    assert.equal(proof.model, PROOF_MODEL);
+    assert.equal(proof.input.messages[0].role, 'system');
+    assert.ok(proof.input.messages[0].content.includes('not in Spanish'), 'told which language it is correcting');
+    assert.deepEqual(proof.input.messages[1], { role: 'user', content: SHOWN }, 'given what was written');
+    assert.equal(proof.input.temperature, 0);
+});
+
+test('and nothing it cannot answer takes the written text away', async () => {
+    const db = new SqliteD1();
+    for (const answer of ['', new Error('gateway down'), null, undefined]) {
+        assert.equal(await writePrompt(fakeAi([SHOWN], { proof: [answer] }), 'es'), SHOWN, String(answer));
+    }
+    // Stored like any other prompt, when the proofreader is silent.
+    assert.equal((await ensurePrompt(db, fakeAi([SHOWN], { proof: [''] }), 'es', DAY)).prompt_text, SHOWN);
+});
+
+test('a proofreader that rewrites, or adds a commentary, is not heard', async () => {
+    const elsewhere = 'Te despiertas en un hotel desconocido y un hombre te llama por tu nombre, con una sonrisa.';
+    const commentary = `${SHOWN}\n\nDebería ser: contiene, no contienes.`;
+    for (const answer of [elsewhere, commentary]) {
+        assert.equal(await writePrompt(fakeAi([SHOWN], { proof: [answer] }), 'es'), SHOWN);
+    }
+    // Nor one padded out or cut away, even with the original's words in it.
+    const padded = `${SHOWN} ${SHOWN}`;
+    assert.equal(await writePrompt(fakeAi([SHOWN], { proof: [padded] }), 'es'), SHOWN);
+    // One word put right keeps nearly all of the text: that is a correction.
+    assert.ok(PROOF_KEEPS > 0.5 && PROOF_KEEPS < 0.9);
+});
+
+test('a proofreader that answers in the OpenAI style is read the same', async () => {
+    const shape = { choices: [{ message: { role: 'assistant', content: CORRECTED, reasoning: 'contienes is not a form of contener; the relative clause needs the third person: contiene.' } }] };
+    assert.equal(await writePrompt(fakeAi([SHOWN], { proof: [shape] }), 'es'), CORRECTED);
 });
 
 test('a model that fails is reported, and the next request tries again', async () => {

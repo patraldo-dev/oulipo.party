@@ -30,17 +30,23 @@ import { placeWager, readPurse } from '../src/lib/server/purse.js';
 
 const DAY = '2026-11-23';
 // Every prepare writes the round's own stimulus first, then its hidden
-// piece: one scripted answer each.
-const PROMPT = 'Write about a door left open on the last night of winter, and what walks in.';
+// piece: one scripted answer each. A stimulus is checked against the
+// language it was asked in, so each language has its own fixture.
+const PROMPTS = {
+    en: 'Write about a door left open on the last night of winter, and what walks in.',
+    es: 'Escribe sobre una puerta dejada abierta en la última noche de invierno, y lo que entra por ella.',
+    fr: 'Écris sur une porte restée ouverte, la dernière nuit de l’hiver, et ce qui entre par elle.'
+};
+const PROMPT = PROMPTS.es;
 const keysOf = (story, lang) => analyze(story, lang).types.map((type) => type.key);
 
 async function setup(lang = 'es', scene = SCENES.es) {
     const db = new SqliteD1();
     await addUser(db, 'player');
     await addPrompt(db, DAY, lang, 'The prompt of the day');
-    // Preparing the member's round writes its hidden piece: the scripted
-    // engine answers with the scene's draft, so the fixture is what locks.
-    await prepareDuel(db, fakeAi([PROMPT, scene.draft]), 'player', lang, DAY);
+    // Preparing the member's round writes its own stimulus in the round's
+    // language, then its hidden piece: the scripted engine answers both.
+    await prepareDuel(db, fakeAi([PROMPTS[lang], scene.draft]), 'player', lang, DAY);
     return db;
 }
 
@@ -70,9 +76,9 @@ const wordsAt = (text, spans) => spans.map((span) => text.slice(span.start, span
 test('prepare makes a round with its own hidden piece, and reuses the one being written', async () => {
     const db = new SqliteD1();
     await addUser(db, 'player');
-    const ai = fakeAi(['Write about the rain that came at last, after a long dry summer.', 'Her hidden piece, about rain.']);
+    const ai = fakeAi([PROMPTS.es, 'Her hidden piece, about rain.']);
     const first = await prepareDuel(db, ai, 'player', 'es', DAY);
-    assert.equal(first.prompt.text, 'Write about the rain that came at last, after a long dry summer.');
+    assert.equal(first.prompt.text, PROMPTS.es);
     assert.equal(typeof first.prompt.id, 'string');
     assert.equal(first.draftReady, true);
     assert.deepEqual(Object.keys(first).sort(), ['draftReady', 'prompt', 'roundId']);
@@ -81,13 +87,13 @@ test('prepare makes a round with its own hidden piece, and reuses the one being 
     // Preparing again keeps the round already being written: no second piece.
     const second = await prepareDuel(db, fakeAi(), 'player', 'es', DAY);
     assert.equal(second.roundId, first.roundId);
-    assert.equal(ai.calls.length, 2, 'the reused round writes nothing new');
+    assert.equal(ai.calls.length, 3, 'the reused round writes nothing new: one to write, one to proofread');
     assert.equal(db.rows('SELECT COUNT(*) AS n FROM oulipo_duel_drafts')[0].n, 1);
     assert.equal(db.rows(`SELECT COUNT(*) AS n FROM oulipo_duel_rounds WHERE status = 'writing'`)[0].n, 1);
 
     // Another member's round is another hidden piece, against the same prompt.
     await addUser(db, 'other');
-    await prepareDuel(db, fakeAi(['Rain, at last, after the long dry summer.', 'Rain fell all night, and the morning road shone like a river.']), 'other', 'es', DAY);
+    await prepareDuel(db, fakeAi(['Escribe sobre la lluvia que llegó al fin, después de un largo verano seco.', 'Rain fell all night, and the morning road shone like a river.']), 'other', 'es', DAY);
     assert.equal(db.rows('SELECT COUNT(*) AS n FROM daily_prompts')[0].n, 2, 'a stimulus per round');
     assert.equal(db.rows('SELECT COUNT(*) AS n FROM oulipo_duel_drafts')[0].n, 2);
     const pieces = db.rows('SELECT content FROM oulipo_duel_drafts').map((row) => row.content);
@@ -97,19 +103,17 @@ test('prepare makes a round with its own hidden piece, and reuses the one being 
 test('prepare has the day\'s prompt written first, then asks Sappho with her own voice', async () => {
     const db = new SqliteD1();
     await addUser(db, 'player');
-    const ai = fakeAi(['Write about a door left open on the last night of winter.', '  His piece for the prompt.  ']);
+    const ai = fakeAi([PROMPTS.fr, '  His piece for the prompt.  ']);
     await prepareDuel(db, ai, 'player', 'fr', DAY);
     assert.equal(ai.calls[0].model, '@cf/mistralai/mistral-small-3.1-24b-instruct', 'the prompt generator');
-    assert.equal(ai.calls[1].model, SAPPHO_MODEL);
-    assert.equal(ai.calls[1].input.max_tokens, DUEL.maxDraftTokens);
-    assert.equal(ai.calls[1].input.messages[0].content, SAPPHO_DUEL_PERSONAS.fr);
-    assert.equal(
-        ai.calls[1].input.messages[1].content,
-        'Prompt: Write about a door left open on the last night of winter.\n\nWrite your response:'
-    );
+    assert.equal(ai.calls[1].model, '@cf/openai/gpt-oss-120b', 'then its proofreader');
+    assert.equal(ai.calls[2].model, SAPPHO_MODEL);
+    assert.equal(ai.calls[2].input.max_tokens, DUEL.maxDraftTokens);
+    assert.equal(ai.calls[2].input.messages[0].content, SAPPHO_DUEL_PERSONAS.fr);
+    assert.equal(ai.calls[2].input.messages[1].content, 'Prompt: ' + PROMPTS.fr + '\n\nWrite your response:');
     assert.equal(db.rows('SELECT content FROM oulipo_duel_drafts')[0].content, 'His piece for the prompt.', 'trimmed');
     const keptPrompt = db.rows('SELECT prompt_text FROM daily_prompts WHERE round_id IS NOT NULL')[0].prompt_text;
-    assert.equal(keptPrompt, 'Write about a door left open on the last night of winter.');
+    assert.equal(keptPrompt, PROMPTS.fr);
 });
 
 test('three players arriving at once get one prompt and a piece each', async () => {
@@ -148,9 +152,9 @@ test('prepare fails cleanly when Sappho cannot write', async () => {
     // the same way, until an attempt gets all the way to the piece.
     await rejectsCode(prepareDuel(db, fakeAi([new Error('gateway down')]), 'player', 'es', DAY), 503, 'prompt_failed');
     await rejectsCode(prepareDuel(db, fakeAi([PROMPT, '']), 'player', 'es', DAY), 503, 'draft_failed');
-    // A later attempt gets a working engine and carries the round all the
-    // way to its piece: the open round is the member's to come back to.
-    const recovered = await prepareDuel(db, fakeAi([PROMPT, new Error('gateway down')]), 'player', 'es', DAY);
+    // The open round keeps the stimulus it won; a later attempt needs only
+    // the piece, and the round is the member's to come back to.
+    const recovered = await prepareDuel(db, fakeAi([SCENES.es.draft]), 'player', 'es', DAY);
     assert.equal(recovered.draftReady, true);
     await rejectsCode(prepareDuel(db, null, 'player', 'es', DAY), 503, 'no_engine');
     await rejectsCode(prepareDuel(db, fakeAi(['x']), 'player', 'de', DAY), 400, 'bad_language');
@@ -164,7 +168,7 @@ test('lock and rewrite run the same way in fr, en and es', async () => {
     for (const [lang, scene] of Object.entries(SCENES)) {
         const db = new SqliteD1();
         await addUser(db, `player-${lang}`);
-        await prepareDuel(db, fakeAi([PROMPT, scene.draft]), `player-${lang}`, lang, DAY);
+        await prepareDuel(db, fakeAi([PROMPTS[lang], scene.draft]), `player-${lang}`, lang, DAY);
         const view = await lockDuel(db, fakeAi(), {
             userId: `player-${lang}`,
             locale: lang,
@@ -302,13 +306,13 @@ test('a perfect round scores the pot, times the craft grade', () => {
 
 test('a word of the stimulus is his already: it cannot be sent', async () => {
     const db = await setup();
-    // The round's stimulus is the fixture's PROMPT line; a piece that uses
-    // one of its words cannot send it, however it was picked.
-    const story = `Every winter the door to the garden sticks, and I lean into it with my whole hip until it gives. ` +
-        `Beyond it the cold waits, patient as a creditor, and I step through anyway. ` +
-        `Staying feels worse than frost, and the morning asks me to move before the light decides anything.`;
-    assert.equal(keysOf(story, 'es').includes('door'), true, 'the fixture story must contain a stimulus word for this test to mean anything');
-    await rejectsCode(lock(db, { story, ropes: ['door'] }), 400, 'prompt_word');
+    // The round's stimulus is the Spanish fixture; a piece that uses one of
+    // its words cannot send it, however it was picked.
+    const story = `Cada invierno la puerta del jardín se atasca, y me apoyo en ella con toda la cadera hasta que cede. ` +
+        `Más allá espera el frío, paciente como un acreedor, y aun así cruzo. ` +
+        `Quedarse pesa más que la escarcha, y la mañana me pide moverme antes de que la luz decida nada.`;
+    assert.equal(keysOf(story, 'es').includes('puerta'), true, 'the fixture story must contain a stimulus word for this test to mean anything');
+    await rejectsCode(lock(db, { story, ropes: ['puerta'] }), 400, 'prompt_word');
     assert.equal(db.rows(`SELECT COUNT(*) AS n FROM oulipo_duel_rounds WHERE status = 'locked'`)[0].n, 0);
 });
 
@@ -425,7 +429,7 @@ test('a round walked away from refunds its stakes', async () => {
     });
     assert.equal(await readPurse(db, 'player'), SIDE_BET.startPurse - 3);
     // A new day: the abandoned round is voided, the stake comes home.
-    await prepareDuel(db, fakeAi(['The prompt of the day after, long enough to pass.', SCENES.es.draft]), 'player', 'es', '2026-11-24');
+    await prepareDuel(db, fakeAi(['Escribe sobre una promesa hecha de noche, y lo que quedó de ella al alba.', SCENES.es.draft]), 'player', 'es', '2026-11-24');
     assert.equal(await readPurse(db, 'player'), SIDE_BET.startPurse, 'the stake was refunded');
     const old = db.rows(`SELECT status FROM duel_wagers`)[0].status;
     assert.equal(old, 'void');
@@ -492,7 +496,7 @@ test('one round ends, another begins: no once-a-day, and every round its own pie
     await addUser(db, 'other');
     await prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'other', 'es', DAY);
     await lockDuel(db, fakeAi(), { userId: 'other', locale: 'es', day: DAY, story: SCENES.es.story, ropes: ['padre'] });
-    await prepareDuel(db, fakeAi(['The prompt of the day after, long enough to pass.', SCENES.es.draft]), 'player', 'es', '2026-11-24');
+    await prepareDuel(db, fakeAi(['Escribe sobre una promesa hecha de noche, y lo que quedó de ella al alba.', SCENES.es.draft]), 'player', 'es', '2026-11-24');
     await lockDuel(db, fakeAi(), { userId: 'player', locale: 'es', day: '2026-11-24', story: SCENES.es.story, ropes: ['padre'] });
     assert.equal(db.rows('SELECT COUNT(*) AS n FROM oulipo_duel_rounds')[0].n, 4);
     assert.equal((await readLatestLocked(db, 'player', DAY)).id, second.id);

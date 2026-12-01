@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { PROOF_MODEL } from '../src/lib/server/daily-prompt.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sql = (path) => readFileSync(join(root, path), 'utf8');
@@ -59,9 +60,17 @@ export class SqliteD1 {
 /**
  * A Workers AI binding whose answers come from `script`, one per call.
  * An Error in the script is thrown instead of answered.
+ *
+ * The model that proofreads a stimulus is a mirror unless told otherwise: it
+ * is given back the text it was asked to correct, as a proofreader that found
+ * nothing would. To script it instead, pass `proof`, one answer per
+ * proofreading call (a string, an Error, or a raw answer in either shape).
+ * @param {unknown[]} [script]
+ * @param {{ proof?: unknown[] }} [options]
  */
-export function fakeAi(script = []) {
+export function fakeAi(script = [], { proof = [] } = {}) {
     const queue = [...script];
+    const proofs = [...proof];
     const calls = [];
     return {
         calls,
@@ -70,6 +79,12 @@ export function fakeAi(script = []) {
         },
         run: async (model, input) => {
             calls.push({ model, input });
+            if (model === PROOF_MODEL) {
+                const proofed = proofs.length ? proofs.shift() : input.messages.at(-1).content;
+                if (proofed instanceof Error) throw proofed;
+                if (proofed !== null && typeof proofed === 'object') return proofed;
+                return { response: proofed };
+            }
             const next = queue.shift();
             if (next instanceof Error) throw next;
             return { response: next };
