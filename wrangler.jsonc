@@ -54,7 +54,7 @@
 			// The workers.dev address serves the pages, but the sign-in library
 			// only answers on the origin it is configured for, so signing in
 			// works on staging.oulipo.party alone.
-			"workers_dev": true,
+			"workers_dev": false,
 			"routes": [{ "pattern": "staging.oulipo.party", "custom_domain": true }],
 			"d1_databases": [
 				{
