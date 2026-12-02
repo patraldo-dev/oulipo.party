@@ -2,15 +2,14 @@
      Choosing which of the piece's words to send against her: a slider along a
      cord that thickens from a thread to the whole coil, and the words
      themselves to tap. The words the prompt gave her are greyed out — only
-     the player's own words can score. The wager is the count: the slider
-     sends fewer words the further it is pulled down, and the lower it stands,
-     the more every hit pays. Choosing is all that happens here; the game's
-     own button, passed in below, is what sends them. -->
+     the player's own words can score. What is sent is named by its
+     thickness — a thread, a cord, a rope, a cable, the whole coil. Choosing
+     is all that happens here; the game's own button, passed in below, is
+     what sends them. -->
 <script>
     import { fill, t } from '#lib/i18n/index.js';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import { tierFor } from '#lib/oulipo/engine.js';
-    import { DUEL, contractName } from '#lib/oulipo/duel-rules.js';
     import { PATTERNS, patternPick } from '#lib/pattern.js';
 
     /**
@@ -32,7 +31,7 @@
         children
     } = $props();
 
-    /** How the wager walks through the piece: in order, or by a stride. */
+    /** How the slider walks through the piece: in order, or by a stride. */
     let pattern = $state(/** @type {import('#lib/pattern.js').Pattern} */ ('order'));
 
     /** Where the slider stands. */
@@ -62,8 +61,6 @@
     const tierInk = $derived(TIER_INK[tier]);
     /** Where the slider stands along the piece, for the track it draws. */
     const sliderFill = $derived(sendable.length ? Math.round((target / sendable.length) * 100) : 0);
-    /** The wager the standing count names: fewer words, a bigger pay. */
-    const wager = $derived(chosen.length ? contractName(chosen.length) : -1);
 
     // Words the player took back out of the piece cannot stay chosen —
     // and a word the prompt gave her cannot stay chosen either.
@@ -76,7 +73,7 @@
         }
     });
 
-    // A new pattern keeps the wager — the standing count — and re-walks it:
+    // A new pattern keeps the standing count and re-walks it:
     // the same number of words, spread the new way.
     $effect(() => {
         if (target > 0) {
@@ -129,13 +126,10 @@
             <span class="cord-part" class:lit={tier >= i} style="background: {color}"></span>
         {/each}
     </div>
-    {#if !chosen.length}
-        <p class="note wager" aria-live="polite">{$t('duel.meter_hint')}</p>
-    {/if}
     <div class="row wrap">
         <span class="count">{fill($t('duel.ropes_count'), { n: chosen.length, total: sendable.length })}</span>
         {#if chosen.length}
-            <span class="tier-pill" style="background: {tierColor}; color: {tierInk}">{$t(`duel.contract.${wager}`)}</span>
+            <span class="tier-pill" style="background: {tierColor}; color: {tierInk}">{$t(`duel.tier.${tier}`)}</span>
             <span class="pattern-pill">{$t(`duel.pattern.${pattern}`)}</span>
         {/if}
         <button class="btn-secondary small" type="button" onclick={() => sendFirst(sendable.length)} disabled={disabled || target === sendable.length}>

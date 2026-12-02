@@ -136,6 +136,31 @@ export interface WagerOutcome {
     payout: number;
 }
 
+/** Who took an exchange: the member or him. Settled the moment it locks, by the hits. */
+export type ExchangeOutcome = 'you' | 'him';
+
+/** One exchange of the day, as it went: who took it and the marks of its sent words. */
+export interface DayExchange {
+    outcome: ExchangeOutcome;
+    /** 🟢 per hit, 🔴 per miss, in the order the words were sent. */
+    marks: string;
+}
+
+/**
+ * The day's duel, first to two exchanges. Derived from today's rounds, never
+ * stored: each locked round is an exchange, and `DUEL.pinHits` of his words
+ * or more takes it.
+ */
+export interface DayDuel {
+    mine: number;
+    his: number;
+    rounds: number;
+    decided: boolean;
+    winner: 'you' | 'him' | null;
+    /** In the order they were locked. */
+    exchanges: DayExchange[];
+}
+
 /** A round of the duel as the player sees it. */
 export interface RoundView {
     id: string;
@@ -165,6 +190,8 @@ export interface RoundView {
     wagers: WagerOutcome[];
     /** The member's purse when the view was made; null when nobody asked. */
     purse: number | null;
+    /** The day's duel this round belongs to. */
+    duel: DayDuel;
     /** Which named wager the count was, as the index into `duel.contract.0…5`. */
     contractName: number;
     muzzlePct: number;

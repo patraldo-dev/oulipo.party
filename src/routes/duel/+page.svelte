@@ -1,22 +1,29 @@
 <!-- src/routes/duel/+page.svelte
-     The solitaire duel. Sappho has written a hidden piece for today's
-     prompt; the player writes one, sends some of its words against hers,
-     and scores the ones her draft used. One duel a day. The Siege (/siege)
-     shares the writing space, the word picker and her rewrite with it. -->
+     The solitaire duel. A day is one duel, first to two exchanges. In each
+     exchange Sappho has written a hidden piece for that exchange's stimulus;
+     the player writes one and sends some of its words against hers. The
+     exchange is settled at the lock: DUEL.pinHits of her words or more take
+     it for the player, fewer for her. She then rewrites her piece without
+     every word locked today — the consequence shown, never the verdict. The
+     points, the purse and the side bets are an older layer, kept behind the
+     Advanced door. The Siege (/siege) shares the writing space, the word
+     picker and her rewrite with it. -->
 <script>
     import { onMount } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import MarkedPiece from '#lib/components/MarkedPiece.svelte';
+    import ExchangeStrip from '#lib/components/ExchangeStrip.svelte';
     import RewriteCard from '#lib/components/RewriteCard.svelte';
     import WordPicker from '#lib/components/WordPicker.svelte';
     import WritingSpace from '#lib/components/WritingSpace.svelte';
-    import { DUEL, SIDE_BET } from '#lib/oulipo/duel-rules.js';
+    import { DUEL, SIDE_BET, takesExchange } from '#lib/oulipo/duel-rules.js';
     import { pieceView, promptKeySet, savedPiece } from '#lib/piece.js';
     import { suspiciousWords } from '#lib/spell.js';
     import { post } from '#lib/api.js';
 
     /** @typedef {import('#lib/oulipo/types.js').RoundView} RoundView */
+    /** @typedef {import('#lib/oulipo/types.js').DayDuel} DayDuel */
     /** @typedef {'unavailable' | 'signin' | 'preparing' | 'write' | 'locked'} Stage */
     /** @typedef {'' | 'prepare' | 'lock' | 'rewrite'} Busy */
 
@@ -41,6 +48,12 @@
         prompt: data.prompt?.text ?? '',
         round: /** @type {RoundView | null} */ (data.round ?? null),
         board: data.board ?? [],
+        /** The day's duel, first to two exchanges, as it stands at load. */
+        duel: /** @type {DayDuel} */ (
+            data.duel ?? { mine: 0, his: 0, rounds: 0, decided: false, winner: null, exchanges: [] }
+        ),
+        /** Whether an exchange stood open at load, ready to be written. */
+        openRound: Boolean(data.openRoundId),
         purse: typeof data.purse === 'number' ? data.purse : null,
         streak: typeof data.streak === 'number' ? data.streak : 0,
         tally:
@@ -65,6 +78,7 @@
         prompt_word: 'duel.prompt_free',
         already_locked: 'duel.already_locked',
         round_limit: 'duel.round_limit',
+        duel_decided: 'duel.decided',
         purse_short: 'duel.purse_short',
         bet_limit: 'duel.bet_limit',
         stake_small: 'duel.bet_stake_small',
@@ -89,6 +103,8 @@
     /** Rope keys, in the order they will be sent. */
     let chosen = $state(/** @type {string[]} */ ([]));
     let round = $state(start.round);
+    /** The day's duel; every answer from the server carries it as it stands. */
+    let duel = $state(start.duel);
     let board = $state(start.board);
     let busy = $state(/** @type {Busy} */ (''));
     /** i18n key of the last message shown. */
@@ -130,8 +146,14 @@
     const hers = $derived(promptKeySet(prompt, lang));
     /** The words there are to stake on: the piece's own, never hers. */
     const stakeable = $derived(candidates.filter((type) => !hers.has(type.key)));
-    /** Nothing is pressed while a request, or a file, is under way. */
-    const held = $derived(busy !== '' || importing);
+    /**
+     * A request that changes the round — a prepare or a lock — is under way.
+     * His rewrite is not one of them: it settles nothing, and it must never
+     * hold up the next exchange's box.
+     */
+    const changing = $derived(busy === 'prepare' || busy === 'lock');
+    /** Nothing is pressed while the round is changing, or a file is coming in. */
+    const held = $derived(changing || importing);
 
     // Editing the piece withdraws the spelling warning: the words it named
     // may no longer be the ones on the page.
@@ -178,6 +200,26 @@
     const craftStars = $derived(round?.craft === null || round?.craft === undefined ? '' : '✦'.repeat(round.craft + 1));
 
     const rewriteStatus = $derived(round?.rewrite.status ?? 'pending');
+    /** His rewrite has settled: there is nothing left to ask it for. */
+    const settled = $derived(rewriteStatus === 'clean' || rewriteStatus === 'escaped');
+    /** Whether the exchange on the page was taken: his hits, against the number that takes it. */
+    const exchangeWon = $derived(round !== null && takesExchange(round.hits));
+
+    /**
+     * The Advanced door, where the points, the purse and the side bets live:
+     * shut until opened, and left as the member last left it.
+     */
+    const ADVANCED_KEY = 'oulipo.party:advanced';
+    let advanced = $state(false);
+    /** @param {boolean} open */
+    function setAdvanced(open) {
+        advanced = open;
+        try {
+            window.localStorage.setItem(ADVANCED_KEY, open ? '1' : '0');
+        } catch {
+            // A browser that keeps nothing: the door stands as left for this visit.
+        }
+    }
 
     /** Call one of the duel's endpoints. @param {string} path @param {unknown} [body] */
     const call = (path, body) => post(`/api/duel/${path}`, body);
@@ -196,7 +238,7 @@
         }
     }
 
-    /** The result panel hands the pen back: another round, the piece kept. */
+    /** The result panel hands the pen back: the next exchange, the piece kept. */
     async function playAgain() {
         chosen = [];
         await prepare();
@@ -225,17 +267,19 @@
         busy = '';
         if (ok && payload?.draft) {
             round = /** @type {RoundView} */ (payload);
+            duel = round.duel;
             stage = 'locked';
-            // The piece stays kept: another round is one edit away.
+            // The piece stays kept: the next exchange is one edit away.
             myWagers = round.wagers.filter((wager) => wager.status !== 'open');
             if (typeof round.purse === 'number') purse = round.purse;
             streak = streak > 0 ? streak : 1;
             tally = { rounds: tally.rounds + 1, points: tally.points + (round?.score ?? 0) };
             rewrite();
             loadBoard();
-            // While the result is read, Gulliver writes the next piece: the
-            // next Play another round has nothing to wait for.
-            call('prepare', {}).catch(() => {});
+            // While the result is read, Gulliver writes the piece for the
+            // next exchange, so Next exchange has nothing to wait for. None
+            // is started once the day is decided.
+            if (!duel.decided) call('prepare', {}).catch(() => {});
         } else {
             notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
         }
@@ -244,16 +288,22 @@
     /**
      * Ask for the rewrite until it settles. Each request is one pass of
      * Sappho's; the page asks again a moment after an unfinished answer.
-     * Bounded, so a round that never settles cannot keep a tab busy forever.
+     * Bounded, so an exchange that never settles cannot keep a tab busy
+     * forever.
      * @param {number} tries
      */
     async function rewrite(tries = 0) {
         busy = 'rewrite';
-        notice = '';
+        // The rewrite runs on while the member may already be writing the
+        // next exchange: it keeps its hands off that page's messages.
+        if (stage === 'locked') notice = '';
         const { ok, payload } = await call('rewrite', { roundId: round?.id ?? null });
         if (ok && payload?.draft) {
             round = /** @type {RoundView} */ (payload);
+            duel = round.duel;
             pass = round.rewrite.attempts;
+            // The dividend for a pin reaches the purse as the rewrite settles.
+            if (typeof round.purse === 'number') purse = round.purse;
             const status = round.rewrite.status;
             if (status === 'clean' || status === 'escaped') {
                 busy = '';
@@ -304,11 +354,20 @@
 
     async function share() {
         if (!round) return;
-        const marks = round.ropes.map((rope) => (rope.hit ? '🟢' : '🔴')).join('');
+        // The day as it went: the verdict, or the score so far, and one line of
+        // marks per exchange, each saying who took it. Only the hits are
+        // marked: a piece sent whole is fifty words, and the count of his
+        // words taken is the story of the exchange.
+        const who = { you: $t('duel.you'), him: $t('duel.him') };
+        const taken = (/** @type {import('#lib/oulipo/types.js').DayExchange} */ exchange) =>
+            `${exchange.marks.replaceAll('🔴', '') || '⚪'} ${who[exchange.outcome]}`;
         const text = [
             `${$t('duel.title')} · ${round.date}`,
-            marks,
-            `🟢 ${round.hits}  🔴 ${round.misses}  ⛔ ${round.muzzlePct}%`,
+            fill($t(duel.decided ? (duel.winner === 'you' ? 'duel.verdict_you' : 'duel.verdict_him') : 'hub.duel_ongoing'), {
+                mine: duel.mine,
+                his: duel.his
+            }),
+            ...duel.exchanges.map(taken),
             `${location.origin}${HERE}`
         ].join('\n');
         try {
@@ -320,9 +379,18 @@
     }
 
     onMount(() => {
+        try {
+            advanced = window.localStorage.getItem(ADVANCED_KEY) === '1';
+        } catch {
+            advanced = false;
+        }
         if (stage === 'preparing') prepare();
         // Back to a duel whose rewrite is still being asked for elsewhere.
-        else if (stage === 'locked' && rewriteStatus !== 'clean' && rewriteStatus !== 'escaped') rewrite();
+        else if (stage === 'locked' && !settled) rewrite();
+        // Back to a settled exchange, the day not decided and no exchange
+        // open: the next one is written now, so Next exchange has nothing to
+        // wait for.
+        else if (stage === 'locked' && !duel.decided && !start.openRound) call('prepare', {}).catch(() => {});
         return () => window.clearTimeout(pollTimer);
     });
 </script>
@@ -353,7 +421,7 @@
             <ol class="steps">
                 <li><span class="step s1">1</span><p>{$t('duel.rule_1')}</p></li>
                 <li><span class="step s2">2</span><p>{$t('duel.rule_2')}</p></li>
-                <li><span class="step s3">3</span><p>{$t('duel.rule_3')}</p></li>
+                <li><span class="step s3">3</span><p>{fill($t('duel.rule_3'), { n: DUEL.pinHits })}</p></li>
             </ol>
             <p class="note">{$t('duel.note')}</p>
         </section>
@@ -373,6 +441,12 @@
             {/if}
         </section>
     {:else if stage === 'write'}
+        {#if duel.rounds > 0}
+            <section class="glass-surface card standing">
+                <ExchangeStrip {duel} />
+            </section>
+        {/if}
+
         <section class="glass-surface card">
             <h2><GameIcon icon="prompt" />{$t('duel.prompt_label')}</h2>
             <p class="prompt">{prompt}</p>
@@ -381,13 +455,13 @@
                 <ol class="steps">
                     <li><span class="step s1">1</span><p>{$t('duel.rule_1')}</p></li>
                     <li><span class="step s2">2</span><p>{$t('duel.rule_2')}</p></li>
-                    <li><span class="step s3">3</span><p>{$t('duel.rule_3')}</p></li>
+                    <li><span class="step s3">3</span><p>{fill($t('duel.rule_3'), { n: DUEL.pinHits })}</p></li>
                 </ol>
                 <p class="note">{$t('duel.note')}</p>
             </details>
         </section>
 
-        <WritingSpace saveKey={PIECE_KEY} bind:story bind:working={importing} disabled={busy !== ''} oninput={() => (notice = '')} />
+        <WritingSpace saveKey={PIECE_KEY} bind:story bind:working={importing} disabled={changing} oninput={() => (notice = '')} />
 
         {#if candidates.length}
             <WordPicker {lang} {candidates} neutral={hers} bind:chosen disabled={held}>
@@ -425,109 +499,141 @@
 
         {#if stakeable.length}
             <section class="glass-surface card side-bets">
-                <h2><GameIcon icon="coin" />{$t('duel.bet_title')}</h2>
-                <p class="note">{$t('duel.bet_body')}</p>
-                <p class="purse-line">{fill($t('duel.purse'), { n: purse ?? 0 })}</p>
-                {#if tally.rounds > 0}
-                    <p class="note tally">{fill($t('duel.tally'), { n: tally.rounds, m: tally.points })}</p>
-                {/if}
-                <div class="row wrap">
-                    <label class="bet-field">
-                        <span class="note">{$t('duel.bet_word')}</span>
-                        {#if betWord}
-                            <select bind:this={betSelect} use:showBetWord disabled={held}>
-                                {#each stakeable as type (type.key)}
-                                    <option value={type.display}>{type.display}</option>
-                                {/each}
-                            </select>
+                <button class="door" type="button" aria-expanded={advanced} onclick={() => setAdvanced(!advanced)}>
+                    <GameIcon icon="coin" size={20} />
+                    {$t('duel.advanced')}
+                    <span class="caret" aria-hidden="true">{advanced ? '▴' : '▾'}</span>
+                </button>
+                {#if advanced}
+                    <div class="door-body">
+                        <p class="note">{$t('duel.bet_body')}</p>
+                        <p class="purse-line">{fill($t('duel.purse'), { n: purse ?? 0 })}</p>
+                        {#if tally.rounds > 0}
+                            <p class="note tally">{fill($t('duel.tally'), { n: tally.rounds, m: tally.points })}</p>
                         {/if}
-                    </label>
-                    <label class="bet-field small">
-                        <span class="note">{$t('duel.bet_stake')}</span>
-                        <input type="number" min="1" step="1" bind:value={betStake} disabled={held} />
-                    </label>
-                    <button class="btn-secondary" type="button" onclick={() => placeBet('uses')} disabled={held || !betWord}>
-                        {fill($t('duel.bet_uses'), { n: SIDE_BET.usesPays })}
-                    </button>
-                    <button class="btn-secondary" type="button" onclick={() => placeBet('absent')} disabled={held || !betWord}>
-                        {fill($t('duel.bet_absent'), { n: SIDE_BET.absentPays })}
-                    </button>
-                </div>
-                {#if myWagers.length}
-                    <ul class="bet-list">
-                        {#each myWagers as wager (wager.word + wager.side)}
-                            <li>
-                                {fill($t(wager.side === 'uses' ? 'duel.bet_on_uses' : 'duel.bet_on_absent'), { word: wager.word, n: wager.stake })}
-                            </li>
-                        {/each}
-                    </ul>
-                {/if}
-                {#if betNotice}
-                    <p class="notice" aria-live="assertive">{noticeText(betNotice)}</p>
+                        <div class="row wrap">
+                            <label class="bet-field">
+                                <span class="note">{$t('duel.bet_word')}</span>
+                                {#if betWord}
+                                    <select bind:this={betSelect} use:showBetWord disabled={held}>
+                                        {#each stakeable as type (type.key)}
+                                            <option value={type.display}>{type.display}</option>
+                                        {/each}
+                                    </select>
+                                {/if}
+                            </label>
+                            <label class="bet-field small">
+                                <span class="note">{$t('duel.bet_stake')}</span>
+                                <input type="number" min="1" step="1" bind:value={betStake} disabled={held} />
+                            </label>
+                            <button class="btn-secondary" type="button" onclick={() => placeBet('uses')} disabled={held || !betWord}>
+                                {fill($t('duel.bet_uses'), { n: SIDE_BET.usesPays })}
+                            </button>
+                            <button class="btn-secondary" type="button" onclick={() => placeBet('absent')} disabled={held || !betWord}>
+                                {fill($t('duel.bet_absent'), { n: SIDE_BET.absentPays })}
+                            </button>
+                        </div>
+                        {#if myWagers.length}
+                            <ul class="bet-list">
+                                {#each myWagers as wager (wager.word + wager.side)}
+                                    <li>
+                                        {fill($t(wager.side === 'uses' ? 'duel.bet_on_uses' : 'duel.bet_on_absent'), { word: wager.word, n: wager.stake })}
+                                    </li>
+                                {/each}
+                            </ul>
+                        {/if}
+                        {#if betNotice}
+                            <p class="notice" aria-live="assertive">{noticeText(betNotice)}</p>
+                        {/if}
+                    </div>
                 {/if}
             </section>
         {/if}
     {:else if stage === 'locked' && round}
         <section class="glass-surface card">
-            <p class="locked"><GameIcon icon="score" size={36} />{$t('duel.locked_notice')}</p>
-            <dl class="tiles">
-                <div class="tile score">
-                    <dt>{$t('duel.score')}</dt>
-                    <dd>{round.score > 0 ? '+' : ''}{round.score}</dd>
-                </div>
+            {#if duel.decided}
+                <p class="verdict" class:yours={duel.winner === 'you'}>
+                    {fill($t(duel.winner === 'you' ? 'duel.verdict_you' : 'duel.verdict_him'), { mine: duel.mine, his: duel.his })}
+                </p>
+            {/if}
+            <p class="outcome" class:yours={exchangeWon}>
+                {fill($t(exchangeWon ? 'duel.exchange_won' : 'duel.exchange_lost'), { n: round.hits, m: DUEL.pinHits })}
+            </p>
+            <ExchangeStrip {duel} />
+
+            <dl class="tiles three">
                 <div class="tile hit">
                     <dt>{$t('duel.hits')}</dt>
                     <dd class="hit">{round.hits}</dd>
                 </div>
-                <div class="tile miss">
+                <div class="tile">
                     <dt>{$t('duel.sent_tile')}</dt>
-                    <dd class="miss">{round.ropeCount}</dd>
+                    <dd>{round.ropeCount}</dd>
                 </div>
-                <div class="tile muzzle">
-                    <dt>{$t('duel.muzzle')}</dt>
+                <div class="tile restrain">
+                    <dt>{$t('duel.restrain')}</dt>
                     <dd>{round.muzzlePct}%</dd>
                 </div>
             </dl>
             <p class="caption">
-                {round.muzzlePct > 0 ? fill($t('duel.muzzle_line'), { pct: round.muzzlePct }) : $t('duel.muzzle_none')}
+                {round.muzzlePct > 0 ? fill($t('duel.restrain_line'), { pct: round.muzzlePct }) : $t('duel.restrain_none')}
             </p>
-            <p class="caption">{fill($t('duel.sent_line'), { tier: $t(`duel.tier.${round.tier}`) })}</p>
-            <p class="caption">
-                {fill($t('duel.sent_contract'), {
-                    n: round.ropeCount,
-                    name: $t(`duel.contract.${round.contractName}`),
-                    pays: saidPays(round.pays),
-                    score: round.score
-                })}
-            </p>
-            {#if round.purse !== null}
-                <p class="caption purse-line">{fill($t('duel.purse'), { n: round.purse })}</p>
-            {/if}
             {#if round.craft !== null}
-                <p class="caption craft">{fill($t('duel.craft_line'), { stars: '✦'.repeat(round.craft + 1), name: $t(`duel.craft.${round.craft}`) })}</p>
+                <p class="caption craft">{fill($t('duel.craft_line'), { stars: craftStars, name: $t(`duel.craft.${round.craft}`) })}</p>
             {/if}
-            {#if round.echoBonus !== null && round.echoBonus > 0}
-                <p class="caption echo">{fill($t('duel.echo_line'), { n: round.echoBonus ?? 0, m: round.echoHits ?? 0 })}</p>
-            {/if}
-            {#if round.jailbreak !== null && round.jailbreak > 0}
-                <p class="caption jailbreak">{fill($t('duel.jailbreak'), { n: round.jailbreak, m: Math.round(round.jailbreak / 2) })}</p>
-            {/if}
-            {#each round.wagers as wager (wager.word + wager.side)}
-                {#if wager.status === 'won'}
-                    <p class="caption bet won">{fill($t('duel.bet_won'), { word: wager.word, n: wager.payout })}</p>
-                {:else if wager.status === 'lost'}
-                    <p class="caption bet lost">{fill($t('duel.bet_lost'), { word: wager.word, n: wager.stake })}</p>
-                {:else if wager.status === 'void'}
-                    <p class="caption bet">{fill($t('duel.bet_void'), { word: wager.word, n: wager.stake })}</p>
-                {/if}
-            {/each}
             {#if streak > 0}
                 <p class="caption">{fill($t(streak === 1 ? 'duel.streak_one' : 'duel.streak'), { n: streak })}</p>
             {/if}
             <div class="row">
                 <button class="btn-secondary small" type="button" onclick={share}>{$t('duel.share')}</button>
-                <button class="btn-primary small" type="button" onclick={playAgain} disabled={held}>{$t('duel.play_again')}</button>
+                {#if duel.decided}
+                    <span class="note">{$t('duel.decided')}</span>
+                {:else}
+                    <button class="btn-primary small" type="button" onclick={playAgain} disabled={held}>
+                        {busy === 'prepare' ? '…' : $t('duel.play_again')}
+                    </button>
+                {/if}
             </div>
+
+            <!-- The older layer: points, purse and stakes, for those who want them. -->
+            <button class="door" type="button" aria-expanded={advanced} onclick={() => setAdvanced(!advanced)}>
+                <GameIcon icon="coin" size={20} />
+                {$t('duel.advanced_result')}
+                <span class="caret" aria-hidden="true">{advanced ? '▴' : '▾'}</span>
+            </button>
+            {#if advanced}
+                <div class="door-body">
+                    <p class="caption">
+                        {fill($t('duel.sent_contract'), {
+                            n: round.ropeCount,
+                            name: $t(`duel.contract.${round.contractName}`),
+                            pays: saidPays(round.pays),
+                            score: round.score
+                        })}
+                    </p>
+                    {#if round.purse !== null}
+                        <p class="caption purse-line">{fill($t('duel.purse'), { n: round.purse })}</p>
+                    {/if}
+                    {#if round.echoBonus !== null && round.echoBonus > 0}
+                        <p class="caption echo">{fill($t('duel.echo_line'), { n: round.echoBonus, m: round.echoHits ?? 0 })}</p>
+                    {/if}
+                    {#if round.jailbreak !== null && round.jailbreak > 0}
+                        <p class="caption jailbreak">{fill($t('duel.jailbreak'), { n: round.jailbreak, m: Math.round(round.jailbreak / SIDE_BET.jailbreakPays) })}</p>
+                    {/if}
+                    {#each round.wagers as wager (wager.word + wager.side)}
+                        {#if wager.status === 'won'}
+                            <p class="caption bet won">{fill($t('duel.bet_won'), { word: wager.word, n: wager.payout })}</p>
+                        {:else if wager.status === 'lost'}
+                            <p class="caption bet lost">{fill($t('duel.bet_lost'), { word: wager.word, n: wager.stake })}</p>
+                        {:else if wager.status === 'void'}
+                            <p class="caption bet">{fill($t('duel.bet_void'), { word: wager.word, n: wager.stake })}</p>
+                        {/if}
+                    {/each}
+                    {#if tally.rounds > 0}
+                        <p class="caption tally">{fill($t('duel.tally'), { n: tally.rounds, m: tally.points })}</p>
+                    {/if}
+                </div>
+            {/if}
             <h3><GameIcon icon="send" size={30} />{$t('duel.your_words')}</h3>
             <div class="chips">
                 {#each round.ropes as rope (rope.key)}

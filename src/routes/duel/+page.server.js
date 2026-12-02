@@ -1,9 +1,23 @@
-// /duel — the solitaire duel, in rounds. Everything the page needs before
+// /duel — the solitaire duel, in exchanges. Everything the page needs before
 // the player locks comes from here: the round they are writing (if any), the
-// round they last locked today (the result panel), the purse and the streak.
-// A round's hidden piece only ever arrives through the lock endpoint.
-import { duelDay, getBoard, readOpenRound, readLatestLocked, readPrompt, readStreak, roundView } from '#lib/server/oulipo-duel.js';
+// round they last locked today (the result panel), the day's duel, the purse,
+// the streak and the tally. A round's hidden piece only ever arrives through
+// the lock endpoint.
+import {
+    duelDay,
+    getBoard,
+    readDayDuel,
+    readOpenRound,
+    readLatestLocked,
+    readPrompt,
+    readStreak,
+    readTally,
+    roundView
+} from '#lib/server/oulipo-duel.js';
 import { readPurse } from '#lib/server/purse.js';
+
+/** No duel has started: nothing locked today. */
+const NO_DUEL = Object.freeze({ mine: 0, his: 0, rounds: 0, decided: false, winner: null, exchanges: [] });
 
 /** @type {import('./$types').PageServerLoad} */
 export async function load({ locals }) {
@@ -15,6 +29,7 @@ export async function load({ locals }) {
         openRoundId: null,
         prompt: null,
         draftReady: false,
+        duel: /** @type {import('#lib/oulipo/types.js').DayDuel} */ (NO_DUEL),
         purse: null,
         streak: 0,
         tally: { rounds: 0, points: 0 },
@@ -46,8 +61,12 @@ export async function load({ locals }) {
             openRoundId: open ? String(open.id) : null,
             prompt: promptRow ? { id: String(promptRow.id), text: String(promptRow.prompt_text) } : null,
             draftReady: Boolean(open),
+            // The day as it stands, whether the page opens on a result or on
+            // the next exchange.
+            duel: round ? round.duel : await readDayDuel(db, locals.user.id, day),
             purse,
             streak,
+            tally: await readTally(db, locals.user.id),
             board: await getBoard(db, base.locale, day, { userId: locals.user.id })
         };
     } catch (error) {

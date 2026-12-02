@@ -6,19 +6,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { analyze, countWords } from '../src/lib/oulipo/engine.js';
-import { DUEL, SIDE_BET, contractName, contractPays, potFor, wagerScore } from '../src/lib/oulipo/duel-rules.js';
+import { DUEL, SIDE_BET, contractName, contractPays, potFor, takesExchange, wagerScore } from '../src/lib/oulipo/duel-rules.js';
 import {
     DuelError,
     duelDay,
     getBoard,
     lockDuel,
     prepareDuel,
+    readDayDuel,
     readDraftById,
     readLatestLocked,
     readOpenRound,
     readPrompt,
     readRoundById,
     readStreak,
+    readTally,
     rewriteDuel,
     roundView
 } from '../src/lib/server/oulipo-duel.js';
@@ -186,9 +188,8 @@ test('lock and rewrite run the same way in fr, en and es', async () => {
         );
         assert.equal(view.hits, 3, lang);
         assert.equal(view.misses, 1, lang);
-        // The wager: the pot is the piece, the craft grade multiplies, and a
-        // four-word send is the moon shot. The engine answered dry, so the
-        // grade is able (×1).
+        // The points: the pot is the piece, a hit pays pot ÷ sent, and the
+        // craft grade — able, since the engine answered dry — moves nothing.
         const pot = potFor(countWords(scene.story));
         assert.equal(view.pot, pot, lang);
         assert.equal(view.craft, 1, lang);
@@ -200,6 +201,15 @@ test('lock and rewrite run the same way in fr, en and es', async () => {
         assert.ok(view.draft.spans.length >= 3 && view.draft.spans.length <= 6, `${lang}: ${view.draft.spans.length}`);
         assert.deepEqual(view.rewrite, { status: 'pending', attempts: 0, violations: [], text: '', spans: [] }, lang);
         assert.equal(view.tier, 0, lang);
+        // Settled at the lock: three hits, under the five that take an exchange.
+        assert.deepEqual(view.duel, {
+            mine: 0,
+            his: 1,
+            rounds: 1,
+            decided: false,
+            winner: null,
+            exchanges: [{ outcome: 'him', marks: '🟢🔴🟢🟢' }]
+        }, lang);
 
         const ai = fakeAi([scene.rewrite]);
         const after = await rewriteDuel(db, ai, { userId: `player-${lang}`, day: DAY });
@@ -210,6 +220,9 @@ test('lock and rewrite run the same way in fr, en and es', async () => {
         assert.equal(ai.calls.length, 1, lang);
         assert.equal(ai.calls[0].input.messages[0].content.startsWith(SAPPHO_DUEL_PERSONAS[lang]), true, lang);
         assert.ok(ai.calls[0].input.messages[1].content.includes(scene.draft), `${lang}: the piece travels with the request`);
+        // His clean rewrite is the consequence shown; it takes nothing and
+        // gives nothing back.
+        assert.deepEqual(after.duel, view.duel, lang);
     }
 });
 
@@ -286,22 +299,20 @@ test('the pot is the piece, and the pay falls in inverse proportion', () => {
     assert.equal(contractPays(20, 20), 1);
     assert.ok(Math.abs(contractPays(95, 20) - 20 / 95) < 1e-12, 'the whole piece can go, a word at a time worth almost nothing');
     // The names label the dial's regions: 0 moon shot, 1 bold wager,
-    // 2 steady hand, 3 full cord, 4 wide net, 5 buckshot.
+    // 2 steady hand, 3 full cord, 4 wide net, 5 the whole rigging.
     assert.deepEqual(
         [1, 4, 5, 8, 9, 14, 15, 20, 21, 40, 41, 150].map((n) => contractName(n)),
         [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5]
     );
 });
 
-test('a perfect round scores the pot, times the craft grade', () => {
-    // 4 hits at ×5 and 95 hits at 20/95 land on the same 20 — until craft.
-    assert.equal(wagerScore(4, 4, 20, 1), 20);
-    assert.equal(wagerScore(95, 95, 20, 1), 20);
-    assert.equal(wagerScore(4, 4, 20, 3), 30, 'remarkable craft lifts the same round half as high again');
-    assert.equal(wagerScore(4, 4, 20, 0), 15, 'plain craft pulls it down');
-    assert.equal(wagerScore(4, 4, 20, null), 20, 'a grade nobody gave costs nothing');
-    assert.equal(wagerScore(3, 4, 2, 1), 2, 'a thin piece plays for a thin pot');
-    assert.equal(wagerScore(0, 30, 10, 1), 0, 'a miss costs nothing but its slot');
+test('a perfect round scores the pot, whatever the craft grade', () => {
+    // 4 hits at ×5 and 95 hits at 20/95 land on the same 20. The grade is his
+    // read of the piece and nothing else: no writer is priced by a machine.
+    assert.equal(wagerScore(4, 4, 20), 20);
+    assert.equal(wagerScore(95, 95, 20), 20);
+    assert.equal(wagerScore(3, 4, 2), 2, 'a thin piece plays for a thin pot');
+    assert.equal(wagerScore(0, 30, 10), 0, 'a miss costs nothing but its slot');
 });
 
 test('a word of the stimulus is his already: it cannot be sent', async () => {
@@ -352,16 +363,180 @@ test('misses cost nothing but their slot, and the ledger remembers every word', 
     assert.equal(db.rows('SELECT COUNT(*) AS n FROM duel_ledger')[0].n, 3);
 });
 
-test('twelve rounds a day, and the thirteenth is refused before a piece is written', async () => {
-    const db = new SqliteD1();
-    await addUser(db, 'player');
-    await addPrompt(db, DAY, 'es', 'The prompt of the day');
-    for (let round = 0; round < DUEL.roundsPerDay; round++) {
-        await prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY);
-        await lockDuel(db, fakeAi(), { userId: 'player', locale: 'es', day: DAY, story: SCENES.es.story, ropes: ['padre'] });
-    }
-    await rejectsCode(prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY), 429, 'round_limit');
+// ── A day is one duel ──────────────────────────────────────────────────
+
+/** Settle the latest locked exchange with four passes that all keep a word of his choosing. */
+const pin = (db, lines) => rewriteUntilSettled(db, fakeAi(lines));
+
+test('five of his words take an exchange; fewer leave it his', async () => {
+    assert.equal(DUEL.pinHits, 5);
+    assert.deepEqual([4, 5, 9].map((hits) => takesExchange(hits)), [false, true, true]);
+    const db = await setup();
+    // The fixture piece shares seven content words with the fixture story:
+    // guardiana, faro, llegó, niebla, lámpara, agua, padre (mar is too short
+    // to count).
+    const full = await lock(db);
+    assert.equal(full.hits, 7, 'the whole story sent lands every shared word');
+    assert.equal(full.duel.exchanges[0].outcome, 'you');
+    // Four of them, hit: one short.
+    const thin = new SqliteD1();
+    await addUser(thin, 'player');
+    await prepareDuel(thin, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY);
+    const view = await lockDuel(thin, fakeAi(), { userId: 'player', locale: 'es', day: DAY, story: SCENES.es.story, ropes: ['padre', 'faro', 'niebla', 'agua'] });
+    assert.equal(view.hits, 4);
+    assert.equal(view.duel.exchanges[0].outcome, 'him', 'four hits: his');
+});
+
+test('a day is first to two: two exchanges under five hits and the day is his', async () => {
+    const db = await setup();
+    const first = await lock(db, { ropes: ['padre'] });
+    assert.deepEqual([first.duel.his, first.duel.decided], [1, false], 'one his, the day open');
+    // The next exchange opens at once: nothing waits for his rewrite.
+    await prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY);
+    const second = await lock(db, { ropes: ['padre'] });
+    assert.deepEqual([second.duel.his, second.duel.decided, second.duel.winner], [2, true, 'him'], 'two his: the day is his');
+    assert.deepEqual(await readDayDuel(db, 'player', DAY), {
+        mine: 0,
+        his: 2,
+        rounds: 2,
+        decided: true,
+        winner: 'him',
+        exchanges: [
+            { outcome: 'him', marks: '🟢' },
+            { outcome: 'him', marks: '🟢' }
+        ]
+    });
+    // Nothing more opens today, on either path.
+    await rejectsCode(prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY), 409, 'duel_decided');
+    await rejectsCode(lock(db, { ropes: ['padre'] }), 409, 'duel_decided');
+    assert.equal(db.rows('SELECT COUNT(*) AS n FROM oulipo_duel_rounds')[0].n, 2, 'the third exchange is never even prepared');
+    // Tomorrow is another duel.
+    await prepareDuel(
+        db,
+        fakeAi(['Escribe sobre una promesa hecha de noche, y lo que quedó de ella al alba.', SCENES.es.draft]),
+        'player',
+        'es',
+        '2026-11-24'
+    );
+    assert.deepEqual(await readDayDuel(db, 'player', '2026-11-24'), {
+        mine: 0,
+        his: 0,
+        rounds: 0,
+        decided: false,
+        winner: null,
+        exchanges: []
+    });
+});
+
+test('two exchanges of five or more take the day before a third is played', async () => {
+    const db = await setup();
+    const first = await lock(db);
+    const marks = first.ropes.map((rope) => (rope.hit ? '🟢' : '🔴')).join('');
+    assert.deepEqual(first.duel.exchanges, [{ outcome: 'you', marks }], 'the marks follow the words, hits green');
+    // His rewrite cannot take the exchange back, whichever way it goes.
+    const views = await pin(db, ['La guardiana miraba el mar.', 'La guardiana esperó.', 'La guardiana volvió.', 'La guardiana estaba.']);
+    assert.equal(views.at(-1).rewrite.status, 'escaped');
+    assert.deepEqual(views.at(-1).duel, first.duel, 'the day stands as it stood at the lock');
+    await prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY);
+    const second = await lock(db);
+    assert.deepEqual([second.duel.mine, second.duel.his, second.duel.rounds], [2, 0, 2]);
+    const duel = await readDayDuel(db, 'player', DAY);
+    assert.deepEqual(
+        { mine: duel.mine, his: duel.his, rounds: duel.rounds, decided: duel.decided, winner: duel.winner },
+        { mine: 2, his: 0, rounds: 2, decided: true, winner: 'you' }
+    );
+    assert.deepEqual(
+        duel.exchanges.map((exchange) => exchange.outcome),
+        ['you', 'you']
+    );
+    await rejectsCode(prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY), 409, 'duel_decided');
+});
+
+test('one apiece, and the third exchange decides it', async () => {
+    const db = await setup();
+    await lock(db, { ropes: ['padre'] });
+    await prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY);
+    await lock(db);
+    let duel = await readDayDuel(db, 'player', DAY);
+    assert.deepEqual([duel.mine, duel.his, duel.rounds, duel.decided], [1, 1, 2, false], 'split, and still open');
+    await prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY);
+    const third = await lock(db, { ropes: ['padre', 'faro', 'niebla', 'agua'] });
+    assert.equal(third.hits, 4, 'four: one short');
+    duel = await readDayDuel(db, 'player', DAY);
+    assert.deepEqual([duel.mine, duel.his, duel.rounds, duel.decided, duel.winner], [1, 2, 3, true, 'him']);
+    assert.deepEqual(
+        duel.exchanges.map((exchange) => exchange.outcome),
+        ['him', 'you', 'him']
+    );
+    // Three exchanges are the most a day holds; the round limit stands behind the verdict.
+    assert.equal(DUEL.roundsPerDay, 3);
+    await rejectsCode(prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY), 409, 'duel_decided');
     assert.equal(db.rows(`SELECT COUNT(*) AS n FROM oulipo_duel_rounds WHERE status = 'locked'`)[0].n, DUEL.roundsPerDay);
+});
+
+test('the next exchange opens at once after a lock, and never once the day is decided', async () => {
+    const db = await setup();
+    await lock(db, { ropes: ['padre'] });
+    // His rewrite has not been asked for; the next exchange opens all the same.
+    assert.equal((await readLatestLocked(db, 'player', DAY)).rewrite_status, 'pending');
+    const next = await prepareDuel(db, fakeAi([PROMPT, 'Otra pieza del faro, otra vez.']), 'player', 'es', DAY);
+    assert.equal(next.draftReady, true);
+    assert.equal(db.rows('SELECT COUNT(*) AS n FROM oulipo_duel_drafts')[0].n, 2);
+});
+
+test('the wall: every word locked today is forbidden in every later rewrite', async () => {
+    const db = await setup();
+    await lock(db, { ropes: ['padre'] });
+    await rewriteDuel(db, fakeAi([SCENES.es.rewrite]), { userId: 'player', day: DAY });
+    await prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY);
+    await lock(db, { ropes: ['guardiana', 'gaviota'] });
+    // Round two sent 'guardiana' and 'gaviota'; round one's 'padre' stands on
+    // the wall with them, and he is told so in every pass.
+    const ai = fakeAi(['El padre miraba el mar.', 'El padre esperó.', 'El padre volvió.', 'El padre estaba.']);
+    const views = await rewriteUntilSettled(db, ai);
+    assert.equal(ai.calls.length, DUEL.rewriteAttempts);
+    for (const call of ai.calls) {
+        const texts = call.input.messages.map((message) => message.content);
+        for (const text of texts) assert.ok(text.includes('guardiana, gaviotas, padre'), text.slice(0, 160));
+    }
+    assert.deepEqual(views.at(-1).rewrite.violations, ['padre'], 'a word of the first exchange still holds him');
+    assert.equal(views.at(-1).rewrite.status, 'escaped');
+    // The exchange was settled at the lock: one hit, his, and his failed
+    // rewrite takes nothing back.
+    assert.deepEqual(
+        views.at(-1).duel.exchanges.map((exchange) => exchange.outcome),
+        ['him', 'him']
+    );
+    assert.equal((await readLatestLocked(db, 'player', DAY)).hostage_bonus, 0, 'a word of the first exchange pays this round no dividend');
+
+    // A word of this round, still in his rewrite when he cannot get free, pays it.
+    const again = await setup();
+    await lock(again, { ropes: ['padre'] });
+    await rewriteDuel(again, fakeAi([SCENES.es.rewrite]), { userId: 'player', day: DAY });
+    await prepareDuel(again, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY);
+    const before = await readPurse(again, 'player');
+    await lock(again, { ropes: ['guardiana'] });
+    await pin(again, ['La guardiana y su padre.', 'Su padre y la guardiana.', 'La guardiana, el padre.', 'El padre, la guardiana.']);
+    const row = await readLatestLocked(again, 'player', DAY);
+    assert.deepEqual(JSON.parse(row.rewrite_violations), ['guardiana', 'padre']);
+    assert.equal(row.hostage_bonus, SIDE_BET.jailbreakPays, 'one word of this round holds him: one dividend');
+    assert.equal(await readPurse(again, 'player'), before + row.score + SIDE_BET.jailbreakPays);
+});
+
+test('the tally counts every round and every point, over every day', async () => {
+    const db = await setup();
+    assert.deepEqual(await readTally(db, 'player'), { rounds: 0, points: 0 });
+    const one = await lock(db, { ropes: ['padre'] });
+    await rewriteDuel(db, fakeAi([SCENES.es.rewrite]), { userId: 'player', day: DAY });
+    await prepareDuel(
+        db,
+        fakeAi(['Escribe sobre una promesa hecha de noche, y lo que quedó de ella al alba.', SCENES.es.draft]),
+        'player',
+        'es',
+        '2026-11-24'
+    );
+    const two = await lockDuel(db, fakeAi(), { userId: 'player', locale: 'es', day: '2026-11-24', story: SCENES.es.story, ropes: ['guardiana', 'gaviota'] });
+    assert.deepEqual(await readTally(db, 'player'), { rounds: 2, points: one.score + two.score });
 });
 
 test('the craft grade reads one digit, and falls back to able on nonsense', async () => {
@@ -371,7 +546,7 @@ test('the craft grade reads one digit, and falls back to able on nonsense', asyn
     });
     assert.equal(vivid.craft, 2);
     const pot = potFor(countWords(SCENES.es.story));
-    assert.equal(vivid.score, Math.round(pot * 1.25), 'one hit, the whole pot, vivid ×1.25');
+    assert.equal(vivid.score, pot, 'one hit, the whole pot: vivid is his read, and moves nothing');
 
     const db2 = new SqliteD1();
     await addUser(db2, 'player');
@@ -435,7 +610,7 @@ test('a round walked away from refunds its stakes', async () => {
     assert.equal(old, 'void');
 });
 
-test('hit words she smuggles into her rewrite pay the jailbreak dividend', async () => {
+test('words still holding him when he is pinned pay the dividend', async () => {
     const db = await setup();
     const before = await readPurse(db, 'player');
     await lock(db, { ropes: ['guardiana', 'gaviota', 'padre'] });
@@ -447,7 +622,7 @@ test('hit words she smuggles into her rewrite pay the jailbreak dividend', async
     ]));
     const last = views.at(-1).rewrite;
     assert.equal(last.status, 'escaped');
-    assert.deepEqual(last.violations, ['guardiana'], 'the best pass kept one hostage — a hit word, so it pays');
+    assert.deepEqual(last.violations, ['guardiana'], 'the best pass kept one of the words sent — a hit, so it pays');
     const stored = await readLatestLocked(db, 'player', DAY);
     assert.equal(stored.hostage_bonus, SIDE_BET.jailbreakPays);
     assert.equal(await readPurse(db, 'player'), before + stored.score + SIDE_BET.jailbreakPays);
@@ -472,9 +647,10 @@ test('the streak counts consecutive days, ending today or yesterday', async () =
     assert.equal(await readStreak(db, 'player', DAY), 2, 'the older day is beyond the gap');
 });
 
-test('one round ends, another begins: no once-a-day, and every round its own piece', async () => {
+test('one exchange ends, another begins: every round its own piece', async () => {
     const db = await setup('es');
-    const first = await lock(db);
+    const first = await lock(db, { ropes: ['padre'] });
+    await rewriteDuel(db, fakeAi([SCENES.es.rewrite]), { userId: 'player', day: DAY });
     const second = await lockDuel(db, fakeAi([PROMPT, SCENES.es.draft]), {
         userId: 'player',
         locale: 'es',
@@ -507,6 +683,7 @@ test('a word he wrote in round one echoes into round two and pays again', async 
     // Round one: his piece is 'La guardiana del faro miraba el mar…' —
     // 'guardiana' is in it, and the lock reveals the piece.
     const first = await lock(db, { ropes: ['padre'] });
+    await rewriteDuel(db, fakeAi([SCENES.es.rewrite]), { userId: 'player', day: DAY });
     // Round two: a fresh piece, which still carries 'guardiana' — he repeats
     // himself — and the writer weaves the revealed word back in.
     await prepareDuel(db, fakeAi([PROMPT, 'La guardiana volvió al mar con la niebla.']), 'player', 'es', DAY);
@@ -857,10 +1034,13 @@ test('the board ranks by score, shows the name each member chose, and honours th
     await addUser(db, 'shy', { username: 'shy', onBoard: 0 });
     await addPrompt(db, DAY, 'es', 'The prompt of the day');
     // Every player prepares a round of their own; the fixture piece is what
-    // each of them locks against.
+    // each of them locks against. He then writes around every word — the
+    // exchange is his — and the next one opens.
     const play = async (id, ropes) => {
         await prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), id, 'es', DAY);
-        return lockDuel(db, fakeAi(), { userId: id, locale: 'es', day: DAY, story: SCENES.es.story, ropes });
+        const view = await lockDuel(db, fakeAi(), { userId: id, locale: 'es', day: DAY, story: SCENES.es.story, ropes });
+        await rewriteDuel(db, fakeAi([SCENES.es.rewrite]), { userId: id, day: DAY });
+        return view;
     };
     // pia plays twice: a four-word moon shot (3 hits, 1 miss), then a single
     // word — which, hitting, pays the whole pot, and echoes (guardiana was in

@@ -6,9 +6,6 @@
     import GameIcon from '#lib/components/GameIcon.svelte';
 
     let { data } = $props();
-
-    /** A score with its sign, the way the games show one. @param {number} score */
-    const signed = (score) => (score > 0 ? `+${score}` : String(score));
 </script>
 
 <svelte:head>
@@ -24,11 +21,14 @@
         <a class="game glass-surface duel" href="/duel">
             <GameIcon icon="duel" size={72} />
             <h2>{$t('duel.title')}</h2>
-            <p class="status" class:done={Boolean(data.duel)}>
+            <!-- Where the day's duel stands: not started, under way, or decided. -->
+            <p class="status" class:done={Boolean(data.duel?.decided)}>
                 {#if !data.signedIn}
                     {$t('hub.signin_hint')}
+                {:else if data.duel?.decided}
+                    {fill($t(data.duel.winner === 'you' ? 'hub.duel_verdict_you' : 'hub.duel_verdict_him'), { mine: data.duel.mine, his: data.duel.his })}
                 {:else if data.duel}
-                    {fill($t('hub.duel_played'), { score: signed(data.duel.score) })}
+                    {fill($t('hub.duel_ongoing'), { mine: data.duel.mine, his: data.duel.his })}
                 {:else}
                     {$t('hub.duel_open')}
                 {/if}
@@ -36,7 +36,7 @@
             {#if data.streak > 1}
                 <p class="streak">{fill($t(data.streak === 1 ? 'duel.streak_one' : 'duel.streak'), { n: data.streak })}</p>
             {/if}
-            <span class="go">{$t('hub.duel_button')} <span aria-hidden="true">→</span></span>
+            <span class="go">{data.duel?.decided ? $t('hub.duel_result') : $t('hub.duel_button')} <span aria-hidden="true">→</span></span>
         </a>
 
         <a class="game glass-surface siege" href="/siege">

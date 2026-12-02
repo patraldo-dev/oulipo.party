@@ -1,17 +1,17 @@
 // src/lib/server/sappho-craft.js
 // The craft grade: one small model call at lock, reading the whole piece and
-// answering a single digit. It multiplies the round's score (✦ ×0.75, ✦✦ ×1,
-// ✦✦✦ ×1.25, ✦✦✦✦ ×1.5) — part of the challenge is how well the piece is
-// written. It never blocks a lock: any failure or nonsense answers ✦✦ (×1),
-// the grade of a piece the model could not read.
+// answering a single digit. It is advisory (2026-12-02): shown on the result
+// as his read of the piece — ✦ plain, ✦✦ able, ✦✦✦ vivid, ✦✦✦✦ remarkable —
+// and it multiplies nothing. It never blocks a lock: any failure or nonsense
+// answers ✦✦ (able), the read of a piece the model could not read.
 import { SAPPHO_MODEL } from './sappho-persona.js';
 
 const GRADE_TOKENS = 8;
 
 const GUIDES = {
-    en: 'You are a merciless but fair editor. Rate this piece of writing for craft — concision, vividness, sophistication — as a single digit: 0 plain, 1 able, 2 vivid, 3 remarkable. Judge the whole piece, not any word in it. Answer with the digit and nothing else.',
-    es: 'Eres un editor despiadado pero justo. Califica esta pieza por su factura —concisión, viveza, sofisticación— con un solo dígito: 0 plana, 1 competente, 2 vívida, 3 notable. Juzga la pieza entera, no ninguna palabra suelta. Responde solo con el dígito.',
-    fr: 'Tu es un rédacteur impitoyable mais juste. Note cette pièce pour sa facture — concision, vivacité, sophistication — d’un seul chiffre : 0 plate, 1 habile, 2 vive, 3 remarquable. Juge la pièce entière, pas un mot isolé. Réponds seulement par le chiffre.'
+    en: 'You are a fellow writer giving an honest, warm read of a piece of writing. Rate its craft — concision, vividness, life — as a single digit: 0 plain, 1 able, 2 vivid, 3 remarkable. Judge the whole piece, not any word in it. Answer with the digit and nothing else.',
+    es: 'Eres un compañero de escritura que lee con honestidad y calidez. Califica la factura de esta pieza —concisión, viveza, vida— con un solo dígito: 0 plana, 1 competente, 2 vívida, 3 notable. Juzga la pieza entera, no ninguna palabra suelta. Responde solo con el dígito.',
+    fr: 'Tu es un compagnon d\u2019\u00e9criture qui lit une pi\u00e8ce avec honn\u00eatet\u00e9 et chaleur. Note sa facture \u2014 concision, vivacit\u00e9, vie \u2014 d\u2019un seul chiffre : 0 plate, 1 habile, 2 vive, 3 remarquable. Juge la pi\u00e8ce enti\u00e8re, pas un mot isol\u00e9. R\u00e9ponds seulement par le chiffre.'
 };
 
 /**

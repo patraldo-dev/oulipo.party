@@ -1,14 +1,20 @@
 // src/lib/server/oulipo-duel.js
-// The solitaire duel, in rounds.
+// The solitaire duel, in exchanges.
 //
-// The day's prompt is one per language (daily-prompt.js). A round is: prepare
-// — Sappho writes a fresh hidden piece for it against that prompt — then the
-// member writes a piece of their own, sends some of its words against hers,
-// and scores the ones her piece actually used. No limit but a daily
-// safeguard: play again and she writes again. She then rewrites her piece
-// without the sent words, and every hit word she smuggles back pays its
-// jailbreak dividend. The round's score is banked to the member's purse,
-// which stakes side bets on the next round's hidden piece.
+// The day is one duel (2026-12-02). Each round is an exchange: prepare —
+// Sappho writes a fresh hidden piece for it against its own stimulus — then
+// the member writes a piece of their own and sends some of its words against
+// hers. The exchange is settled at the lock: DUEL.pinHits of her words or
+// more take it for the member, fewer for her. She then rewrites her piece
+// without the sent words — the consequence shown, never the verdict — and
+// every word locked today holds all day, so a later rewrite has to get
+// around the whole day's take. First to two exchanges takes the day, three
+// rounds at most.
+//
+// The points are an older layer, kept behind the page's Advanced door: the
+// round's score is banked to the member's purse, which stakes side bets on
+// the next round's hidden piece, and every hit word still in her rewrite
+// when she is pinned pays its dividend.
 //
 // Everything here takes `db` and `ai` as arguments and imports nothing from
 // the runtime, so the whole flow runs under node:test against SQLite.
@@ -24,6 +30,8 @@
 /** @typedef {import('#lib/oulipo/types.js').Engine} Engine */
 /** @typedef {import('#lib/oulipo/types.js').RoundView} RoundView */
 /** @typedef {import('#lib/oulipo/types.js').BoardRow} BoardRow */
+/** @typedef {import('#lib/oulipo/types.js').DayDuel} DayDuel */
+/** @typedef {import('#lib/oulipo/types.js').ExchangeOutcome} ExchangeOutcome */
 
 import {
     analyze,
@@ -41,6 +49,7 @@ import {
     contractName,
     contractPays,
     potFor,
+    takesExchange,
     wagerScore
 } from '#lib/oulipo/duel-rules.js';
 import { PromptError, PROMPT_MODEL, writePrompt } from './daily-prompt.js';
@@ -169,6 +178,67 @@ export async function readStreak(db, userId, day) {
         cursor = back(cursor, 1);
     }
     return streak;
+}
+
+/**
+ * The member's standing tally: rounds locked and points earned, over every
+ * day. Derived, never stored.
+ * @param {Db} db @param {string} userId
+ * @returns {Promise<{ rounds: number, points: number }>}
+ */
+export async function readTally(db, userId) {
+    const row = await db
+        .prepare(
+            `SELECT COUNT(*) AS rounds, COALESCE(SUM(score), 0) AS points
+               FROM oulipo_duel_rounds WHERE user_id = ? AND status = 'locked'`
+        )
+        .bind(userId)
+        .first();
+    return { rounds: Number(row?.rounds ?? 0), points: Number(row?.points ?? 0) };
+}
+
+/**
+ * The day's duel, first to two exchanges: how many exchanges each side has
+ * taken, and whether the day is decided. Every exchange is a locked round,
+ * settled the moment it locks — `DUEL.pinHits` of his words or more takes it
+ * for the member, fewer for him. His rewrite is the consequence shown
+ * afterwards, never the verdict: measured, it almost never fails. Derived
+ * from the rounds themselves, never stored. Each exchange is listed in the
+ * order it was locked, with its sent words as marks, so the day can be shown
+ * and shared as it went.
+ * @param {Db} db @param {string} userId @param {string} day
+ * @returns {Promise<DayDuel>}
+ */
+export async function readDayDuel(db, userId, day) {
+    const { results } = await db
+        .prepare(
+            `SELECT hits, ropes FROM oulipo_duel_rounds
+              WHERE user_id = ? AND duel_date = ? AND status = 'locked'
+              ORDER BY locked_at ASC, rowid ASC`
+        )
+        .bind(userId, day)
+        .all();
+    /** @type {DayDuel} */
+    const duel = { mine: 0, his: 0, rounds: 0, decided: false, winner: null, exchanges: [] };
+    for (const row of results ?? []) {
+        duel.rounds++;
+        /** @type {ExchangeOutcome} */
+        const outcome = takesExchange(Number(row.hits)) ? 'you' : 'him';
+        if (outcome === 'you') duel.mine++;
+        else duel.his++;
+        const marks = /** @type {Rope[]} */ (parseJson(String(row.ropes), []))
+            .map((rope) => (rope.hit ? '🟢' : '🔴'))
+            .join('');
+        duel.exchanges.push({ outcome, marks });
+    }
+    if (duel.mine >= 2) {
+        duel.decided = true;
+        duel.winner = 'you';
+    } else if (duel.his >= 2) {
+        duel.decided = true;
+        duel.winner = 'him';
+    }
+    return duel;
 }
 
 /**
@@ -305,6 +375,11 @@ export async function prepareDuel(db, ai, userId, locale, day) {
         throw new DuelError(503, 'draft_failed', reason(error));
     }
 
+    // The day is one duel, first to two exchanges. Once one side has taken
+    // two, the day is decided and nothing more opens — said first, because
+    // it is the truth of the day; the round limit stands behind it.
+    const duel = await readDayDuel(db, userId, day);
+    if (duel.decided) throw new DuelError(409, 'duel_decided');
     if ((await readLockedCount(db, userId, day)) >= DUEL.roundsPerDay) {
         throw new DuelError(429, 'round_limit', `${DUEL.roundsPerDay} rounds a day`);
     }
@@ -417,6 +492,7 @@ export async function roundView(db, row, draft, { purse = null } = {}) {
         contractName: contractName(row.rope_count),
         muzzlePct: row.muzzle_pct,
         tier: tierFor(locale, row.rope_count, row.story_types),
+        duel: await readDayDuel(db, String(row.user_id), String(row.duel_date)),
         draft: {
             text: draftText,
             tokens: row.draft_tokens,
@@ -435,10 +511,11 @@ export async function roundView(db, row, draft, { purse = null } = {}) {
 /**
  * Lock a round. The story is re-analysed here — the browser's list is a
  * convenience, never a source of truth — and every rope must be one of its
- * words and none of the prompt's. The piece is graded for craft, the score
- * is pot × wager × craft, the round's side bets are settled against the
- * hidden piece, and the score is banked to the purse. If the member had no
- * open round, one is made — an old client is answered, not refused.
+ * words and none of the prompt's. The piece is graded for craft (advisory:
+ * kept and shown, multiplying nothing), the score is hits × pot ÷ sent plus
+ * the echo, the round's side bets are settled against the hidden piece, and
+ * the score is banked to the purse. If the member had no open round, one is
+ * made — an old client is answered, not refused.
  * @param {Db} db
  * @param {Engine | null | undefined} ai
  * @param {{ userId: string, locale: unknown, day: string, story: unknown, ropes: unknown }} input
@@ -459,6 +536,10 @@ export async function lockDuel(db, ai, { userId, locale, day, story, ropes }) {
     }
     if (!wanted.length) throw new DuelError(400, 'ropes_missing');
 
+    // The day is one duel; once one side has taken two exchanges, it is over.
+    if ((await readDayDuel(db, userId, day)).decided) {
+        throw new DuelError(409, 'duel_decided');
+    }
     if ((await readLockedCount(db, userId, day)) >= DUEL.roundsPerDay) {
         throw new DuelError(429, 'round_limit', `${DUEL.roundsPerDay} rounds a day`);
     }
@@ -483,9 +564,9 @@ export async function lockDuel(db, ai, { userId, locale, day, story, ropes }) {
     }
 
     const verdict = judge(story, draft.content, locale, policy, wanted);
-    // Two layers of judgement, both decided 2026-11-27: the pot is the piece
-    // (one point per fifteen words), and the craft grade multiplies it. Hits
-    // only — a miss costs nothing but its slot — rounded to points once.
+    // The pot is the piece (one point per fifteen words). Hits only — a miss
+    // costs nothing but its slot — rounded to points once. The craft grade is
+    // advisory: asked, kept, shown as his read of the piece; it moves nothing.
     const pot = potFor(countWords(story));
     const craft = await gradeCraft(ai, /** @type {Lang} */ (locale), /** @type {string} */ (story));
 
@@ -507,7 +588,7 @@ export async function lockDuel(db, ai, { userId, locale, day, story, ropes }) {
     }
     const echoHits = verdict.ropes.filter((rope) => rope.hit && echoKeys.has(rope.key)).length;
     const echoBonus = echoHits * SIDE_BET.echoPays;
-    const score = wagerScore(verdict.hits, wanted.length, pot, craft) + echoBonus;
+    const score = wagerScore(verdict.hits, wanted.length, pot) + echoBonus;
     const saved = await db
         .prepare(
             `UPDATE oulipo_duel_rounds
@@ -632,8 +713,9 @@ export async function nextRewritePass(ai, { locale, policy, draft, forbidden, ba
  * or a crashed request loses nothing. A claim left hanging by a crashed
  * request may be taken over after CLAIM_MINUTES.
  *
- * When the rewrite settles, the jailbreak dividend is paid: every hit word
- * she smuggled back into her piece pays the purse, once.
+ * When the rewrite settles, the dividend is paid, once per round: every word
+ * of this round that hit and is still in his rewrite — he is pinned, and
+ * each rope of the member's that still holds him pays the purse.
  * @param {Db} db
  * @param {Engine | null | undefined} ai
  * @param {{ userId: string, day: string, roundId?: string | null, pause?: (ms: number) => Promise<void> }} input
@@ -672,13 +754,34 @@ export async function rewriteDuel(db, ai, { userId, day, roundId = null, pause =
     const locale = /** @type {Lang} */ (row.locale);
     const policy = /** @type {Policy} */ (parseJson(row.policy, { verbs: 'strict' }));
     const ropes = /** @type {Rope[]} */ (parseJson(row.ropes, []));
+
+    // The wall: every word this member locked today holds for the whole day.
+    // The round's own ropes are its first row; every earlier locked round adds
+    // its own, so his rewrite in round three must dodge the whole day's take.
+    // What pins him is the size of it — one 92-word round held him; the wall
+    // reaches that scale by design.
     const forbidden = [...new Set(ropes.flatMap((rope) => [...(rope.forms || []), ...(rope.draftForms || [])]))];
+    const bannedKeys = new Set(ropes.map((rope) => rope.key));
+    const { results: walled } = await db
+        .prepare(
+            `SELECT ropes FROM oulipo_duel_rounds
+              WHERE user_id = ? AND duel_date = ? AND status = 'locked' AND id != ?`
+        )
+        .bind(String(row.user_id), String(row.duel_date), String(row.id))
+        .all();
+    for (const walledRow of walled ?? []) {
+        for (const rope of /** @type {Rope[]} */ (parseJson(String(walledRow.ropes), []))) {
+            for (const form of [...(rope.forms || []), ...(rope.draftForms || [])]) forbidden.push(form);
+            bannedKeys.add(rope.key);
+        }
+    }
+
     const next = await nextRewritePass(ai, {
         locale,
         policy,
         draft: draft.content,
         forbidden,
-        bannedKeys: ropes.map((rope) => rope.key),
+        bannedKeys: [...bannedKeys],
         slipped: /** @type {string[]} */ (parseJson(row.rewrite_slipped, [])),
         soFar: {
             content: row.rewrite || '',
@@ -712,8 +815,8 @@ export async function rewriteDuel(db, ai, { userId, day, roundId = null, pause =
         )
         .run();
 
-    // Settled: the jailbreak dividend, once per round. Every hit word she
-    // smuggled back pays the purse.
+    // Settled: the dividend, once per round. Every hit word of this round
+    // still holding him pays the purse.
     if (next.status === 'clean' || next.status === 'escaped') {
         const fresh = await readRoundById(db, String(row.id));
         if (fresh && (fresh.hostage_bonus === null || fresh.hostage_bonus === undefined)) {

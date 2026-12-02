@@ -27,10 +27,23 @@ export const DUEL = Object.freeze({
     /** Names listed on the day's board. */
     boardSize: 10,
     /**
-     * Locked rounds a member may play in one day. Not a game rule — a
-     * safeguard on model cost; raise it whenever.
+     * Rounds a member may lock in one day. A duel is a match: first to two
+     * exchanges takes the day, three rounds at most (2026-12-02, the user's
+     * word — the duel got an ending). Also the day's cost ceiling.
      */
-    roundsPerDay: 12
+    roundsPerDay: 3,
+    /**
+     * How many of his words an exchange takes. The exchange is settled at the
+     * lock, by the hits — measured on staging, 2026-12-02, 49 real exchanges:
+     * his rewrite almost never fails (2 of 49, one day in twelve won on it;
+     * a clean rewrite keeps 90–100% of his own words, the hit words swapped
+     * for synonyms), so it cannot be what decides anything. The hits can: a
+     * piece written to the stimulus and sent whole lands 4–8, thirty words
+     * 3–9, eight words 0–1. Five is a handful a real writer reaches some days
+     * and not others. Retune on the ledger (`duel_ledger.hit`) as real play
+     * accumulates.
+     */
+    pinHits: 5
 });
 
 /** Scoring in the Siege: a word the draft used earns +1, a word it did not costs 1. */
@@ -38,20 +51,19 @@ export const HIT = 1;
 export const MISS = -1;
 
 /**
- * The Duel's wager. Hits only — a miss costs nothing but its slot. No limit
+ * The Duel's older layer, the points (kept behind the page's Advanced door
+ * since 2026-12-02). Hits only — a miss costs nothing but its slot. No limit
  * on how many words may be sent, and the pay falls in inverse proportion: a
  * hit pays the pot divided by the words sent. The pot is the piece itself —
- * one point per fifteen words written — so four lazy words from a thin piece
- * score almost nothing, and the only way to play for a lot is to have
- * written a lot. The craft grade multiplies the whole thing. The names
- * below label the regions of the send dial, in `duel.contract.0…5`.
+ * one point per fifteen words written. The names below label the regions of
+ * the send dial, in `duel.contract.0…5`.
  */
 export const CONTRACT = Object.freeze({
     /** Words written per point of pot. */
     wordsPerPoint: 15,
     /** The smallest pot a playable piece (30 words) can have. */
     minPot: 2,
-    /** Where each wager's name begins. */
+    /** Where each send's name begins. */
     tiers: Object.freeze([
         /** Up to 4 words sent: the moon shot. */
         { upTo: 4, name: 0 },
@@ -63,7 +75,7 @@ export const CONTRACT = Object.freeze({
         { upTo: 20, name: 3 },
         /** Up to 40: the wide net. */
         { upTo: 40, name: 4 },
-        /** Beyond that: the buckshot. */
+        /** Beyond that: the whole rigging. */
         { upTo: Number.POSITIVE_INFINITY, name: 5 }
     ])
 });
@@ -100,35 +112,35 @@ export function contractName(count) {
 }
 
 /**
- * The craft grade's multiplier, as the result names it: ✦ plain, ✦✦ able,
- * ✦✦✦ vivid, ✦✦✦✦ remarkable. Anything unknown grades as able (×1) — a
- * failed or refused grade must never punish a writer.
- * @param {number | null | undefined} craft
+ * Whether a round's hits take its exchange.
+ * @param {number} hits
  */
-export function craftPays(craft) {
-    return [0.75, 1, 1.25, 1.5][typeof craft === 'number' ? craft : 1] ?? 1;
+export function takesExchange(hits) {
+    return hits >= DUEL.pinHits;
 }
 
 /**
- * The score a round earns: hits only, each paying pot ÷ sent, times the
- * craft grade, rounded to whole points once. Never below zero — a miss
- * costs nothing but its slot.
- * @param {number} hits @param {number} count @param {number} pot @param {number | null | undefined} craft
+ * The score a round earns, in the older layer: hits only, each paying pot ÷
+ * sent, rounded to whole points once. Never below zero — a miss costs
+ * nothing but its slot. The craft grade is advisory (2026-12-02, the user's
+ * word: no writer is priced by a machine) — it decorates the result, it does
+ * not move this.
+ * @param {number} hits @param {number} count @param {number} pot
  */
-export function wagerScore(hits, count, pot, craft) {
-    return Math.round(hits * contractPays(count, pot) * craftPays(craft));
+export function wagerScore(hits, count, pot) {
+    return Math.round(hits * contractPays(count, pot));
 }
 
 /**
- * Side bets, played with the purse. A member stakes purse points, before
- * locking, on their own round's hidden piece: that she uses a word (rare —
- * pays big) or that she never does. Settled by the piece itself; every
- * wager is recorded in `duel_wagers` so the odds can be retuned on play.
+ * Side bets, played with the purse — the older layer. A member stakes purse
+ * points, before locking, on their own round's hidden piece: that he uses a
+ * word (rare — pays big) or that he never does. Settled by the piece itself;
+ * every wager is recorded in `duel_wagers` so the odds can be retuned on play.
  */
 export const SIDE_BET = Object.freeze({
-    /** "She uses it" — a long shot, as measured: about one word in twenty. */
+    /** "He uses it" — a long shot, as measured: about one word in twenty. */
     usesPays: 12,
-    /** "She never uses it" — the likely case, pays a little. */
+    /** "He never uses it" — the likely case, pays a little. */
     absentPays: 1.5,
     /** Stakes a member may have open on one round. */
     maxOpen: 3,
@@ -136,7 +148,7 @@ export const SIDE_BET = Object.freeze({
     minStake: 1,
     /** What a new member's purse holds, so betting works on day one. */
     startPurse: 10,
-    /** Each hit word she smuggles back into her rewrite pays its dividend. */
+    /** Each hit word of the round still in his rewrite when he is pinned pays its dividend. */
     jailbreakPays: 2,
     /**
      * The echo: a word Gulliver wrote in an earlier round today, revealed at

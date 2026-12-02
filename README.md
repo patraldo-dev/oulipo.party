@@ -1,37 +1,44 @@
 # oulipo.party
 
-A daily game for writers, in English, Spanish and French. Gulliver, the
-traveller and teller of tales, has written a hidden piece for today's prompt. Write one of your
-own, send a wager of its words against hers — the fewer you send, the more
-each hit pays. Then he rewrites his piece without a single word you sent.
+A daily game for writers, in English, Spanish and French. A day is one **duel**
+with Gulliver, the traveller and teller of tales: three exchanges at most, and
+the first to two takes the day. In each exchange he has written a hidden piece
+for that exchange's stimulus; you write one of your own and send some of its
+words against his. Five of his words and the exchange is yours.
 
 The game was born in the writing community at [patrouch.ca](https://patrouch.ca)
 and became its own site here.
 
 ## How a duel goes
 
-1. The day's prompt is one per language. A **round** is: prepare — Gulliver
-   writes a fresh hidden piece against it — then you write and send. No limit
-   but a safeguard: twelve locked rounds a day. Every round's piece is new;
-   the board ranks each member's best round of the day.
+1. A day is one duel, **first to two exchanges**, three at most. An
+   **exchange** is: prepare — Gulliver writes a fresh hidden piece against its
+   own stimulus — then you write and send, and the lock settles it. Every
+   exchange's piece is new; the board ranks each member's best round of the day.
 2. You write a piece of your own (30 to 300 words; a longer piece counts up to 300) and send some of its words.
-3. Only your own words can be sent — the ones the prompt gave him sit greyed
+3. Only your own words can be sent — the ones the stimulus gave him sit greyed
    out, and the editor checks your spelling before anything is sent (unknown
-   words are named; sending anyway is one press away). Hits only: a miss
-   costs nothing but its slot. Small words never count, in any of the three languages.
-4. Two layers of judgement. **The pot is your writing**: one point per fifteen
-   words written, so a 300-word piece plays for 20 and a 30-word piece for 2.
-   A hit pays the pot divided by the words sent — fewer words, more per hit,
-   and a perfect round scores the pot. **The craft grade**: at lock, Gulliver
-   reads the whole piece and grades it ✦–✦✦✦✦ (plain ×0.75 to remarkable
-   ×1.5), multiplying the score. The numbers are in
+   words are named; sending anyway is one press away). Small words never count, in any of the three languages.
+4. The exchange is settled the moment you lock: **five of his words**
+   (`DUEL.pinHits`) take it for you; fewer leave it his. He then rewrites his
+   piece without your words — without **every word you locked today**, so his
+   third rewrite has to get around the whole day's take. The rewrite is the
+   consequence you watch, never the verdict: measured on staging, it almost
+   never fails (a clean rewrite keeps 90–100% of his own words, the hits
+   swapped for synonyms), while the hits plainly separate play — a piece
+   written to the stimulus and sent whole lands 4–8 of his words, thirty words
+   3–9, eight words 0–1. First to two takes the day.
+5. The result says what your words did as **restraint**: the share of his piece
+   they put off-limits. Gulliver also reads your whole piece and grades its
+   craft — ✦ plain to ✦✦✦✦ remarkable. The grade is advisory, his read of the
+   piece; it multiplies nothing.
+6. An older layer sits behind the page's **Advanced** door, shut by default:
+   the points (hits × the pot ÷ words sent, the pot one point per fifteen words
+   written), banked to a purse (new members start with 10) that stakes side
+   bets on the next round's hidden piece; +2 for each hit word he had written
+   in an earlier exchange today (the echo), and +2 for each one still holding
+   him when he is pinned. The numbers are in
    `src/lib/oulipo/duel-rules.js`, retuned on the ledger (`duel_ledger`) as real play accumulates.
-5. The score banks to your **purse** (new members start with 10). Before
-   locking you can stake purse points on your own round's hidden piece —
-   "he uses it" (×12) or "he never uses it" (×1.5), three stakes a round —
-   settled by the piece itself when you lock. If he smuggles one of your hit
-   words back into his rewrite, the jailbreak dividend pays +2 a word.
-6. After the lock, he rewrites his piece without your words.
 
 ## Run it
 

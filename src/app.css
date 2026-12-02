@@ -899,6 +899,147 @@ html[data-theme='dark'] .game-page {
   font-weight: 700;
   margin: 0 0 1.25rem;
 }
+/* The day's running score, and one slot per exchange: taken by the player, in
+   the game's blue; taken by him, in the card's contrast; not yet played,
+   empty. */
+.game-page .running {
+  margin: 0 0 0.9rem;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.game-page .card.standing .running {
+  margin-bottom: 0.7rem;
+}
+/* How this exchange went, said first: how many of his words were taken. */
+.game-page .outcome {
+  margin: 0 0 0.9rem;
+  color: var(--text-muted);
+  font-size: 1.12rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.game-page .outcome.yours {
+  color: var(--duel);
+}
+.game-page .verdict + .outcome {
+  margin-top: -0.3rem;
+}
+.game-page .exchanges {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.6rem;
+  margin: 0 0 1.25rem;
+  padding: 0;
+}
+.game-page .exchanges li {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2.4rem;
+  padding: 0.2rem 0.1rem;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+.game-page .exchanges .n {
+  font-family: var(--font-display);
+  font-weight: 900;
+  opacity: 0.55;
+}
+.game-page .exchanges li.empty {
+  border-style: dashed;
+  color: var(--text-dim);
+}
+.game-page .exchanges li.empty .n {
+  opacity: 0.8;
+}
+.game-page .exchanges li.his {
+  background: var(--contrast-bg);
+  border-color: transparent;
+  color: var(--contrast-text);
+}
+.game-page .exchanges li.yours {
+  background: var(--duel);
+  border-color: var(--duel);
+  color: #ffffff;
+}
+.game-page .exchanges li.yours .n {
+  opacity: 0.85;
+}
+/* The verdict, once the day is decided: the one line the result is for. */
+.game-page .verdict {
+  margin: 0 0 0.9rem;
+  font-family: var(--font-display);
+  font-size: 1.8rem;
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+.game-page .verdict.yours {
+  color: var(--duel);
+}
+/* The Advanced door, where the points, the purse and the stakes are kept:
+   shut, it is one line; open, what it keeps follows it. */
+.game-page .door {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  margin: 1.4rem 0 0;
+  padding: 0.7rem 0.15rem 0.2rem;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+.game-page .side-bets .door {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+.game-page .door:hover {
+  color: var(--text);
+}
+.game-page .door:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+.game-page .door .caret {
+  margin-left: auto;
+  font-size: 1rem;
+}
+.game-page .door-body {
+  margin-top: 0.4rem;
+}
+.game-page .door-body .purse-line {
+  font-weight: 700;
+  color: var(--accent);
+}
+.game-page .door-body + h3 {
+  margin-top: 1.6rem;
+}
+/* A card that only says where the day stands is a slim one. */
+.game-page .card.standing {
+  padding-top: 1.15rem;
+  padding-bottom: 1.15rem;
+}
+.game-page .card.standing .exchanges {
+  margin-bottom: 0;
+}
 .game-page .tiles {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -921,7 +1062,7 @@ html[data-theme='dark'] .game-page {
   background: #d13d3d;
   color: #ffffff;
 }
-.game-page .tile.muzzle {
+.game-page .tile.restrain {
   background: #2b59ff;
   color: #ffffff;
 }
@@ -1139,6 +1280,11 @@ html[data-theme='dark'] .game-page {
   .game-page .tiles {
     grid-template-columns: repeat(2, 1fr);
   }
+  /* Three tiles — hits, sent, restraint — keep one row on a phone. */
+  .game-page .tiles.three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
   .game-page .card {
     padding: 1.35rem 1.2rem;
   }
@@ -1162,6 +1308,7 @@ html[data-theme='dark'] .game-page {
   }
   .game-page .cord-part,
   .game-page .chip,
+  .game-page .door,
   .game-page .howto summary::before {
     transition: none;
   }
