@@ -57,7 +57,7 @@
   "error.generic": "That did not work. Try again.",
   "duel.title": "The Duel",
   "duel.tagline": "Write a piece. Then send its words against the one Gulliver has already written.",
-  "duel.rule_1": "Gulliver has written his piece for this round’s prompt. Nobody can read it yet.",
+  "duel.rule_1": "Gulliver has written his piece for this exchange’s prompt. Nobody can read it yet.",
   "duel.rule_2": "Write your own piece, then send some of its words against his. Only your own words count — his are greyed out. Every word you lock holds for the rest of the day: his later rewrites have to get around all of them.",
   "duel.rule_3": "Lock in and his piece is revealed. Take {n} of his words and the exchange is yours; fewer, and it is his. He then rewrites his piece without any word you locked today. First to two takes the day.",
   "duel.note": "Small words — the, and, to be — never count. Only words of four letters or more.",

@@ -57,7 +57,7 @@
   "error.generic": "Cela n'a pas fonctionné. Réessaie.",
   "duel.title": "Le duel",
   "duel.tagline": "Écris un texte. Puis envoie ses mots contre celui que Gulliver a déjà écrit.",
-  "duel.rule_1": "Gulliver a déjà écrit son texte pour le stimulus de cette manche. Personne ne peut encore le lire.",
+  "duel.rule_1": "Gulliver a déjà écrit son texte pour le stimulus de cet échange. Personne ne peut encore le lire.",
   "duel.rule_2": "Écris ta propre pièce, puis envoie quelques-uns de ses mots contre les siens. Seuls tes propres mots comptent : les siens sont grisés. Chaque mot que tu verrouilles vaut pour toute la journée : ses réécritures suivantes doivent les éviter tous.",
   "duel.rule_3": "Verrouille et sa pièce se révèle. Prends {n} de ses mots et l’échange est à toi ; moins, et il est à lui. Puis il réécrit sa pièce sans aucun mot que tu as verrouillé aujourd’hui. Le premier à deux emporte la journée.",
   "duel.note": "Les petits mots — le, et, être — ne comptent jamais. Seuls les mots de quatre lettres et plus.",

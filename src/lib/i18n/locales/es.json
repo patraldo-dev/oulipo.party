@@ -57,7 +57,7 @@
   "error.generic": "No funcionó. Inténtalo de nuevo.",
   "duel.title": "El duelo",
   "duel.tagline": "Escribe un texto. Luego envía sus palabras contra el que Gulliver ya escribió.",
-  "duel.rule_1": "Gulliver ya escribió su texto para el estímulo de esta ronda. Nadie puede leerlo todavía.",
+  "duel.rule_1": "Gulliver ya escribió su texto para el estímulo de este intercambio. Nadie puede leerlo todavía.",
   "duel.rule_2": "Escribe tu propia pieza y envía algunas de sus palabras contra la suya. Solo tus propias palabras cuentan: las suyas van en gris. Cada palabra que bloqueas le vale para todo el día: sus reescrituras siguientes tienen que esquivarlas todas.",
   "duel.rule_3": "Confirma y su texto se revela. Toma {n} de sus palabras y el intercambio es tuyo; menos, y es suyo. Después él reescribe su texto sin ninguna palabra que hayas bloqueado hoy. El primero en llegar a dos se lleva el día.",
   "duel.note": "Las palabras gramaticales — el, y, ser — nunca cuentan. Solo las palabras de cuatro letras o más.",
