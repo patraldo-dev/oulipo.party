@@ -315,5 +315,6 @@
   "duel.him": "él",
   "hub.duel_result": "Ver el resultado de hoy",
   "duel.exchange_won": "El intercambio es tuyo: {n} de sus palabras.",
-  "duel.exchange_lost": "El intercambio es suyo: {n} de sus palabras; hacen falta {m}."
+  "duel.exchange_lost": "El intercambio es suyo: {n} de sus palabras; hacen falta {m}.",
+  "duel.board_note": "Intercambios ganados–perdidos hoy."
 }

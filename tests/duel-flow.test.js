@@ -10,6 +10,7 @@ import { DUEL, SIDE_BET, contractName, contractPays, potFor, takesExchange, wage
 import {
     DuelError,
     duelDay,
+    foldDay,
     getBoard,
     lockDuel,
     prepareDuel,
@@ -385,6 +386,23 @@ test('five of his words take an exchange; fewer leave it his', async () => {
     const view = await lockDuel(thin, fakeAi(), { userId: 'player', locale: 'es', day: DAY, story: SCENES.es.story, ropes: ['padre', 'faro', 'niebla', 'agua'] });
     assert.equal(view.hits, 4);
     assert.equal(view.duel.exchanges[0].outcome, 'him', 'four hits: his');
+});
+
+test('a day folds by the rules and stops at two: a round found beyond that is not counted', () => {
+    const day = (hits) => foldDay(hits.map((n) => ({ hits: n, marks: '' })));
+    const shape = ({ mine, his, rounds, decided, winner }) => ({ mine, his, rounds, decided, winner });
+    assert.deepEqual(shape(day([])), { mine: 0, his: 0, rounds: 0, decided: false, winner: null });
+    assert.deepEqual(shape(day([7, 1])), { mine: 1, his: 1, rounds: 2, decided: false, winner: null }, 'split, open');
+    assert.deepEqual(shape(day([1, 7, 1])), { mine: 1, his: 2, rounds: 3, decided: true, winner: 'him' }, 'the third decides it');
+    // Won at two: a third round beside it — only an older day's rules leave
+    // one — is no exchange of this day.
+    const won = day([7, 7, 7, 1]);
+    assert.deepEqual(shape(won), { mine: 2, his: 0, rounds: 2, decided: true, winner: 'you' });
+    assert.deepEqual(
+        won.exchanges.map((exchange) => exchange.outcome),
+        ['you', 'you']
+    );
+    assert.deepEqual(shape(day([1, 1])), { mine: 0, his: 2, rounds: 2, decided: true, winner: 'him' });
 });
 
 test('a day is first to two: two exchanges under five hits and the day is his', async () => {
@@ -1027,74 +1045,74 @@ test("the duel asks Sappho for a shorter piece without touching her daily voice"
 
 // ── The day's board ────────────────────────────────────────────────────
 
-test('the board ranks by score, shows the name each member chose, and honours the opt-out', async () => {
+test('the board is the day\'s duel: exchanges taken, then fewest lost, then hits, then whoever got there first', async () => {
     const db = new SqliteD1();
-    for (const id of ['ana', 'boca', 'rio']) await addUser(db, id, { username: id });
-    await addUser(db, 'pia', { username: 'pia', name: 'Pluma' });
+    for (const id of ['pia', 'bo', 'ana', 'rio', 'cy', 'di', 'eve']) await addUser(db, id, { username: id });
     await addUser(db, 'shy', { username: 'shy', onBoard: 0 });
     await addPrompt(db, DAY, 'es', 'The prompt of the day');
-    // Every player prepares a round of their own; the fixture piece is what
-    // each of them locks against. He then writes around every word — the
-    // exchange is his — and the next one opens.
+    // The fixture piece shares seven content words with the fixture story: the
+    // whole story sent takes the exchange (7 of his words), one word does not.
+    const WHOLE = keysOf(SCENES.es.story, 'es');
+    const FOUR = ['padre', 'faro', 'niebla', 'agua'];
     const play = async (id, ropes) => {
         await prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), id, 'es', DAY);
-        const view = await lockDuel(db, fakeAi(), { userId: id, locale: 'es', day: DAY, story: SCENES.es.story, ropes });
-        await rewriteDuel(db, fakeAi([SCENES.es.rewrite]), { userId: id, day: DAY });
-        return view;
+        return lockDuel(db, fakeAi(), { userId: id, locale: 'es', day: DAY, story: SCENES.es.story, ropes });
     };
-    // pia plays twice: a four-word moon shot (3 hits, 1 miss), then a single
-    // word — which, hitting, pays the whole pot, and echoes (guardiana was in
-    // round one's piece, now revealed): +2 more. It stands as her best.
-    await play('pia', SCENES.es.ropes);
-    await play('pia', ['guardiana']);
-    await play('ana', ['guardiana']);
-    await play('rio', ['gaviota']);
-    await play('shy', ['padre']);
+    await play('pia', WHOLE);
+    await play('pia', WHOLE); // 2–0: the day won
+    await play('bo', WHOLE); // 1–0
+    await play('ana', ['padre']);
+    await play('ana', WHOLE); // 1–1, seven hits in all
+    await play('rio', ['padre']); // 0–1
+    await play('cy', WHOLE); // 1–0, after bo
+    await play('di', WHOLE); // 1–0, after cy — but see below
+    await play('eve', FOUR);
+    await play('eve', WHOLE); // 1–1 too, with more hits than ana
+    await play('shy', WHOLE); // asked not to be shown
+    // di reached 1–0 an hour before anyone else locked: ahead of bo and cy,
+    // who reached the same standing later.
+    await db.prepare("UPDATE oulipo_duel_rounds SET locked_at = datetime('now', '-1 hour') WHERE user_id = 'di'").bind().run();
 
-    const pot = potFor(countWords(SCENES.es.story));
-    const moonShot = Math.round((3 * pot) / 4);
-    // pia's second single hit echoes — guardiana was in her first round's
-    // piece, revealed. ana and shy never played a first round: no echo.
-    const oneHit = pot + SIDE_BET.echoPays;
-    const plainHit = pot;
-    const piaBest = Math.max(moonShot, oneHit);
+    // A third round found beside pia's won day — only an older day's rules
+    // could leave one — is not an exchange of it: no 3–0 on the board.
+    await db
+        .prepare(
+            `INSERT INTO oulipo_duel_rounds
+               (id, user_id, locale, duel_date, draft_id, story, policy, ropes, rope_count,
+                story_types, hits, misses, score, muzzle_pct, draft_tokens, status, locked_at)
+             SELECT 'legacy-round', user_id, locale, duel_date, draft_id, story, policy, ropes, rope_count,
+                    story_types, 7, 0, score, muzzle_pct, draft_tokens, 'locked', datetime('now')
+               FROM oulipo_duel_rounds WHERE user_id = 'pia' ORDER BY locked_at DESC, rowid DESC LIMIT 1`
+        )
+        .bind()
+        .run();
+
     const board = await getBoard(db, 'es', DAY, { userId: 'pia' });
-    // shy asked not to appear on scoreboards, so shy does not, round or no round.
-    // Three rounds tied at the pot; ties share the board, ordered within the
-    // second by their ids, so the test compares them as a set.
-    const rows = board.map((row) => [row.name, row.score, row.mine]);
     assert.deepEqual(
-        [...rows].sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
-        [['Pluma', oneHit, true], ['ana', plainHit, false], ['rio', 0, false]]
+        board.map((row) => [row.name, `${row.taken}–${row.lost}`, row.rounds, row.hits, row.mine]),
+        [
+            ['pia', '2–0', 2, 14, true],
+            ['di', '1–0', 1, 7, false],
+            ['bo', '1–0', 1, 7, false],
+            ['cy', '1–0', 1, 7, false],
+            ['eve', '1–1', 2, 11, false],
+            ['ana', '1–1', 2, 8, false],
+            ['rio', '0–1', 1, 1, false]
+        ]
     );
-    assert.deepEqual([...board.map((row) => row.mine)].sort(), [false, false, true]);
+    // A row is the day's duel and nothing else: the points are not on the board.
+    assert.deepEqual(Object.keys(board[0]).sort(), ['hits', 'id', 'lost', 'mine', 'name', 'rounds', 'taken']);
+    assert.equal(board[0].id, 'pia', 'a member stands once, under their id');
     assert.ok(!JSON.stringify(board).includes('shy'), 'an opt-out is an opt-out');
-    // The member's best round stands for them; the count of rounds rides along.
-    const best = piaBest === oneHit
-        ? { hits: 1, misses: 0, ropeCount: 1 }
-        : { hits: 3, misses: 1, ropeCount: 4 };
-    const pluma = board.find((row) => row.mine);
-    assert.deepEqual(pluma, {
-        id: pluma.id,
-        mine: true,
-        name: 'Pluma',
-        score: piaBest,
-        muzzlePct: pluma.muzzlePct,
-        hits: best.hits,
-        misses: best.misses,
-        ropeCount: best.ropeCount,
-        rounds: 2
-    });
-    assert.deepEqual(board.map((row) => row.rounds), [2, 1, 1]);
-    // Ties go to the deeper muzzle; the board is per language and per day.
+    assert.equal((await getBoard(db, 'es', DAY, { userId: 'bo' })).find((row) => row.mine).name, 'bo');
+    // The board is per language and per day.
     assert.deepEqual(await getBoard(db, 'fr', DAY), []);
     assert.deepEqual(await getBoard(db, 'es', '2026-11-25'), []);
     assert.deepEqual(await getBoard(db, 'de', DAY), []);
-    // A member who changes their mind appears again.
+    // A member who changes their mind appears again, where their day puts them.
     await db.prepare('UPDATE "user" SET show_in_scoreboard = 1 WHERE id = ?').bind('shy').run();
-    const after = (await getBoard(db, 'es', DAY)).map((row) => `${row.name}:${row.score}`);
-    assert.deepEqual(after.slice(0, 3).sort(), [`Pluma:${oneHit}`, `ana:${plainHit}`, `shy:${plainHit}`]);
-    assert.deepEqual(after.slice(3), ['rio:0']);
+    const after = (await getBoard(db, 'es', DAY)).map((row) => `${row.name}:${row.taken}–${row.lost}`);
+    assert.deepEqual(after, ['pia:2–0', 'di:1–0', 'bo:1–0', 'cy:1–0', 'shy:1–0', 'eve:1–1', 'ana:1–1', 'rio:0–1']);
 });
 
 test('a board that cannot be read is empty rather than indiscreet', async () => {

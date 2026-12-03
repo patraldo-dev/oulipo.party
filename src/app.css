@@ -1270,6 +1270,30 @@ html[data-theme='dark'] .game-page {
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
+/* The duel's board is the day's duel itself: exchanges taken–lost, the taken
+   in the game's blue when the day is ahead, and no points on it. Three
+   columns, where the Siege's table has four; and flush with its card, where
+   a list's own padding would indent it. */
+.game-page .board.by-exchange {
+  padding: 0;
+}
+.game-page .board.by-exchange li {
+  grid-template-columns: 1.9rem 1fr auto;
+}
+.game-page .exchange-score {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 1.3rem;
+  letter-spacing: -0.01em;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.game-page .exchange-score b {
+  color: var(--text);
+}
+.game-page .exchange-score.ahead b {
+  color: var(--duel);
+}
 @media (max-width: 520px) {
   .game-page {
     padding-top: 1.5rem;

@@ -198,14 +198,43 @@ export async function readTally(db, userId) {
 }
 
 /**
- * The day's duel, first to two exchanges: how many exchanges each side has
- * taken, and whether the day is decided. Every exchange is a locked round,
- * settled the moment it locks — `DUEL.pinHits` of his words or more takes it
- * for the member, fewer for him. His rewrite is the consequence shown
- * afterwards, never the verdict: measured, it almost never fails. Derived
- * from the rounds themselves, never stored. Each exchange is listed in the
- * order it was locked, with its sent words as marks, so the day can be shown
- * and shared as it went.
+ * The day's duel from its rounds, in the order they were locked. Every
+ * exchange is a locked round, settled the moment it locks — `DUEL.pinHits`
+ * of his words or more takes it for the member, fewer for him. His rewrite is
+ * the consequence shown afterwards, never the verdict: measured, it almost
+ * never fails. The duel stops the moment one side has taken two exchanges,
+ * exactly as the rules stop the day; a round locked beyond that could only
+ * be an older day's rules', and is not counted.
+ * @param {Iterable<{ hits: number, marks: string }>} rounds
+ * @returns {DayDuel}
+ */
+export function foldDay(rounds) {
+    /** @type {DayDuel} */
+    const duel = { mine: 0, his: 0, rounds: 0, decided: false, winner: null, exchanges: [] };
+    for (const round of rounds) {
+        if (duel.decided) break;
+        /** @type {ExchangeOutcome} */
+        const outcome = takesExchange(round.hits) ? 'you' : 'him';
+        if (outcome === 'you') duel.mine++;
+        else duel.his++;
+        duel.rounds++;
+        duel.exchanges.push({ outcome, marks: round.marks });
+        if (duel.mine >= 2) {
+            duel.decided = true;
+            duel.winner = 'you';
+        } else if (duel.his >= 2) {
+            duel.decided = true;
+            duel.winner = 'him';
+        }
+    }
+    return duel;
+}
+
+/**
+ * The day's duel for one member: how many exchanges each side has taken, and
+ * whether the day is decided. Derived from the rounds themselves, never
+ * stored. Each exchange is listed in the order it was locked, with its sent
+ * words as marks, so the day can be shown and shared as it went.
  * @param {Db} db @param {string} userId @param {string} day
  * @returns {Promise<DayDuel>}
  */
@@ -218,27 +247,14 @@ export async function readDayDuel(db, userId, day) {
         )
         .bind(userId, day)
         .all();
-    /** @type {DayDuel} */
-    const duel = { mine: 0, his: 0, rounds: 0, decided: false, winner: null, exchanges: [] };
-    for (const row of results ?? []) {
-        duel.rounds++;
-        /** @type {ExchangeOutcome} */
-        const outcome = takesExchange(Number(row.hits)) ? 'you' : 'him';
-        if (outcome === 'you') duel.mine++;
-        else duel.his++;
-        const marks = /** @type {Rope[]} */ (parseJson(String(row.ropes), []))
-            .map((rope) => (rope.hit ? '🟢' : '🔴'))
-            .join('');
-        duel.exchanges.push({ outcome, marks });
-    }
-    if (duel.mine >= 2) {
-        duel.decided = true;
-        duel.winner = 'you';
-    } else if (duel.his >= 2) {
-        duel.decided = true;
-        duel.winner = 'him';
-    }
-    return duel;
+    return foldDay(
+        (results ?? []).map((row) => ({
+            hits: Number(row.hits),
+            marks: /** @type {Rope[]} */ (parseJson(String(row.ropes), []))
+                .map((rope) => (rope.hit ? '🟢' : '🔴'))
+                .join('')
+        }))
+    );
 }
 
 /**
@@ -836,10 +852,14 @@ export async function rewriteDuel(db, ai, { userId, day, roundId = null, pause =
 // ── The day's board ────────────────────────────────────────────────────
 
 /**
- * The day's board for one language: each member's best round of the day, how
- * many rounds they played, ranked. A member who has asked not to appear on
- * scoreboards is left out entirely; everyone else is listed under the name
- * they chose, or their username.
+ * The day's board for one language: the day's duel itself. Each member who
+ * locked a round today stands once, by the exchanges they took and lost —
+ * their day folded by the same rule the page shows it under — taken first,
+ * then fewest lost, then the day's hits, then whoever reached that standing
+ * first. The points are not on it: they live behind the page's Advanced
+ * door. A member who has asked not to appear on scoreboards is left out
+ * entirely; everyone else is listed under the name they chose, or their
+ * username.
  * @param {Db} db
  * @param {unknown} locale
  * @param {string} day
@@ -852,41 +872,52 @@ export async function getBoard(db, locale, day, { userId } = {}) {
     try {
         ({ results: rows } = await db
             .prepare(
-                `SELECT r.id, r.user_id, r.score, r.muzzle_pct, r.hits, r.misses, r.rope_count, r.rounds,
-                        u.username, u.name
-                   FROM (
-                     SELECT *, rowid AS rid, ROW_NUMBER() OVER (
-                                  PARTITION BY user_id
-                                  ORDER BY score DESC, muzzle_pct DESC, created_at ASC, id ASC
-                                ) AS rn,
-                            COUNT(*) OVER (PARTITION BY user_id) AS rounds
-                       FROM oulipo_duel_rounds
-                      WHERE duel_date = ? AND locale = ? AND status = 'locked'
-                   ) r
+                `SELECT r.user_id, r.hits, r.locked_at, r.rowid AS first, u.username, u.name
+                   FROM oulipo_duel_rounds r
                    JOIN "user" u ON u.id = r.user_id
-                  WHERE r.rn = 1 AND u.show_in_scoreboard = 1
-                  ORDER BY r.score DESC, r.muzzle_pct DESC, r.created_at ASC, r.rid ASC
-                  LIMIT ?`
+                  WHERE r.duel_date = ? AND r.locale = ? AND r.status = 'locked' AND u.show_in_scoreboard = 1
+                  ORDER BY r.user_id, r.locked_at ASC, r.rowid ASC`
             )
-            .bind(day, locale, DUEL.boardSize)
+            .bind(day, locale)
             .all());
     } catch (error) {
         // Better an empty board than one that shows who asked not to be shown.
         console.error('[duel] board failed:', reason(error));
         return [];
     }
-    return (rows || []).map(
-        (row) =>
-            /** @type {BoardRow} */ ({
-                id: row.id,
-                mine: Boolean(userId) && row.user_id === userId,
-                name: row.name || row.username,
-                score: row.score,
-                muzzlePct: row.muzzle_pct,
-                hits: row.hits,
-                misses: row.misses,
-                ropeCount: row.rope_count,
-                rounds: Number(row.rounds ?? 1)
-            })
+
+    /** Each member's rounds, in the order they were locked. @type {Map<string, Row[]>} */
+    const byMember = new Map();
+    for (const row of rows ?? []) {
+        const id = String(row.user_id);
+        const rounds = byMember.get(id) ?? [];
+        rounds.push(row);
+        byMember.set(id, rounds);
+    }
+    /** @type {Array<BoardRow & { reached: string, first: number }>} */
+    const standing = [];
+    for (const [id, rounds] of byMember) {
+        const duel = foldDay(rounds.map((round) => ({ hits: Number(round.hits), marks: '' })));
+        const counted = rounds.slice(0, duel.rounds);
+        standing.push({
+            id,
+            mine: Boolean(userId) && id === userId,
+            name: rounds[0].name || rounds[0].username,
+            taken: duel.mine,
+            lost: duel.his,
+            hits: counted.reduce((sum, round) => sum + Number(round.hits), 0),
+            rounds: duel.rounds,
+            reached: String(counted[counted.length - 1].locked_at),
+            first: Math.min(...rounds.map((round) => Number(round.first)))
+        });
+    }
+    standing.sort(
+        (a, b) =>
+            b.taken - a.taken ||
+            a.lost - b.lost ||
+            b.hits - a.hits ||
+            (a.reached < b.reached ? -1 : a.reached > b.reached ? 1 : 0) ||
+            a.first - b.first
     );
+    return standing.slice(0, DUEL.boardSize).map(({ reached, first, ...row }) => row);
 }

@@ -315,5 +315,6 @@
   "duel.him": "lui",
   "hub.duel_result": "Voir le résultat du jour",
   "duel.exchange_won": "L’échange est à toi — {n} de ses mots.",
-  "duel.exchange_lost": "L’échange est à lui — {n} de ses mots ; il en faut {m}."
+  "duel.exchange_lost": "L’échange est à lui — {n} de ses mots ; il en faut {m}.",
+  "duel.board_note": "Échanges pris–perdus aujourd’hui."
 }

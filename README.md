@@ -14,7 +14,8 @@ and became its own site here.
 1. A day is one duel, **first to two exchanges**, three at most. An
    **exchange** is: prepare — Gulliver writes a fresh hidden piece against its
    own stimulus — then you write and send, and the lock settles it. Every
-   exchange's piece is new; the board ranks each member's best round of the day.
+   exchange's piece is new; the board is the day's duel itself — who took
+   which exchanges, taken–lost, with no points on it.
 2. You write a piece of your own (30 to 300 words; a longer piece counts up to 300) and send some of its words.
 3. Only your own words can be sent — the ones the stimulus gave him sit greyed
    out, and the editor checks your spelling before anything is sent (unknown

@@ -657,18 +657,20 @@
             {#if board.length === 0}
                 <p class="note">{$t('duel.board_empty')}</p>
             {:else}
-                <ol class="board">
+                <!-- The board is the day's duel itself: who took which exchanges.
+                     The points are not on it. -->
+                <p class="note">{$t('duel.board_note')}</p>
+                <ol class="board by-exchange">
                     {#each board as row, i (row.id)}
                         <li class:mine={row.mine}>
                             <span class="rank">{i + 1}</span>
                             <span class="name">
-                                {row.name ?? '·'}
+                                {row.name}
                                 {#if row.mine}<small> · {$t('duel.you')}</small>{/if}
                             </span>
-                            <span class="marks">
-                                <i class="mark hit"></i>{row.hits}
+                            <span class="exchange-score" class:ahead={row.taken > row.lost}>
+                                <b>{row.taken}</b>–{row.lost}
                             </span>
-                            <span class="pts">{row.score > 0 ? '+' : ''}{row.score}</span>
                         </li>
                     {/each}
                 </ol>

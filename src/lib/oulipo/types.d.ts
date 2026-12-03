@@ -200,16 +200,21 @@ export interface RoundView {
     rewrite: RewriteView;
 }
 
+/**
+ * One member's day on the duel's board: the exchanges they took and lost.
+ * The points are not on the board.
+ */
 export interface BoardRow {
+    /** The member's id. */
     id: string;
     mine: boolean;
-    name: string | null;
-    score: number;
-    muzzlePct: number;
+    name: string;
+    /** Exchanges taken today: a round with `DUEL.pinHits` of his words or more. */
+    taken: number;
+    /** Exchanges left to him today. */
+    lost: number;
+    /** The day's hits, in all: what breaks a tie. */
     hits: number;
-    misses: number;
-    ropeCount: number;
-    /** The member's best is shown; this is how many rounds they played. */
     rounds: number;
 }
 
