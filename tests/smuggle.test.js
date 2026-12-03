@@ -1,0 +1,266 @@
+// Unit and server-flow tests for Smuggle (inflection matching, deterministic
+// 5-word picking, 3-color reveal segments, blind detective parsing/scoring,
+// daily caching, validation gates, and board ranking).
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+    SMUGGLE,
+    checkSubmission,
+    matchSmuggleWords,
+    pickFiveWords,
+    scoreGuesses,
+    smuggleSegments,
+    wordsMatch
+} from '../src/lib/oulipo/smuggle-rules.js';
+import { parseDetectiveAnswer } from '../src/lib/server/smuggle-gulliver.js';
+import {
+    ensureSmuggleDay,
+    getSmuggleBoard,
+    publicDayView,
+    readSmuggleEntry,
+    submitSmuggle
+} from '../src/lib/server/smuggle.js';
+import { SqliteD1, addUser, fakeAi } from './helpers.js';
+
+const EN_PROMPT = 'The ferry is delayed by fog, and the only open counter sells lukewarm soup.';
+const EN_DRAFT =
+    'A damp stillness draped the terminal while travellers lingered beside frosted glass. ' +
+    'Behind the aluminum counter, a sympathetic clerk ladled pale broth into paper cups, ' +
+    'offering quiet solace to anyone shivering near the turnstile. Somewhere beyond the breakwater, ' +
+    'a distant horn echoed through obscuring mist as gulls circled an empty bollard. ' +
+    'An elderly violinist approached the bench, tightening a brass clasp on his case before humming ' +
+    'a melody shrouded in patience and salt air.';
+
+const ES_PROMPT = 'Encuentras una llave pegada debajo del tercer escalón de una casa que dejaste atrás.';
+const ES_DRAFT =
+    'La madera crujía bajo mis botas mientras el polvo flotaba en la penumbra del zaguán. ' +
+    'Una linterna oxidada descansaba sobre la barandilla junto a un cuaderno manchado de humedad. ' +
+    'Caminando despacio por el pasillo estrecho, recordé la campana del patio y la brisa salada ' +
+    'que atravesaba las persianas cada otoño. Al girar la cerradura, un murmullo tibio pareció ' +
+    'despertar los retratos dormidos detrás del espejo.';
+
+const FR_PROMPT = 'Un inconnu oublie un parapluie sur le siège voisin alors que les portes du train se ferment.';
+const FR_DRAFT =
+    'Le wagon glissait lentement le long du quai désert sous une pluie fine et obstinée. ' +
+    'Une lanterne tremblait près du guichet tandis qu’un voyageur murmurait une chanson ancienne. ' +
+    'La poignée de cuivre gardait encore la chaleur d’une main pressée, et la doublure écarlate ' +
+    'rappelait un théâtre oublié au bord du fleuve. Au loin, une cloche résonnait dans la brume ' +
+    'épaisse qui enveloppait les faubourgs silencieux.';
+
+describe('smuggle-rules: inflection-aware matching across en/es/fr', () => {
+    it('matches English regular and irregular verb inflections without false short merges', () => {
+        assert.equal(wordsMatch('hover', 'hovering', 'en'), true);
+        assert.equal(wordsMatch('whispered', 'whispering', 'en'), true);
+        assert.equal(wordsMatch('passed', 'pass', 'en'), true);
+        assert.equal(wordsMatch('rewrite', 'rewriting', 'en'), true);
+        assert.equal(wordsMatch('stopped', 'stopping', 'en'), true);
+        assert.equal(wordsMatch('carried', 'carry', 'en'), true);
+        assert.equal(wordsMatch('obscuring', 'obscured', 'en'), true);
+        assert.equal(wordsMatch('went', 'go', 'en'), true);
+        assert.equal(wordsMatch('hop', 'hope', 'en'), false);
+        assert.equal(wordsMatch('hop', 'hoping', 'en'), false);
+    });
+
+    it('matches Spanish verb forms and accents', () => {
+        assert.equal(wordsMatch('caminar', 'caminando', 'es'), true);
+        assert.equal(wordsMatch('susurró', 'susurrando', 'es'), true);
+        assert.equal(wordsMatch('querida', 'querer', 'es'), true);
+        assert.equal(wordsMatch('linterna', 'linternas', 'es'), true);
+    });
+
+    it('matches French verb forms and accents', () => {
+        assert.equal(wordsMatch('murmurer', 'murmurait', 'fr'), true);
+        assert.equal(wordsMatch('murmuré', 'murmurant', 'fr'), true);
+        assert.equal(wordsMatch('allé', 'aller', 'fr'), true);
+        assert.equal(wordsMatch('lanterne', 'lanternes', 'fr'), true);
+    });
+});
+
+describe('smuggle-rules: pickFiveWords, scoring, and 3-color segments', () => {
+    it('picks 5 distinctive non-prompt words deterministically for en, es, fr', () => {
+        for (const [lang, prompt, draft] of [
+            ['en', EN_PROMPT, EN_DRAFT],
+            ['es', ES_PROMPT, ES_DRAFT],
+            ['fr', FR_PROMPT, FR_DRAFT]
+        ]) {
+            const a = pickFiveWords(draft, prompt, lang, `2026-12-03:${lang}`);
+            const b = pickFiveWords(draft, prompt, lang, `2026-12-03:${lang}`);
+            assert.deepEqual(a, b);
+            assert.equal(a.length, SMUGGLE.wordCount);
+            assert.equal(new Set(a).size, SMUGGLE.wordCount);
+            // None of the picked words may match a word already in the prompt.
+            const promptMatches = matchSmuggleWords(prompt, a, lang);
+            assert.ok(
+                promptMatches.every((m) => !m.found),
+                `${lang}: picked a prompt word: ${JSON.stringify(promptMatches)}`
+            );
+        }
+    });
+
+    it('filters hallucinated guesses, scores hits/decoys, and produces non-overlapping segments', () => {
+        const story =
+            'Beside the shrouded pier, a sympathetic baker poured tea while obscuring clouds hid the lantern. ' +
+            'Two gulls approached the velvet awning, seeking solace from the harbour gale.';
+        const targets = ['shrouded', 'sympathetic', 'obscuring', 'approached', 'solace'];
+        const scored = scoreGuesses(
+            story,
+            targets,
+            ['sympathetic', 'velvet', 'solace', 'hallucinated_word', 'lantern', 'awning'],
+            'en'
+        );
+        assert.deepEqual(scored.spotted, ['sympathetic', 'solace']);
+        assert.deepEqual(scored.smuggledWords, ['shrouded', 'obscuring', 'approached']);
+        assert.deepEqual(scored.decoys, ['velvet', 'lantern', 'awning']);
+        assert.equal(scored.smuggled, 3);
+        assert.equal(scored.spottedCount, 2);
+        assert.ok(!scored.guesses.includes('hallucinated_word'));
+
+        const segs = smuggleSegments(story, scored.smuggledWords, scored.spotted, scored.decoys, 'en');
+        // Joining every segment reproduces the full story verbatim.
+        assert.equal(segs.map((s) => s.text).join(''), story);
+        const byKind = (kind) => segs.filter((s) => s.kind === kind).map((s) => s.text.toLowerCase());
+        assert.deepEqual(byKind('caught'), ['sympathetic', 'solace']);
+        assert.deepEqual(byKind('smuggled'), ['shrouded', 'obscuring', 'approached']);
+        assert.deepEqual(byKind('decoy'), ['lantern', 'velvet', 'awning']);
+    });
+});
+
+describe('smuggle-gulliver: parseDetectiveAnswer', () => {
+    it('parses strict JSON, fenced JSON, and bare arrays gracefully', () => {
+        const a = parseDetectiveAnswer('{"guesses": ["velvet", "solace"], "note": "  \\"Velvet felt theatrical.\\" "}');
+        assert.deepEqual(a.guesses, ['velvet', 'solace']);
+        assert.equal(a.note, 'Velvet felt theatrical.');
+
+        const b = parseDetectiveAnswer('```json\n{"guesses": ["Lantern", "Bollard"], "note": "Too tidy."}\n```');
+        assert.deepEqual(b.guesses, ['lantern', 'bollard']);
+        assert.equal(b.note, 'Too tidy.');
+
+        const c = parseDetectiveAnswer('["alpha", "beta", "gamma"]');
+        assert.deepEqual(c.guesses, ['alpha', 'beta', 'gamma']);
+        assert.equal(c.note, '');
+    });
+});
+
+describe('smuggle server flow', () => {
+    /** Build a valid 55-word piece containing every target word (with an inflected verb!). */
+    function buildPiece(words) {
+        return (
+            `We waited by the rain-slicked dock while the clerk stacked chipped mugs behind the warm counter. ` +
+            `The first word slipped in softly with ${words[0]}, followed by a neighbour mentioning ${words[1]} ` +
+            `near the quiet ticket window. Someone folded a damp newspaper beside ${words[2]} and tapped a brass ` +
+            `compass on the bench, speaking of ${words[3]} before the ferry bell echoed across ${words[4]} and the dark water.`
+        );
+    }
+
+    it('caches one daily puzzle per language and never leaks gulliver_piece in publicDayView', async () => {
+        const db = new SqliteD1();
+        const ai = fakeAi([EN_PROMPT, EN_DRAFT]);
+        const row1 = await ensureSmuggleDay(db, ai, '2026-12-03', 'en');
+        const row2 = await ensureSmuggleDay(db, ai, '2026-12-03', 'en');
+        assert.equal(row1.id, row2.id);
+        // Only prompt + proofread + draft ran once; second call hit the cache.
+        assert.equal(ai.calls.length, 3);
+
+        const view = publicDayView(row1);
+        assert.equal(view.prompt, EN_PROMPT);
+        assert.equal(view.words.length, 5);
+        assert.equal('gulliverPiece' in view, false);
+        assert.equal('gulliver_piece' in view, false);
+    });
+
+    it('validates story length, required words, and duplicate submissions', async () => {
+        const db = new SqliteD1();
+        await addUser(db, 'u1', { username: 'alice', name: 'Alice' });
+        const ai = fakeAi([EN_PROMPT, EN_DRAFT]);
+        const dayRow = await ensureSmuggleDay(db, ai, '2026-12-03', 'en');
+        const words = JSON.parse(dayRow.words);
+
+        await assert.rejects(
+            () => submitSmuggle(db, ai, { userId: 'u1', locale: 'en', day: '2026-12-03', story: 'Too short.' }),
+            (err) => err.code === 'story_too_short' && err.status === 400
+        );
+
+        const tooLong = Array.from({ length: 160 }, (_, i) => `word${i}`).join(' ');
+        await assert.rejects(
+            () => submitSmuggle(db, ai, { userId: 'u1', locale: 'en', day: '2026-12-03', story: tooLong }),
+            (err) => err.code === 'story_too_long' && err.status === 400
+        );
+
+        const missingOne = buildPiece([...words.slice(0, 4), 'ordinary']);
+        await assert.rejects(
+            () => submitSmuggle(db, ai, { userId: 'u1', locale: 'en', day: '2026-12-03', story: missingOne }),
+            (err) => err.code === 'words_missing' && err.status === 400
+        );
+    });
+
+    it('runs blind detective, stores reveal, ranks board by smuggled then tightness, and respects opt-out', async () => {
+        const db = new SqliteD1();
+        await addUser(db, 'u1', { username: 'alice', name: 'Alice', onBoard: 1 });
+        await addUser(db, 'u2', { username: 'bob', name: 'Bob', onBoard: 1 });
+        await addUser(db, 'u3', { username: 'carol', name: 'Carol', onBoard: 0 });
+
+        const dayAi = fakeAi([EN_PROMPT, EN_DRAFT]);
+        const dayRow = await ensureSmuggleDay(db, dayAi, '2026-12-03', 'en');
+        const words = JSON.parse(dayRow.words);
+
+        // Alice writes a tighter piece (~58w); Gulliver spots 1 of 5 and falls for "compass" and "chipped".
+        const aliceStory = buildPiece(words);
+        assert.equal(checkSubmission(aliceStory, words, 'en').ready, true);
+        const aliceAi = fakeAi([
+            JSON.stringify({
+                guesses: [words[0], 'compass', 'chipped', 'ticket', 'nonexistent'],
+                note: 'That brass compass felt suspiciously theatrical for a ferry dock.'
+            })
+        ]);
+        const aliceEntry = await submitSmuggle(db, aliceAi, {
+            userId: 'u1',
+            locale: 'en',
+            day: '2026-12-03',
+            story: aliceStory
+        });
+
+        // Confirm Gulliver was genuinely blind (neither target list nor his own piece appeared in the prompt).
+        const detPrompt = aliceAi.calls[0].input.messages.map((m) => m.content).join('\n');
+        assert.equal(detPrompt.includes(EN_DRAFT), false);
+        assert.equal(aliceEntry.smuggled, 4);
+        assert.equal(aliceEntry.spottedCount, 1);
+        assert.deepEqual(aliceEntry.spotted, [words[0]]);
+        assert.deepEqual(aliceEntry.decoys, ['compass', 'chipped', 'ticket']);
+        assert.equal(aliceEntry.gulliverPiece, EN_DRAFT);
+        assert.match(aliceEntry.note, /compass/);
+
+        // Reloading the same day returns the exact stored entry.
+        const reloaded = await readSmuggleEntry(db, 'u1', '2026-12-03', 'en');
+        assert.deepEqual(reloaded, aliceEntry);
+
+        // Second submission the same day is refused cleanly with 409.
+        await assert.rejects(
+            () => submitSmuggle(db, aliceAi, { userId: 'u1', locale: 'en', day: '2026-12-03', story: aliceStory }),
+            (err) => err.code === 'already_submitted' && err.status === 409
+        );
+
+        // Bob also gets 4/5 smuggled, but with a LONGER piece — Alice should rank ahead of Bob.
+        const bobStory =
+            aliceStory +
+            ' Meanwhile the rain kept drumming softly on the corrugated tin roof above the quiet benches and empty lockers.';
+        const bobAi = fakeAi([
+            JSON.stringify({ guesses: [words[1], 'lockers', 'benches', 'compass', 'ticket'], note: 'Nice try.' })
+        ]);
+        await submitSmuggle(db, bobAi, { userId: 'u2', locale: 'en', day: '2026-12-03', story: bobStory });
+
+        // Carol gets 5/5 smuggled, but opted out of the scoreboard — must never appear on the board.
+        const carolAi = fakeAi([
+            JSON.stringify({ guesses: ['compass', 'chipped', 'ticket', 'mugs', 'bench'], note: 'Fooled me.' })
+        ]);
+        await submitSmuggle(db, carolAi, { userId: 'u3', locale: 'en', day: '2026-12-03', story: aliceStory });
+
+        const board = await getSmuggleBoard(db, 'en', '2026-12-03', { userId: 'u2' });
+        assert.equal(board.length, 2);
+        assert.equal(board[0].name, 'Alice');
+        assert.equal(board[0].mine, false);
+        assert.equal(board[1].name, 'Bob');
+        assert.equal(board[1].mine, true);
+        assert.ok(board[0].wordCount < board[1].wordCount);
+    });
+});

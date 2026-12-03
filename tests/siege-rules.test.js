@@ -115,6 +115,9 @@ test('the table is ordered by score, then hits, then original hits, and a tie sh
 test('a code is read as a player may type it, and only a well-formed one is a code', () => {
     assert.equal(normalizeCode(' k7q f2 '), 'K7QF2');
     assert.equal(normalizeCode('k7q-f2'), 'K7QF2');
+    assert.equal(normalizeCode('https://staging.oulipo.party/siege/k7qf2'), 'K7QF2');
+    assert.equal(normalizeCode('https://oulipo.party/siege/k7q-f2?lang=es#top'), 'K7QF2');
+    assert.equal(normalizeCode('/siege/K7QF2/'), 'K7QF2');
     assert.equal(isCode('K7QF2'), true);
     for (const bad of ['K7QF', 'K7QF2X', 'K7QFI', 'K7QF0', 'K7QF€', '']) assert.equal(isCode(bad), false, bad);
     const codes = Array.from({ length: 200 }, () => newCode());

@@ -294,3 +294,60 @@ export interface SiegeView {
     } | null;
     earlier: { date: string; status: 'resolved' | 'lapsed'; score: number | null }[];
 }
+
+// ── Smuggle ────────────────────────────────────────────────────────────
+
+/** Highlight kind on a finished Smuggle piece. */
+export type SmuggleKind = 'smuggled' | 'caught' | 'decoy';
+
+/** One highlighted word in a finished Smuggle piece. */
+export interface SmuggleSpan {
+    start: number;
+    end: number;
+    kind: SmuggleKind;
+    word: string;
+}
+
+/** One contiguous slice of a finished Smuggle piece for rendering. */
+export interface SmuggleSegment {
+    text: string;
+    kind: SmuggleKind | null;
+}
+
+/** What anyone — signed in or not — may see before submitting today's Smuggle. */
+export interface SmuggleDayView {
+    date: string;
+    locale: Lang;
+    prompt: string;
+    /** The five words to weave in. Gulliver's piece stays hidden until submission. */
+    words: string[];
+}
+
+/** One completed Smuggle play, returned on submit and on reloads the same day. */
+export interface SmuggleEntryView {
+    id: string;
+    date: string;
+    locale: Lang;
+    prompt: string;
+    words: string[];
+    story: string;
+    wordCount: number;
+    guesses: string[];
+    spotted: string[];
+    smuggledWords: string[];
+    decoys: string[];
+    smuggled: number;
+    spottedCount: number;
+    note: string;
+    /** Gulliver's own hidden piece for today, revealed once the member submits. */
+    gulliverPiece: string;
+}
+
+/** One member's standing on today's Smuggle board. */
+export interface SmuggleBoardRow {
+    id: string;
+    mine: boolean;
+    name: string;
+    smuggled: number;
+    wordCount: number;
+}

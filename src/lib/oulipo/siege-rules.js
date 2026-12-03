@@ -33,8 +33,13 @@ export const SIEGE = Object.freeze({
 
 const CODE = new RegExp(`^[${SIEGE.codeAlphabet}]{${SIEGE.codeLength}}$`);
 
-/** A code as a player may type it: any case, with spaces or dashes. @param {unknown} value */
-export const normalizeCode = (value) => String(value ?? '').toUpperCase().replace(/[\s-]/g, '');
+/** A code as a player may type or paste it: any case, with spaces, dashes, or a full /siege/CODE link. @param {unknown} value */
+export function normalizeCode(value) {
+    const raw = String(value ?? '').trim();
+    const fromLink = raw.match(/\/siege\/([^/?#\s]+)/i);
+    const candidate = fromLink ? fromLink[1] : raw;
+    return candidate.toUpperCase().replace(/[\s-]/g, '');
+}
 
 /** @param {string} code */
 export const isCode = (code) => CODE.test(code);

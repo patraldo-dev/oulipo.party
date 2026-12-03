@@ -8,6 +8,7 @@ import {
     createRoom,
     joinRoom,
     leaveRoom,
+    listMemberRooms,
     lockSiege,
     prepareSiege,
     readEarlier,
@@ -296,6 +297,25 @@ test('the landing page learns which sieges are open, and which wait for the memb
     assert.deepEqual(await siegeStatus(db, 'ana', DAY), { open: 1, waiting: 1 }, 'bo has locked, and waits for ana');
     await lock(db, 'ana', code);
     assert.deepEqual(await siegeStatus(db, 'ana', DAY), { open: 0, waiting: 0 }, 'nothing under way once resolved');
+});
+
+test('listMemberRooms shows every room a member is in, and a solo member can leave even after locking', async () => {
+    const { db, code } = await room(['ana']);
+    const before = await listMemberRooms(db, 'ana', DAY);
+    assert.equal(before.length, 1);
+    assert.equal(before[0].code, code);
+    assert.equal(before[0].members, 1);
+    assert.equal(before[0].status, 'writing');
+    assert.equal(before[0].canLeave, true);
+
+    await lock(db, 'ana', code);
+    const locked = await listMemberRooms(db, 'ana', DAY);
+    assert.equal(locked[0].youLocked, true);
+    assert.equal(locked[0].canLeave, true, 'alone in the room, the member may still close and leave it');
+
+    await leaveRoom(db, { userId: 'ana', code, day: DAY });
+    assert.deepEqual(await listMemberRooms(db, 'ana', DAY), []);
+    assert.deepEqual(await siegeStatus(db, 'ana', DAY), { open: 0, waiting: 0 });
 });
 
 test('she rewrites against everyone’s words, one pass per request, and the best pass is kept', async () => {

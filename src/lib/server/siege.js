@@ -649,12 +649,15 @@ export async function sitOut(db, { userId, code, day = today() }) {
 export async function leaveRoom(db, { userId, code, day = today() }) {
     const room = await memberRoom(db, userId, code);
     const round = await roundOf(db, room.id, day);
+    const members = await memberCount(db, room.id);
     if (round?.status === 'writing') {
         const mine = await db
             .prepare('SELECT locked_at FROM siege_entries WHERE round_id = ? AND user_id = ?')
             .bind(round.id, userId)
             .first();
-        if (mine?.locked_at) throw new DuelError(409, 'already_locked');
+        // A player who locked with teammates stays in today's result; someone
+        // alone in a room nobody else joined may always close and leave it.
+        if (mine?.locked_at && members > 1) throw new DuelError(409, 'already_locked');
         await db.prepare('DELETE FROM siege_entries WHERE round_id = ? AND user_id = ?').bind(round.id, userId).run();
     }
     await db.prepare('DELETE FROM siege_members WHERE room_id = ? AND user_id = ?').bind(room.id, userId).run();
@@ -782,4 +785,44 @@ export async function siegeStatus(db, userId, day = today()) {
         open: open.length,
         waiting: open.filter((row) => !row.locked_at && Number(row.locked) > 0).length
     };
+}
+
+/**
+ * Every Siege room the member currently belongs to, most recently joined
+ * first, so `/siege` can show their active codes to re-enter, copy, or leave.
+ * @param {Db} db @param {string} userId @param {string} [day]
+ * @returns {Promise<{ code: string, locale: Lang, members: number, status: 'idle' | 'writing' | 'resolved' | 'lapsed', present: number, locked: number, youLocked: boolean, canLeave: boolean }[]>}
+ */
+export async function listMemberRooms(db, userId, day = today()) {
+    const { results } = await db
+        .prepare(
+            `SELECT rm.id, rm.code, rm.locale, m.joined_at,
+                    (SELECT COUNT(*) FROM siege_members sm WHERE sm.room_id = rm.id) AS members,
+                    r.status AS round_status,
+                    (SELECT COUNT(*) FROM siege_entries e WHERE e.round_id = r.id AND e.present = 1) AS present,
+                    (SELECT COUNT(*) FROM siege_entries e WHERE e.round_id = r.id AND e.locked_at IS NOT NULL) AS locked,
+                    (SELECT e.locked_at FROM siege_entries e WHERE e.round_id = r.id AND e.user_id = m.user_id) AS my_locked
+               FROM siege_members m
+               JOIN siege_rooms rm ON rm.id = m.room_id
+               LEFT JOIN siege_rounds r ON r.room_id = rm.id AND r.duel_date = ?
+              WHERE m.user_id = ?
+              ORDER BY m.joined_at DESC, rm.created_at DESC`
+        )
+        .bind(day, userId)
+        .all();
+    return (results ?? []).map((row) => {
+        const members = Number(row.members ?? 0);
+        const status = /** @type {'idle' | 'writing' | 'resolved' | 'lapsed'} */ (row.round_status || 'idle');
+        const youLocked = Boolean(row.my_locked);
+        return {
+            code: String(row.code),
+            locale: /** @type {Lang} */ (row.locale),
+            members,
+            status,
+            present: Number(row.present ?? 0),
+            locked: Number(row.locked ?? 0),
+            youLocked,
+            canLeave: status !== 'writing' || !youLocked || members <= 1
+        };
+    });
 }

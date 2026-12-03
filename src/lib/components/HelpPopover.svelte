@@ -1,0 +1,322 @@
+<!-- src/lib/components/HelpPopover.svelte
+     The ? button in the upper menu bar. Opens an emerging floating card with
+     the rules and gameplay for whichever game the reader is currently on
+     (Smuggle on /, The Duel on /duel, The Siege on /siege). Supports both
+     gentle mouse hover on desktop and click-to-pin everywhere, with Escape
+     and outside-click dismissal. -->
+<script>
+    import { page } from '$app/state';
+    import { fill, t } from '#lib/i18n/index.js';
+    import { DUEL } from '#lib/oulipo/duel-rules.js';
+    import { SMUGGLE } from '#lib/oulipo/smuggle-rules.js';
+
+    let pinned = $state(false);
+    let hovered = $state(false);
+    /** @type {HTMLElement | null} */
+    let root = $state(null);
+    /** @type {number | undefined} */
+    let hideTimer;
+
+    const open = $derived(pinned || hovered);
+
+    /** Which game's rules to display, based on the active route. */
+    const mode = $derived.by(() => {
+        const path = page.url.pathname;
+        if (path.startsWith('/duel')) return 'duel';
+        if (path.startsWith('/siege')) return 'siege';
+        return 'smuggle';
+    });
+
+    function clearTimer() {
+        if (hideTimer !== undefined) {
+            window.clearTimeout(hideTimer);
+            hideTimer = undefined;
+        }
+    }
+
+    function close() {
+        clearTimer();
+        pinned = false;
+        hovered = false;
+    }
+
+    function toggle() {
+        clearTimer();
+        if (pinned) {
+            pinned = false;
+            hovered = false;
+        } else {
+            pinned = true;
+        }
+    }
+
+    /** @param {PointerEvent} event */
+    function onEnter(event) {
+        if (event.pointerType !== 'mouse') return;
+        clearTimer();
+        hovered = true;
+    }
+
+    /** @param {PointerEvent} event */
+    function onLeave(event) {
+        if (event.pointerType !== 'mouse' || pinned) return;
+        clearTimer();
+        hideTimer = window.setTimeout(() => {
+            hovered = false;
+        }, 200);
+    }
+
+    /** @param {KeyboardEvent} event */
+    function onKeydown(event) {
+        if (event.key === 'Escape' && open) close();
+    }
+
+    /** @param {MouseEvent} event */
+    function onWindowClick(event) {
+        if (!open || !root) return;
+        if (!root.contains(/** @type {Node} */ (event.target))) close();
+    }
+
+    // Navigating to another game closes a pinned card cleanly.
+    $effect(() => {
+        void page.url.pathname;
+        close();
+    });
+</script>
+
+<svelte:window onkeydown={onKeydown} onclick={onWindowClick} />
+
+<div class="help-wrap" role="group" aria-label={$t('help.button')} bind:this={root} onpointerenter={onEnter} onpointerleave={onLeave}>
+    <button
+        class="chip help-btn"
+        class:active={open}
+        type="button"
+        onclick={toggle}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label={$t('help.button')}
+        title={$t('help.button')}
+    >
+        <span aria-hidden="true">?</span>
+    </button>
+
+    {#if open}
+        <div class="help-panel glass-surface" role="dialog" aria-label={$t('help.button')}>
+            <div class="help-head">
+                <h2>
+                    {#if mode === 'duel'}
+                        {$t('duel.how_title')}
+                    {:else if mode === 'siege'}
+                        {$t('siege.how_title')}
+                    {:else}
+                        {$t('smuggle.how_title')}
+                    {/if}
+                </h2>
+                <button class="help-close" type="button" onclick={close} aria-label={$t('help.close')}>×</button>
+            </div>
+
+            {#if mode === 'duel'}
+                <p class="help-lead">{$t('duel.tagline')}</p>
+                <ol class="steps">
+                    <li><span class="step s1">1</span><p>{$t('duel.rule_1')}</p></li>
+                    <li><span class="step s2">2</span><p>{$t('duel.rule_2')}</p></li>
+                    <li><span class="step s3">3</span><p>{fill($t('duel.rule_3'), { n: DUEL.pinHits })}</p></li>
+                </ol>
+                <p class="help-note">{$t('duel.note')}</p>
+            {:else if mode === 'siege'}
+                <p class="help-lead">{$t('siege.tagline')}</p>
+                <ol class="steps">
+                    <li><span class="step s1">1</span><p>{$t('siege.rule_1')}</p></li>
+                    <li><span class="step s2">2</span><p>{$t('siege.rule_2')}</p></li>
+                    <li><span class="step s3">3</span><p>{$t('siege.rule_3')}</p></li>
+                </ol>
+                <p class="help-note">{$t('duel.note')}</p>
+            {:else}
+                <p class="help-lead">{$t('smuggle.tagline')}</p>
+                <ol class="steps">
+                    <li><span class="step s1">1</span><p>{fill($t('smuggle.rule_1'), { n: SMUGGLE.wordCount })}</p></li>
+                    <li>
+                        <span class="step s2">2</span>
+                        <p>{fill($t('smuggle.rule_2'), { min: SMUGGLE.minWords, max: SMUGGLE.maxWords })}</p>
+                    </li>
+                    <li><span class="step s3">3</span><p>{fill($t('smuggle.rule_3'), { n: SMUGGLE.wordCount })}</p></li>
+                </ol>
+                <p class="help-note">{$t('smuggle.rule_note')}</p>
+            {/if}
+        </div>
+    {/if}
+</div>
+
+<style>
+    .help-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+    }
+    .help-btn {
+        font-family: var(--font-body);
+        font-size: 0.92rem;
+        font-weight: 800;
+        width: 2rem;
+        height: 2rem;
+        padding: 0;
+        border-radius: 999px;
+        border: 1.5px solid var(--border);
+        background: transparent;
+        color: var(--text-muted);
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-left: 0.15rem;
+        transition:
+            color 0.15s,
+            border-color 0.15s,
+            background 0.15s;
+    }
+    .help-btn:hover,
+    .help-btn.active {
+        color: var(--text);
+        border-color: var(--text);
+        background: var(--surface-raised);
+    }
+    .help-btn:focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
+    }
+    .help-panel {
+        position: absolute;
+        top: calc(100% + 0.6rem);
+        right: 0;
+        width: min(25rem, calc(100vw - 2rem));
+        padding: 1.25rem 1.35rem;
+        z-index: 40;
+        box-shadow:
+            0 4px 12px rgba(18, 18, 18, 0.08),
+            0 18px 40px rgba(18, 18, 18, 0.14);
+        animation: help-emerge 0.16s ease-out;
+        text-align: left;
+    }
+    .help-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin-bottom: 0.45rem;
+    }
+    .help-head h2 {
+        font-family: var(--font-heading);
+        font-size: 1.05rem;
+        font-weight: 800;
+        letter-spacing: -0.015em;
+        margin: 0;
+        color: var(--text);
+    }
+    .help-close {
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 1.3rem;
+        line-height: 1;
+        width: 1.8rem;
+        height: 1.8rem;
+        border-radius: 8px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .help-close:hover {
+        background: var(--surface-raised);
+        color: var(--text);
+    }
+    .help-lead {
+        margin: 0 0 0.85rem;
+        color: var(--text-dim);
+        font-size: 0.92rem;
+        line-height: 1.45;
+    }
+    .steps {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        display: grid;
+        gap: 0.7rem;
+    }
+    .steps li {
+        display: grid;
+        grid-template-columns: 1.65rem 1fr;
+        gap: 0.65rem;
+        align-items: start;
+    }
+    .steps p {
+        margin: 0.08rem 0 0;
+        font-size: 0.88rem;
+        line-height: 1.5;
+        color: var(--text-dim);
+    }
+    .step {
+        width: 1.65rem;
+        height: 1.65rem;
+        border-radius: 7px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-family: var(--font-display);
+        font-weight: 900;
+        font-size: 0.85rem;
+        color: #ffffff;
+    }
+    .step.s1 {
+        background: var(--duel);
+    }
+    .step.s2 {
+        background: var(--pen);
+    }
+    .step.s3 {
+        background: var(--hit);
+    }
+    .help-note {
+        margin: 0.85rem 0 0;
+        padding-top: 0.7rem;
+        border-top: 1px solid var(--border);
+        color: var(--text-muted);
+        font-size: 0.82rem;
+        line-height: 1.45;
+    }
+    @keyframes help-emerge {
+        from {
+            opacity: 0;
+            transform: translateY(-6px) scale(0.98);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+        }
+    }
+    @media (max-width: 620px) {
+        .help-btn {
+            width: 1.75rem;
+            height: 1.75rem;
+            font-size: 0.84rem;
+            margin-left: 0;
+        }
+        .help-panel {
+            position: fixed;
+            top: 5.5rem;
+            left: 0.75rem;
+            right: 0.75rem;
+            width: auto;
+            max-height: calc(100dvh - 6.5rem);
+            overflow-y: auto;
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .help-panel {
+            animation: none;
+        }
+        .help-btn {
+            transition: none;
+        }
+    }
+</style>

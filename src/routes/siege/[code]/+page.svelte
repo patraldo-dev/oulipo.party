@@ -100,7 +100,7 @@
     const storyFits = $derived(piece.storyFits);
     /** Nothing is pressed while a request, or a file, is under way. */
     const held = $derived(busy !== '' || importing);
-    const news = new Set(['siege.link_copied']);
+    const news = new Set(['siege.link_copied', 'siege.code_copied']);
 
     const stage = $derived.by(() => {
         if (!start.signedIn) return 'signin';
@@ -122,14 +122,17 @@
     );
     /** The member may sit out while they are counted in and have not locked. */
     const canSitOut = $derived(view?.status === 'writing' && view.you === 'writing');
-    const canLeave = $derived(view?.status !== 'writing' || view.you !== 'locked');
+    const canLeave = $derived(view?.status !== 'writing' || view.you !== 'locked' || (view?.players.length ?? 0) <= 1);
 
     /** A number with its sign, the way the games show one. @param {number} n */
     const signed = (n) => (n > 0 ? `+${n}` : String(n));
 
     /** The words of a message, with its numbers filled in. @param {string} key */
     function noticeText(key) {
-        return fill($t(key), { n: key === 'siege.too_many_rooms' ? SIEGE.roomsPerMember : key === 'duel.too_long' ? DUEL.maxStoryWords : DUEL.minStoryWords });
+        return fill($t(key), {
+            n: key === 'siege.too_many_rooms' ? SIEGE.roomsPerMember : key === 'duel.too_long' ? DUEL.maxStoryWords : DUEL.minStoryWords,
+            code: CODE
+        });
     }
 
     /** Call one of the siege's endpoints. @param {string} path @param {unknown} [body] */
@@ -284,6 +287,15 @@
         else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
     }
 
+    async function copyCode() {
+        try {
+            await navigator.clipboard.writeText(CODE);
+            notice = 'siege.code_copied';
+        } catch {
+            notice = 'siege.copy_failed';
+        }
+    }
+
     async function copyLink() {
         try {
             await navigator.clipboard.writeText(`${location.origin}${HERE}`);
@@ -350,7 +362,7 @@
         </div>
     </header>
 
-    {#if stage !== 'write' && notice}
+    {#if (stage !== 'write' || news.has(notice) || notice === 'siege.copy_failed') && notice}
         <p class="notice" class:news={news.has(notice)} aria-live="polite">{noticeText(notice)}</p>
     {/if}
 
@@ -412,6 +424,9 @@
                     <p class="code">{view.code}</p>
                 </div>
                 <div class="row actions">
+                    <button class="btn-secondary small" type="button" onclick={copyCode} disabled={busy !== ''}>
+                        {$t('siege.copy_code')}
+                    </button>
                     <button class="btn-secondary small" type="button" onclick={copyLink} disabled={busy !== ''}>
                         {$t('siege.copy_link')}
                     </button>
@@ -468,7 +483,7 @@
                 <section class="glass-surface card">
                     <h2><GameIcon icon="prompt" />{$t('duel.prompt_label')}</h2>
                     <p class="prompt">{prompt}</p>
-                    <details class="howto" open>
+                    <details class="howto">
                         <summary>{$t('siege.how_title')}</summary>
                         <ol class="steps">
                             <li><span class="step s1">1</span><p>{$t('siege.rule_1')}</p></li>

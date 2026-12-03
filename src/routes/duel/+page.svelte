@@ -450,7 +450,7 @@
         <section class="glass-surface card">
             <h2><GameIcon icon="prompt" />{$t('duel.prompt_label')}</h2>
             <p class="prompt">{prompt}</p>
-            <details class="howto" open>
+            <details class="howto">
                 <summary>{$t('duel.how_title')}</summary>
                 <ol class="steps">
                     <li><span class="step s1">1</span><p>{$t('duel.rule_1')}</p></li>

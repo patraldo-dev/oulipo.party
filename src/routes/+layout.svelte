@@ -1,6 +1,7 @@
 <script>
     import '../app.css';
     import { setLocale, t } from '#lib/i18n/index.js';
+    import HelpPopover from '#lib/components/HelpPopover.svelte';
     /** @type {{ data: import('./$types').LayoutData, children?: import('svelte').Snippet }} */
     let { data, children } = $props();
 
@@ -69,6 +70,7 @@
                     />
                 </svg>
             </button>
+            <HelpPopover />
             {#if data.member}
                 <a class="chip pill" href="/account">{$t('nav.account')}</a>
             {:else}
@@ -266,15 +268,18 @@
         nav {
             width: 100%;
             justify-content: space-between;
-            gap: 0;
+            flex-wrap: nowrap;
+            gap: 0.1rem;
         }
         .chip {
-            font-size: 0.85rem;
-            padding: 0.4rem 0.45rem;
+            font-size: 0.8rem;
+            padding: 0.35rem 0.28rem;
+            white-space: nowrap;
         }
         .chip.pill {
             margin-left: auto;
-            padding: 0.35rem 0.8rem;
+            padding: 0.3rem 0.62rem;
+            font-size: 0.8rem;
         }
     }
     @media (prefers-reduced-motion: reduce) {

@@ -1,157 +1,545 @@
 <!-- src/routes/+page.svelte
-     The landing page: today's games. Each is one tile with its colour, what
-     it is, and, for a member, what they have already done of it today. -->
+     Writing-first landing page powered by Smuggle: today's stimulus inks onto
+     the page in large editorial serif ending in an ellipsis, five target words
+     sit quietly below it and light up green live as you weave them into an
+     open paper-like editor, and Gulliver reads your finished piece blind to
+     spot which words were planted. The Duel and The Siege sit calmly in a
+     secondary shelf below the canvas. -->
 <script>
+    import { onMount, tick } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
     import GameIcon from '#lib/components/GameIcon.svelte';
+    import InkText from '#lib/components/InkText.svelte';
+    import SmugglePiece from '#lib/components/SmugglePiece.svelte';
+    import { post } from '#lib/api.js';
+    import { IMPORT_TYPES, readPieceFile } from '#lib/import-text.js';
+    import {
+        SMUGGLE,
+        checkSubmission,
+        gulliverPieceSegments,
+        smuggleSegments
+    } from '#lib/oulipo/smuggle-rules.js';
+
+    /** @typedef {import('#lib/oulipo/types.js').SmuggleDayView} SmuggleDayView */
+    /** @typedef {import('#lib/oulipo/types.js').SmuggleEntryView} SmuggleEntryView */
+    /** @typedef {import('#lib/oulipo/types.js').SmuggleBoardRow} SmuggleBoardRow */
 
     let { data } = $props();
+
+    // Reading the loader snapshot once to seed client state.
+    // svelte-ignore state_referenced_locally
+    const initial = {
+        locale: data.locale,
+        today: data.today,
+        smuggle: /** @type {SmuggleDayView | null} */ (data.smuggle ?? null),
+        entry: /** @type {SmuggleEntryView | null} */ (data.entry ?? null),
+        board: /** @type {SmuggleBoardRow[]} */ (data.board ?? [])
+    };
+
+    const lang = initial.locale;
+    const LOGIN = '/sign-in?redirect=%2F';
+    const SIGNUP = '/sign-up?redirect=%2F';
+
+    /** @type {Record<string, string>} */
+    const ERROR_KEYS = {
+        story_missing: 'smuggle.too_short',
+        story_too_short: 'smuggle.too_short',
+        story_too_long: 'smuggle.too_long',
+        words_missing: 'smuggle.words_missing',
+        already_submitted: 'smuggle.already_submitted',
+        prompt_failed: 'smuggle.prepare_failed',
+        draft_failed: 'smuggle.prepare_failed',
+        no_engine: 'smuggle.prepare_failed',
+        detective_failed: 'smuggle.submit_failed'
+    };
+
+    let day = $state(initial.smuggle);
+    let entry = $state(initial.entry);
+    let board = $state(initial.board);
+
+    const storageKey = $derived(`oulipo.party:smuggle:${lang}:${day?.date ?? initial.today}`);
+
+    let story = $state('');
+    let live = $state(false);
+    let busy = $state(/** @type {'' | 'prepare' | 'submit'} */ (''));
+    let importing = $state(false);
+    let dragging = $state(false);
+    let notice = $state('');
+    let noticeIsNews = $state(false);
+    let askSignIn = $state(false);
+
+    /** @type {HTMLTextAreaElement | null} */
+    let editor = $state(null);
+    /** @type {HTMLInputElement | null} */
+    let fileInput = $state(null);
+
+    /** Strip a trailing full stop so the ink-revealed prompt flows naturally into "…". @param {string} text */
+    function leadPrompt(text) {
+        return text.trim().replace(/\.\s*$/, '');
+    }
+
+    /** Human-readable date for the quiet paper eyebrow. @param {string} iso */
+    function formatDay(iso) {
+        const [y, m, d] = iso.split('-').map(Number);
+        if (!y || !m || !d) return iso;
+        try {
+            return new Intl.DateTimeFormat(lang, { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(
+                new Date(Date.UTC(y, m - 1, d))
+            );
+        } catch {
+            return iso;
+        }
+    }
+
+    /** Live word count and 5-word completion status as the writer types. */
+    const check = $derived(checkSubmission(story, day?.words ?? [], lang));
+    const missingCount = $derived(check.missing.length);
+
+    /** Segments for the annotated reveal and Gulliver's hidden piece drawer. */
+    const resultSegments = $derived(
+        entry ? smuggleSegments(entry.story, entry.smuggledWords, entry.spotted, entry.decoys, lang) : []
+    );
+    const gulliverSegments = $derived(
+        entry ? gulliverPieceSegments(entry.gulliverPiece, entry.words, lang) : []
+    );
+
+    /** Formatted error/info line. @param {string} key */
+    function noticeText(key) {
+        return fill($t(key), { min: SMUGGLE.minWords, max: SMUGGLE.maxWords, n: missingCount });
+    }
+
+    /** Auto-grow the open-page editor cleanly with every keystroke. */
+    function resizeEditor() {
+        if (!editor) return;
+        editor.style.height = 'auto';
+        editor.style.height = `${Math.max(editor.scrollHeight, 170)}px`;
+    }
+
+    $effect(() => {
+        void story;
+        tick().then(resizeEditor);
+    });
+
+    // Save draft locally once hydrated so a refresh or sign-in redirect never loses prose.
+    $effect(() => {
+        if (!live || entry) return;
+        const key = storageKey;
+        const text = story;
+        try {
+            if (text) window.localStorage.setItem(key, text);
+            else window.localStorage.removeItem(key);
+        } catch {
+            // Storage unavailable — continue without local persistence.
+        }
+    });
+
+    async function prepare() {
+        busy = 'prepare';
+        notice = '';
+        noticeIsNews = false;
+        const { ok, payload } = await post('/api/smuggle/prepare', {});
+        busy = '';
+        if (ok && payload?.prompt && Array.isArray(payload.words)) {
+            day = /** @type {SmuggleDayView} */ (payload);
+        } else {
+            notice = ERROR_KEYS[payload?.error] ?? 'smuggle.prepare_failed';
+        }
+    }
+
+    async function submit() {
+        if (!day || !check.ready || busy) return;
+        notice = '';
+        noticeIsNews = false;
+        if (!data.signedIn) {
+            askSignIn = true;
+            return;
+        }
+        busy = 'submit';
+        const { ok, payload } = await post('/api/smuggle/submit', { story: story.trim() });
+        busy = '';
+        if (ok && payload?.entry) {
+            entry = /** @type {SmuggleEntryView} */ (payload.entry);
+            board = Array.isArray(payload.board) ? payload.board : board;
+            askSignIn = false;
+            try {
+                window.localStorage.removeItem(storageKey);
+            } catch {}
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+            notice = ERROR_KEYS[payload?.error] ?? 'smuggle.submit_failed';
+        }
+    }
+
+    async function share() {
+        if (!entry) return;
+        const squares = entry.words
+            .map((w) => (entry && entry.spotted.includes(w) ? '🟥' : '🟩'))
+            .join('');
+        const lines = [
+            `oulipo.party · ${entry.date}`,
+            `${squares} ${fill($t('smuggle.share_score'), { n: entry.smuggled, total: SMUGGLE.wordCount })}`
+        ];
+        if (entry.decoys.length > 0) {
+            lines.push(fill($t('smuggle.share_decoy'), { word: entry.decoys[0] }));
+        }
+        lines.push(location.origin);
+        try {
+            await navigator.clipboard.writeText(lines.join('\n'));
+            notice = 'duel.copied';
+            noticeIsNews = true;
+        } catch {
+            notice = 'duel.copy_failed';
+            noticeIsNews = false;
+        }
+    }
+
+    /** @param {File} file */
+    async function importFile(file) {
+        importing = true;
+        notice = '';
+        noticeIsNews = false;
+        try {
+            const whole = (await readPieceFile(file)).trim();
+            if (!whole) {
+                notice = 'duel.import_empty';
+                return;
+            }
+            if (story && !window.confirm($t('duel.import_replace_confirm'))) return;
+            story = whole.slice(0, SMUGGLE.maxChars);
+            notice = 'smuggle.imported';
+            noticeIsNews = true;
+        } catch {
+            notice = 'duel.import_failed';
+        } finally {
+            importing = false;
+        }
+    }
+
+    /** @param {DragEvent} event */
+    const carriesFiles = (event) => Boolean(event.dataTransfer?.types?.includes('Files'));
+
+    /** @param {DragEvent} event */
+    function onDragOver(event) {
+        if (!carriesFiles(event)) return;
+        event.preventDefault();
+        dragging = true;
+    }
+
+    /** @param {DragEvent} event */
+    function onDrop(event) {
+        dragging = false;
+        if (!carriesFiles(event)) return;
+        event.preventDefault();
+        const file = event.dataTransfer?.files?.[0];
+        if (file) importFile(file);
+    }
+
+    /** @param {Event} event */
+    function onFileChosen(event) {
+        const input = /** @type {HTMLInputElement} */ (event.currentTarget);
+        const file = input.files?.[0];
+        if (file) importFile(file);
+        input.value = '';
+    }
+
+    function clearDraft() {
+        if (window.confirm($t('duel.clear_story_confirm'))) {
+            story = '';
+            notice = '';
+            askSignIn = false;
+        }
+    }
+
+    onMount(() => {
+        if (!entry) {
+            try {
+                const kept = window.localStorage.getItem(storageKey);
+                if (kept) story = kept;
+            } catch {}
+        }
+        tick().then(() => {
+            live = true;
+            resizeEditor();
+        });
+        if (!day && !entry) prepare();
+    });
 </script>
 
 <svelte:head>
-    <title>{$t('hub.title')} — oulipo.party</title>
+    <title>oulipo.party — {$t('smuggle.title')}</title>
 </svelte:head>
 
-<div class="hub">
-    <header class="head">
-        <h1>{$t('hub.title')}</h1>
-    </header>
+<div class="front-stage">
+    {#if entry}
+        <!-- ── Reveal stage: today's Smuggle is scored ── -->
+        <section class="smuggle-reveal">
+            <p class="paper-date">{formatDay(entry.date)}</p>
 
-    <div class="games">
-        <a class="game glass-surface duel" href="/duel">
-            <GameIcon icon="duel" size={72} />
-            <h2>{$t('duel.title')}</h2>
-            <!-- Where the day's duel stands: not started, under way, or decided. -->
-            <p class="status" class:done={Boolean(data.duel?.decided)}>
-                {#if !data.signedIn}
-                    {$t('hub.signin_hint')}
-                {:else if data.duel?.decided}
-                    {fill($t(data.duel.winner === 'you' ? 'hub.duel_verdict_you' : 'hub.duel_verdict_him'), { mine: data.duel.mine, his: data.duel.his })}
-                {:else if data.duel}
-                    {fill($t('hub.duel_ongoing'), { mine: data.duel.mine, his: data.duel.his })}
-                {:else}
-                    {$t('hub.duel_open')}
-                {/if}
-            </p>
-            {#if data.streak > 1}
-                <p class="streak">{fill($t(data.streak === 1 ? 'duel.streak_one' : 'duel.streak'), { n: data.streak })}</p>
+            <header class="reveal-hero">
+                <h1 class:clean={entry.smuggled === SMUGGLE.wordCount}>
+                    {#if entry.smuggled === SMUGGLE.wordCount}
+                        {fill($t('smuggle.verdict_sweep'), { n: entry.smuggled, total: SMUGGLE.wordCount })}
+                    {:else if entry.smuggled === 0}
+                        {fill($t('smuggle.verdict_none'), { total: SMUGGLE.wordCount })}
+                    {:else}
+                        {fill($t('smuggle.verdict_some'), { n: entry.smuggled, total: SMUGGLE.wordCount })}
+                    {/if}
+                </h1>
+                <ul class="reveal-words" aria-label={$t('smuggle.words_label')}>
+                    {#each entry.words as word (word)}
+                        {@const caught = entry.spotted.includes(word)}
+                        <li class="word-pill" class:caught class:smuggled={!caught}>
+                            <span class="pill-mark" aria-hidden="true">{caught ? '✗' : '✓'}</span>
+                            {word}
+                        </li>
+                    {/each}
+                </ul>
+            </header>
+
+            {#if entry.note}
+                <blockquote class="gulliver-note">
+                    <p>“{entry.note}”</p>
+                    <footer>— Gulliver</footer>
+                </blockquote>
             {/if}
-            <span class="go">{data.duel?.decided ? $t('hub.duel_result') : $t('hub.duel_button')} <span aria-hidden="true">→</span></span>
-        </a>
 
-        <a class="game glass-surface siege" href="/siege">
-            <GameIcon icon="siege" size={72} />
-            <h2>{$t('hub.siege_title')}</h2>
-            <p class="status">
-                {#if !data.signedIn}
-                    {$t('hub.signin_hint')}
-                {:else if data.siege && data.siege.open > 0}
-                    {fill($t('hub.siege_open'), { n: data.siege.open })}
-                    {#if data.siege.waiting}&nbsp;· {fill($t('hub.siege_waiting'), { n: data.siege.waiting })}{/if}
-                {:else}
-                    {$t('hub.siege_none')}
+            <div class="glass-surface reveal-card">
+                <p class="reveal-prompt">{entry.prompt}</p>
+                <SmugglePiece segments={resultSegments} />
+
+                <ul class="smuggle-legend" aria-label={$t('smuggle.legend_label')}>
+                    <li><span class="swatch sm-smuggled"></span>{$t('smuggle.legend_smuggled')}</li>
+                    <li><span class="swatch sm-caught"></span>{$t('smuggle.legend_caught')}</li>
+                    <li><span class="swatch sm-decoy"></span>{$t('smuggle.legend_decoy')}</li>
+                </ul>
+
+                {#if entry.decoys.length > 0}
+                    <p class="decoy-line">
+                        {fill($t('smuggle.decoys_line'), { words: entry.decoys.join(', ') })}
+                    </p>
                 {/if}
-            </p>
-            <span class="go">{$t('hub.siege_button')} <span aria-hidden="true">→</span></span>
-        </a>
-    </div>
+
+                <div class="reveal-actions">
+                    <button class="btn-primary small" type="button" onclick={share}>{$t('duel.share')}</button>
+                    <span class="reveal-meta">{fill($t('duel.words'), { n: entry.wordCount })}</span>
+                    {#if notice}
+                        <span class="inline-notice" class:news={noticeIsNews} aria-live="polite">{noticeText(notice)}</span>
+                    {/if}
+                </div>
+            </div>
+
+            <details class="gulliver-drawer glass-surface">
+                <summary>{$t('smuggle.read_gulliver')}</summary>
+                <p class="drawer-note">{$t('smuggle.gulliver_note')}</p>
+                <SmugglePiece segments={gulliverSegments} />
+            </details>
+
+            <section class="glass-surface card board-card">
+                <h2><GameIcon icon="board" size={32} />{$t('duel.board_title')}</h2>
+                <p class="note">{$t('smuggle.board_note')}</p>
+                {#if board.length === 0}
+                    <p class="note">{$t('smuggle.board_empty')}</p>
+                {:else}
+                    <ol class="board by-smuggle">
+                        {#each board as row, idx (row.id)}
+                            <li class:mine={row.mine}>
+                                <span class="rank">{idx + 1}</span>
+                                <span class="name">
+                                    {row.name}
+                                    {#if row.mine}<span class="you">· {$t('duel.you')}</span>{/if}
+                                </span>
+                                <span class="smuggle-standing">
+                                    <b class:ahead={row.smuggled >= 3}>{row.smuggled}/{SMUGGLE.wordCount}</b>
+                                    <small>{fill($t('smuggle.board_words'), { n: row.wordCount })}</small>
+                                </span>
+                            </li>
+                        {/each}
+                    </ol>
+                {/if}
+            </section>
+        </section>
+    {:else if !day}
+        <!-- ── First visitor of a fresh day: Gulliver sets the page ── -->
+        <section class="paper-stage paper-loading">
+            <p class="paper-date">{formatDay(initial.today)}</p>
+            {#if busy === 'prepare'}
+                <p class="paper-waiting"><span class="dot" aria-hidden="true"></span>{$t('smuggle.preparing')}</p>
+            {:else}
+                <p class="paper-waiting">{notice ? noticeText(notice) : $t('smuggle.prepare_failed')}</p>
+                <button class="btn-primary small" type="button" onclick={prepare}>{$t('duel.retry')}</button>
+            {/if}
+        </section>
+    {:else}
+        <!-- ── Writing stage: open paper, ink-revealed prompt, live 5-word pills ── -->
+        <section
+            class="paper-stage"
+            class:dragging
+            role="group"
+            aria-label={$t('smuggle.title')}
+            ondragover={onDragOver}
+            ondragleave={() => (dragging = false)}
+            ondrop={onDrop}
+        >
+            <p class="paper-date">{formatDay(day.date)}</p>
+
+            <!-- Clicking the opening line puts the pen straight onto the page below. -->
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+            <h1 class="paper-prompt" onclick={() => editor?.focus()}>
+                <InkText text={leadPrompt(day.prompt)} step={18} trailingEllipsis />
+            </h1>
+
+            <div class="smuggle-bar">
+                <p class="smuggle-cue">{$t('smuggle.cue')}</p>
+                <ul class="smuggle-words" aria-label={$t('smuggle.words_label')}>
+                    {#each check.matches as item (item.word)}
+                        <li class="word-pill" class:found={item.found}>
+                            {#if item.found}<span class="pill-mark" aria-hidden="true">✓</span>{/if}
+                            {item.word}
+                        </li>
+                    {/each}
+                </ul>
+            </div>
+
+            <div class="paper-sheet">
+                <textarea
+                    bind:this={editor}
+                    bind:value={story}
+                    oninput={() => {
+                        notice = '';
+                        askSignIn = false;
+                    }}
+                    class="paper-input"
+                    readonly={!live}
+                    maxlength={SMUGGLE.maxChars}
+                    rows="7"
+                    placeholder={$t('smuggle.placeholder')}
+                    aria-label={$t('smuggle.editor_label')}
+                    disabled={busy === 'submit' || importing}
+                ></textarea>
+                {#if dragging}
+                    <p class="paper-drop">{$t('duel.drop_here')}</p>
+                {/if}
+            </div>
+
+            <div class="paper-foot" class:quiet={story.length === 0}>
+                <div class="paper-stats">
+                    <span
+                        class="word-tally"
+                        class:good={check.fits}
+                        class:over={check.wordCount > SMUGGLE.maxWords}
+                    >
+                        {fill($t('smuggle.count'), {
+                            n: check.wordCount,
+                            min: SMUGGLE.minWords,
+                            max: SMUGGLE.maxWords
+                        })}
+                    </span>
+                    {#if story.length > 0}
+                        <span class="saved-dot" title={$t('duel.autosave_hint')}>· {$t('smuggle.saved')}</span>
+                        <button
+                            class="text-link"
+                            type="button"
+                            onclick={clearDraft}
+                            disabled={busy === 'submit' || importing}
+                        >
+                            {$t('duel.clear_story')}
+                        </button>
+                    {/if}
+                    <button
+                        class="text-link"
+                        type="button"
+                        onclick={() => fileInput?.click()}
+                        disabled={busy === 'submit' || importing}
+                    >
+                        {$t('smuggle.import_short')}
+                    </button>
+                </div>
+
+                <div class="paper-send">
+                    <span class="send-hint">
+                        {#if check.wordCount > SMUGGLE.maxWords}
+                            {fill($t('smuggle.over_max'), { max: SMUGGLE.maxWords })}
+                        {:else if check.wordCount > 0 && check.wordCount < SMUGGLE.minWords}
+                            {fill($t('smuggle.need_words'), { min: SMUGGLE.minWords })}
+                        {:else if check.wordCount >= SMUGGLE.minWords && missingCount > 0}
+                            {fill($t(missingCount === 1 ? 'smuggle.left_one' : 'smuggle.left_many'), { n: missingCount })}
+                        {/if}
+                    </span>
+                    <button
+                        class="btn-primary"
+                        type="button"
+                        onclick={submit}
+                        disabled={!check.ready || busy === 'submit' || importing}
+                    >
+                        {busy === 'submit' ? $t('smuggle.checking') : $t('smuggle.submit')}
+                    </button>
+                </div>
+            </div>
+
+            {#if notice}
+                <p class="paper-notice" class:news={noticeIsNews} aria-live="polite">{noticeText(notice)}</p>
+            {/if}
+
+            {#if askSignIn && !data.signedIn}
+                <div class="signin-prompt glass-surface" role="region" aria-live="polite">
+                    <p>{$t('smuggle.signin_to_face')}</p>
+                    <div class="signin-links">
+                        <a class="btn-primary small" href={LOGIN}>{$t('nav.signin')}</a>
+                        <a class="btn-secondary small" href={SIGNUP}>{$t('nav.signup')}</a>
+                    </div>
+                </div>
+            {/if}
+
+            <input
+                bind:this={fileInput}
+                class="sr-file"
+                type="file"
+                accept={IMPORT_TYPES}
+                onchange={onFileChosen}
+                aria-hidden="true"
+                tabindex="-1"
+            />
+        </section>
+    {/if}
+
+    <!-- ── Quiet secondary shelf: Duel and Siege, easy to find, never the headline ── -->
+    <aside class="other-games" aria-label={$t('hub.other_games')}>
+        <p class="other-label">{$t('hub.other_games')}</p>
+        <div class="other-row">
+            <a class="quiet-game duel" href="/duel">
+                <GameIcon icon="duel" size={26} />
+                <span class="quiet-meta">
+                    <strong>{$t('duel.title')}</strong>
+                    <small>
+                        {#if data.duel?.decided}
+                            {fill($t(data.duel.winner === 'you' ? 'hub.duel_verdict_you' : 'hub.duel_verdict_him'), {
+                                mine: data.duel.mine,
+                                his: data.duel.his
+                            })}
+                        {:else if data.duel}
+                            {fill($t('hub.duel_ongoing'), { mine: data.duel.mine, his: data.duel.his })}
+                        {:else}
+                            {$t('hub.duel_short')}
+                        {/if}
+                    </small>
+                </span>
+                <span class="quiet-arrow" aria-hidden="true">→</span>
+            </a>
+
+            <a class="quiet-game siege" href="/siege">
+                <GameIcon icon="siege" size={26} />
+                <span class="quiet-meta">
+                    <strong>{$t('hub.siege_title')}</strong>
+                    <small>
+                        {#if data.siege && data.siege.open > 0}
+                            {fill($t('hub.siege_open'), { n: data.siege.open })}
+                        {:else}
+                            {$t('hub.siege_short')}
+                        {/if}
+                    </small>
+                </span>
+                <span class="quiet-arrow" aria-hidden="true">→</span>
+            </a>
+        </div>
+    </aside>
 </div>
-
-<style>
-    .hub {
-        max-width: 760px;
-        margin: 0 auto;
-        padding: 2.25rem 1.25rem 3rem;
-    }
-    .head {
-        margin-bottom: 1.75rem;
-    }
-    h1 {
-        font-family: var(--font-display);
-        font-size: clamp(2.6rem, 8vw, 3.75rem);
-        line-height: 0.95;
-        font-weight: 900;
-        letter-spacing: -0.035em;
-        color: var(--text);
-        margin: 0 0 0.6rem;
-    }
-    .streak {
-        color: var(--text-dim);
-        font-size: 0.92rem;
-        font-weight: 600;
-        margin: 0;
-    }
-
-    /* One tile per game, in that game's colour. */
-    .games {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 1.1rem;
-    }
-    .game {
-        --tint: var(--duel);
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        padding: 1.6rem 1.6rem 1.4rem;
-        color: inherit;
-        text-decoration: none;
-        transition:
-            transform 0.15s,
-            box-shadow 0.15s,
-            border-color 0.15s;
-    }
-    .game.siege {
-        --tint: var(--siege);
-    }
-    .game:hover,
-    .game:focus-visible {
-        transform: translateY(-2px);
-        border-color: var(--tint);
-        box-shadow: 0 10px 28px rgba(18, 18, 18, 0.09);
-    }
-    .game:focus-visible {
-        outline: 3px solid var(--accent);
-        outline-offset: 3px;
-    }
-    h2 {
-        font-family: var(--font-heading);
-        font-weight: 800;
-        font-size: 1.6rem;
-        letter-spacing: -0.02em;
-        color: var(--text);
-        margin: 1.1rem 0 0.35rem;
-    }
-    .status {
-        color: var(--tint);
-        font-size: 0.88rem;
-        font-weight: 700;
-        line-height: 1.4;
-        margin: 1rem 0 0;
-    }
-    /* What is already done, or waiting, has a mark before it. */
-    .status.done::before {
-        content: '✓ ';
-    }
-    .go {
-        margin-top: auto;
-        padding-top: 1.1rem;
-        color: var(--tint);
-        font-weight: 800;
-    }
-
-    @media (max-width: 620px) {
-        .games {
-            grid-template-columns: 1fr;
-        }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .game {
-            transition: none;
-        }
-        .game:hover,
-        .game:focus-visible {
-            transform: none;
-        }
-    }
-</style>
