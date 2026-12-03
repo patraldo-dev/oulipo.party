@@ -34,6 +34,7 @@ export class SqliteD1 {
         this.db.exec(sql('migrations/0008_echo.sql'));
         this.db.exec(sql('migrations/0009_round_prompts.sql'));
         this.db.exec(sql('migrations/0010_smuggle.sql'));
+        this.db.exec(sql('migrations/0011_smuggle_guest.sql'));
     }
 
     prepare(query) {

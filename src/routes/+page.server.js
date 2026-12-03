@@ -1,15 +1,23 @@
 // / — the writing-first front door, powered by Smuggle.
 // Fast pure-D1 load: reads today's cached Smuggle puzzle (never calls AI on
 // GET — if today's row does not exist yet, the page warms it via POST
-// /api/smuggle/prepare on mount), the signed-in member's finished entry if
-// already submitted, today's board, and compact Duel/Siege status summaries
-// for the quiet secondary shelf below the canvas.
+// /api/smuggle/prepare on mount), restores either a signed-in member's or an
+// anonymous guest's completed entry, claims any anonymous entry onto a member
+// account right after sign-in/sign-up, and loads today's board + compact
+// Duel/Siege status summaries for the quiet secondary shelf below.
+import { clearGuestCookie, readGuestId } from '#lib/server/guest.js';
 import { duelDay, readDayDuel } from '#lib/server/oulipo-duel.js';
 import { siegeStatus } from '#lib/server/siege.js';
-import { getSmuggleBoard, publicDayView, readSmuggleDay, readSmuggleEntry } from '#lib/server/smuggle.js';
+import {
+    claimAnonymousSmuggle,
+    getSmuggleBoard,
+    publicDayView,
+    readSmuggleDay,
+    readSmuggleEntry
+} from '#lib/server/smuggle.js';
 
 /** @type {import('./$types').PageServerLoad} */
-export async function load({ locals }) {
+export async function load({ locals, cookies }) {
     const day = duelDay();
     const base = {
         locale: locals.locale,
@@ -29,11 +37,25 @@ export async function load({ locals }) {
     let siege = null;
 
     try {
+        const guestId = readGuestId(cookies);
+        // When a visitor who played anonymously signs in or creates an account
+        // on the same browser, move today's entry straight onto their account.
+        if (locals.user && guestId) {
+            await claimAnonymousSmuggle(locals.db, guestId, locals.user.id);
+            clearGuestCookie(cookies);
+        }
+
         const dayRow = await readSmuggleDay(locals.db, day, locals.locale);
         if (dayRow) smuggle = publicDayView(dayRow);
+
+        const activeId = locals.user ? locals.user.id : guestId;
+        if (activeId) {
+            entry = await readSmuggleEntry(locals.db, activeId, day, locals.locale);
+        }
+
         board = await getSmuggleBoard(locals.db, locals.locale, day, { userId: locals.user?.id ?? null });
+
         if (locals.user) {
-            entry = await readSmuggleEntry(locals.db, locals.user.id, day, locals.locale);
             const d = await readDayDuel(locals.db, locals.user.id, day);
             duel = d.rounds ? d : null;
             siege = await siegeStatus(locals.db, locals.user.id, day);

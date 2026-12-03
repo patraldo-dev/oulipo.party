@@ -8,26 +8,26 @@
      */
     let { icon, size = 40, label = '' } = $props();
 
-    /** The colour of each tile, and the colour of its glyph. */
+    /** Editorial pastel tiles paired with crisp ink-black glyphs. */
     const TILES = {
-        /** The Duel: your words against hers, bubble to bubble. */
-        duel: ['#2b59ff', '#ffffff'],
-        /** The Siege: many voices against hers. */
-        siege: ['#b3261e', '#ffffff'],
-        /** Today's prompt: a spark. */
-        prompt: ['#f7c948', '#121212'],
-        /** Your piece: the pen. */
-        write: ['#178a8a', '#ffffff'],
-        /** The words you send. */
-        send: ['#e06a12', '#ffffff'],
-        /** The score. */
-        score: ['#7c5cd6', '#ffffff'],
-        /** Sappho's own writing. */
-        sappho: ['#d13f88', '#ffffff'],
-        /** The day's board. */
-        board: ['#121212', '#ffffff'],
-        /** The purse: banked points. */
-        coin: ['#178a3c', '#ffffff']
+        /** The Duel: periwinkle blue. */
+        duel: ['#9ec2ff', '#121212'],
+        /** The Siege: warm coral. */
+        siege: ['#f0a198', '#121212'],
+        /** Today's prompt: Spelling Bee butter-gold. */
+        prompt: ['#f7da21', '#121212'],
+        /** Your piece: Strands seafoam-mint. */
+        write: ['#b5e0d5', '#121212'],
+        /** The words you send: warm apricot. */
+        send: ['#f5c182', '#121212'],
+        /** The score: Connections lilac. */
+        score: ['#cbb2e8', '#121212'],
+        /** Gulliver's own writing: dusty rose. */
+        sappho: ['#f2b5cf', '#121212'],
+        /** The day's board: Spelling Bee gold trophy. */
+        board: ['#f7da21', '#121212'],
+        /** The purse: soft sage. */
+        coin: ['#a8d5a2', '#121212']
     };
     const [background, glyph] = $derived(TILES[icon]);
     const across = $derived(Math.round(size * 0.72));
@@ -98,7 +98,7 @@
         justify-content: center;
         flex: none;
         vertical-align: middle;
-        box-shadow: inset 0 -0.09em 0 rgba(0, 0, 0, 0.16);
+        box-shadow: inset 0 -0.08em 0 rgba(0, 0, 0, 0.1);
     }
     svg {
         display: block;

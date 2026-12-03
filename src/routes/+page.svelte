@@ -66,7 +66,6 @@
     let dragging = $state(false);
     let notice = $state('');
     let noticeIsNews = $state(false);
-    let askSignIn = $state(false);
 
     /** @type {HTMLTextAreaElement | null} */
     let editor = $state(null);
@@ -150,17 +149,12 @@
         if (!day || !check.ready || busy) return;
         notice = '';
         noticeIsNews = false;
-        if (!data.signedIn) {
-            askSignIn = true;
-            return;
-        }
         busy = 'submit';
         const { ok, payload } = await post('/api/smuggle/submit', { story: story.trim() });
         busy = '';
         if (ok && payload?.entry) {
             entry = /** @type {SmuggleEntryView} */ (payload.entry);
             board = Array.isArray(payload.board) ? payload.board : board;
-            askSignIn = false;
             try {
                 window.localStorage.removeItem(storageKey);
             } catch {}
@@ -246,7 +240,6 @@
         if (window.confirm($t('duel.clear_story_confirm'))) {
             story = '';
             notice = '';
-            askSignIn = false;
         }
     }
 
@@ -334,6 +327,16 @@
                 <SmugglePiece segments={gulliverSegments} />
             </details>
 
+            {#if !data.signedIn}
+                <div class="guest-nudge" role="region" aria-label={$t('nav.signup')}>
+                    <p>{$t('smuggle.guest_nudge')}</p>
+                    <div class="signin-links">
+                        <a class="btn-primary small" href={SIGNUP}>{$t('nav.signup')}</a>
+                        <a class="btn-secondary small" href={LOGIN}>{$t('nav.signin')}</a>
+                    </div>
+                </div>
+            {/if}
+
             <section class="glass-surface card board-card">
                 <h2><GameIcon icon="board" size={32} />{$t('duel.board_title')}</h2>
                 <p class="note">{$t('smuggle.board_note')}</p>
@@ -406,7 +409,6 @@
                     bind:value={story}
                     oninput={() => {
                         notice = '';
-                        askSignIn = false;
                     }}
                     class="paper-input"
                     readonly={!live}
@@ -478,16 +480,6 @@
 
             {#if notice}
                 <p class="paper-notice" class:news={noticeIsNews} aria-live="polite">{noticeText(notice)}</p>
-            {/if}
-
-            {#if askSignIn && !data.signedIn}
-                <div class="signin-prompt glass-surface" role="region" aria-live="polite">
-                    <p>{$t('smuggle.signin_to_face')}</p>
-                    <div class="signin-links">
-                        <a class="btn-primary small" href={LOGIN}>{$t('nav.signin')}</a>
-                        <a class="btn-secondary small" href={SIGNUP}>{$t('nav.signup')}</a>
-                    </div>
-                </div>
             {/if}
 
             <input

@@ -19,6 +19,7 @@
         <h2>{$t('legal.terms.h2')}</h2>
         <p>{$t('legal.terms.p2')}</p>
         <ul>
+            <li>{@html $t('legal.terms.li2s')}</li>
             <li>{@html $t('legal.terms.li2a')}</li>
             <li>{@html $t('legal.terms.li2b')}</li>
             <li>{@html $t('legal.terms.li2c')}</li>

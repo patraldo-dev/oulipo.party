@@ -146,15 +146,74 @@ export async function readSmuggleEntry(db, userId, day, locale) {
 }
 
 /**
- * Validate a member's piece, ask blind Gulliver to guess the five planted words,
- * store the scored entry, and return the full reveal (including Gulliver's piece).
+ * Enforce and count the daily per-IP cap for anonymous Smuggle submissions.
+ * Throttled attempts return the same terse code as any other detective failure
+ * so bots learn nothing about windows or thresholds.
+ * @param {Db} db
+ * @param {string} ipHash
+ * @param {string} day
+ */
+async function takeAnonymousSlot(db, ipHash, day) {
+    const row = await db
+        .prepare('SELECT hits FROM smuggle_guest_limits WHERE ip_hash = ? AND limit_date = ?')
+        .bind(ipHash, day)
+        .first();
+    if (Number(row?.hits ?? 0) >= SMUGGLE.anonDailyIpLimit) {
+        throw new DuelError(429, 'detective_failed');
+    }
+    await db
+        .prepare(
+            'INSERT INTO smuggle_guest_limits (ip_hash, limit_date, hits) VALUES (?, ?, 1) ' +
+                'ON CONFLICT(ip_hash, limit_date) DO UPDATE SET hits = hits + 1'
+        )
+        .bind(ipHash, day)
+        .run();
+}
+
+/**
+ * Move any anonymous Smuggle entries belonging to `guestUserId` onto a real
+ * member account once they sign up or sign in on the same browser. If the
+ * member already played that day/language, keeps the member's own entry.
+ *
+ * @param {Db} db
+ * @param {string} guestUserId
+ * @param {string} memberUserId
+ * @returns {Promise<number>}
+ */
+export async function claimAnonymousSmuggle(db, guestUserId, memberUserId) {
+    if (!guestUserId || !memberUserId || guestUserId === memberUserId) return 0;
+    const res = await db
+        .prepare('SELECT id FROM smuggle_entries WHERE user_id = ?')
+        .bind(guestUserId)
+        .all();
+    const rows = res.results ?? [];
+    let claimed = 0;
+    for (const row of rows) {
+        try {
+            const updated = await db
+                .prepare('UPDATE smuggle_entries SET user_id = ? WHERE id = ? AND user_id = ?')
+                .bind(memberUserId, String(row.id), guestUserId)
+                .run();
+            if (updated.meta?.changes === 1) claimed++;
+        } catch {
+            // The member already has an entry for that (day, locale): keep theirs and drop the guest duplicate.
+            await db.prepare('DELETE FROM smuggle_entries WHERE id = ? AND user_id = ?').bind(String(row.id), guestUserId).run();
+        }
+    }
+    return claimed;
+}
+
+/**
+ * Validate a piece (from either a member or an anonymous guest cookie), ask
+ * blind Gulliver to guess the five planted words, store the scored entry, and
+ * return the full reveal (including Gulliver's piece).
  *
  * @param {Db} db
  * @param {Engine | null | undefined} ai
- * @param {{ userId: string, locale: Lang, day: string, story: unknown }} input
+ * @param {{ userId: string, locale: Lang, day: string, story: unknown, anonymousIpHash?: string | null }} input
  * @returns {Promise<SmuggleEntryView>}
  */
-export async function submitSmuggle(db, ai, { userId, locale, day, story }) {
+export async function submitSmuggle(db, ai, { userId, locale, day, story, anonymousIpHash = null }) {
     if (!isLang(locale)) throw new DuelError(400, 'bad_locale');
     if (typeof story !== 'string') throw new DuelError(400, 'story_missing');
 
@@ -177,6 +236,10 @@ export async function submitSmuggle(db, ai, { userId, locale, day, story }) {
     }
 
     if (!ai) throw new DuelError(503, 'no_engine');
+
+    if (anonymousIpHash) {
+        await takeAnonymousSlot(db, anonymousIpHash, day);
+    }
 
     let verdict;
     try {

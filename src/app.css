@@ -1,19 +1,19 @@
-/* oulipo.party — flat and bold: white paper, black ink, heavy type, and one
-   bright colour for each part of the game (see components/GameIcon.svelte).
-   A dark theme keeps the same colours on charcoal. */
+/* oulipo.party — editorial paper and black ink, paired with a soft NYT-Games-
+   inspired pastel palette (periwinkle, honey gold, seafoam mint, warm coral,
+   lilac) and legible darkened partners for text and dark mode. */
 
 :root {
   --bg: #ffffff;
   --surface: #ffffff;
-  --surface-raised: #f5f5f2;
+  --surface-raised: #f6f6f2;
   --text: #121212;
-  --text-dim: #545454;
-  --text-muted: #767676;
-  --border: #dcdcdc;
-  --accent: #2b59ff;
-  --accent-hover: #1d46e0;
-  --accent-bg: #eaefff;
-  --accent-border: rgba(43, 89, 255, 0.4);
+  --text-dim: #4c4c4a;
+  --text-muted: #71716e;
+  --border: #e0dfd9;
+  --accent: #4c7dd6;
+  --accent-hover: #3865ba;
+  --accent-bg: #eef4ff;
+  --accent-border: rgba(76, 125, 214, 0.38);
   --signature: #121212;
   --radius: 10px;
   --radius-lg: 20px;
@@ -22,16 +22,27 @@
   --font-heading: 'Libre Franklin', 'Helvetica Neue', Arial, sans-serif;
   --font-reading: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
 
-  /* The game's colours, the same in both themes. */
-  --duel: #2b59ff;
-  --siege: #b3261e;
-  --hit: #2e8b57;
-  --miss: #d13d3d;
-  --spark: #f7c948;
-  --pen: #178a8a;
-  --cord: #e06a12;
-  --star: #7c5cd6;
-  --sappho: #d13f88;
+  /* Editorial pastels (ink-black lettering sits crisply on these). */
+  --sky: #9ec2ff;
+  --sky-soft: #edf4ff;
+  --bee: #f7da21;
+  --bee-soft: #fdf5bf;
+  --mint: #b5e0d5;
+  --mint-soft: #eaf6f2;
+  --coral: #f0a198;
+  --coral-soft: #fdf0ee;
+  --lilac: #cbb2e8;
+
+  /* Accessible deepened partners for ink, outlines and badges. */
+  --duel: #4c7dd6;
+  --siege: #c74f47;
+  --hit: #3d8369;
+  --miss: #c9524a;
+  --spark: #f7da21;
+  --pen: #3d8369;
+  --cord: #d9823b;
+  --star: #8f6bb8;
+  --sappho: #c96b96;
 
   /* A pair that always contrasts: black on white, or white on black. */
   --contrast-bg: #121212;
@@ -39,19 +50,30 @@
 }
 
 html[data-theme='dark'] {
-  --bg: #161616;
-  --surface: #1f1f1f;
-  --surface-raised: #2a2a2a;
-  --text: #f3f3f3;
-  --text-dim: #c9c9c9;
-  --text-muted: #9d9d9d;
-  --border: #3d3d3d;
-  --accent: #8aa4ff;
-  --accent-hover: #a9bbff;
-  --accent-bg: rgba(138, 164, 255, 0.14);
-  --accent-border: rgba(138, 164, 255, 0.45);
-  --signature: #f3f3f3;
-  --contrast-bg: #f3f3f3;
+  --bg: #151514;
+  --surface: #1e1e1d;
+  --surface-raised: #292927;
+  --text: #f3f3f0;
+  --text-dim: #c9c9c4;
+  --text-muted: #9b9b95;
+  --border: #3c3c39;
+  --accent: #9ec2ff;
+  --accent-hover: #bcd5ff;
+  --accent-bg: rgba(158, 194, 255, 0.14);
+  --accent-border: rgba(158, 194, 255, 0.42);
+  --sky: #7ba6f7;
+  --sky-soft: rgba(158, 194, 255, 0.12);
+  --bee: #f5d842;
+  --bee-soft: rgba(247, 218, 33, 0.16);
+  --mint: #89cbb9;
+  --mint-soft: rgba(181, 224, 213, 0.13);
+  --coral: #e58e86;
+  --coral-soft: rgba(240, 161, 152, 0.13);
+  --lilac: #b99bd9;
+  --duel: #9ec2ff;
+  --siege: #e58e86;
+  --signature: #f3f3f0;
+  --contrast-bg: #f3f3f0;
   --contrast-text: #121212;
 }
 
@@ -89,16 +111,16 @@ a {
   color: var(--accent);
 }
 
-/* The strip along the top: every colour of the game, side by side. */
+/* The strip along the top: the five editorial hues, side by side. */
 .stripe {
   height: 7px;
   background: linear-gradient(
     90deg,
-    var(--duel) 0 20%,
-    var(--spark) 20% 40%,
-    var(--hit) 40% 60%,
-    var(--cord) 60% 80%,
-    var(--sappho) 80% 100%
+    var(--sky) 0 20%,
+    var(--bee) 20% 40%,
+    var(--mint) 40% 60%,
+    #95cf8e 60% 80%,
+    var(--coral) 80% 100%
   );
 }
 
@@ -358,19 +380,19 @@ html[data-theme='dark'] .auth-message.bad {
    moved here declaration for declaration when the Siege needed them too. */
 /* Highlights follow the theme; the tiles keep the game's own colours. */
 .game-page {
-  --hit: #2e8b57;
-  --hit-bg: rgba(46, 139, 87, 0.14);
-  --miss: #d13d3d;
-  --miss-bg: rgba(209, 61, 61, 0.12);
+  --hit: #3d8369;
+  --hit-bg: rgba(61, 131, 105, 0.14);
+  --miss: #c9524a;
+  --miss-bg: rgba(201, 82, 74, 0.12);
   max-width: 760px;
   margin: 0 auto;
   padding: 2.25rem 1.25rem 3rem;
 }
 html[data-theme='dark'] .game-page {
-  --hit: #6fd39a;
-  --hit-bg: rgba(111, 211, 154, 0.18);
-  --miss: #f08c8c;
-  --miss-bg: rgba(240, 140, 140, 0.18);
+  --hit: #89cbb9;
+  --hit-bg: rgba(137, 203, 185, 0.18);
+  --miss: #e58e86;
+  --miss-bg: rgba(229, 142, 134, 0.18);
 }
 /* ── The game's title ─────────────────────────────────────────── */
 .game-page .head {
@@ -494,14 +516,16 @@ html[data-theme='dark'] .game-page {
   color: #ffffff;
 }
 .game-page .s1 {
-  background: #f7c948;
+  background: var(--sky);
   color: #121212;
 }
 .game-page .s2 {
-  background: #178a8a;
+  background: var(--bee);
+  color: #121212;
 }
 .game-page .s3 {
-  background: #7c5cd6;
+  background: var(--mint);
+  color: #121212;
 }
 .game-page .howto {
   margin-top: 1.25rem;
@@ -868,24 +892,24 @@ html[data-theme='dark'] .game-page {
   font-weight: 600;
 }
 .game-page .caption.bet.won {
-  color: #2e8b57;
+  color: var(--hit);
   font-weight: 600;
 }
 .game-page .caption.bet.lost {
-  color: #d13d3d;
+  color: var(--miss);
 }
 .game-page .chip.static {
   cursor: default;
 }
-/* A hit and a miss are tiles of the game's green and red. */
+/* A hit and a miss are tiles of Strands mint and warm coral. */
 .game-page .chip.hit {
-  background: #2e8b57;
-  border-color: #2e8b57;
+  background: #3d8369;
+  border-color: #3d8369;
   color: #ffffff;
 }
 .game-page .chip.miss {
-  background: #d13d3d;
-  border-color: #d13d3d;
+  background: #c9524a;
+  border-color: #c9524a;
   color: #ffffff;
   text-decoration: line-through;
 }
@@ -1055,20 +1079,20 @@ html[data-theme='dark'] .game-page {
   box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.14);
 }
 .game-page .tile.hit {
-  background: #2e8b57;
-  color: #ffffff;
+  background: #b5e0d5;
+  color: #121212;
 }
 .game-page .tile.miss {
-  background: #d13d3d;
-  color: #ffffff;
+  background: #f0a198;
+  color: #121212;
 }
 .game-page .tile.restrain {
-  background: #2b59ff;
-  color: #ffffff;
+  background: #9ec2ff;
+  color: #121212;
 }
 .game-page .tile.bonus {
-  background: #7c5cd6;
-  color: #ffffff;
+  background: #cbb2e8;
+  color: #121212;
 }
 .game-page .tile dt {
   font-size: 0.7rem;
@@ -1126,7 +1150,7 @@ html[data-theme='dark'] .game-page {
   margin: 0;
 }
 .game-page mark {
-  background: #2e8b57;
+  background: #3d8369;
   color: #ffffff;
   border-radius: 4px;
   padding: 0 0.14em;
@@ -1135,7 +1159,7 @@ html[data-theme='dark'] .game-page {
   -webkit-box-decoration-break: clone;
 }
 .game-page mark.miss {
-  background: #d13d3d;
+  background: #c9524a;
 }
 /* A found word keeps white letters on its tile of colour. The green and red
    helpers further down give the classes "hit" and "miss" their lettering,
@@ -1205,29 +1229,29 @@ html[data-theme='dark'] .game-page {
 }
 /* First, second and third: gold, silver, bronze. */
 .game-page .board li:nth-child(1) .rank {
-  background: #f7c948;
+  background: var(--bee);
   color: #121212;
 }
 .game-page .board li:nth-child(2) .rank {
-  background: #d4d4d4;
+  background: #d8d8d4;
   color: #121212;
 }
 .game-page .board li:nth-child(3) .rank {
-  background: #e9a570;
+  background: #f0b98d;
   color: #121212;
 }
 /* In a siege players who tie share a place, so the colour follows the place
    and not the row. */
 .game-page .board li[data-rank='1'] .rank {
-  background: #f7c948;
+  background: var(--bee);
   color: #121212;
 }
 .game-page .board li[data-rank='2'] .rank {
-  background: #d4d4d4;
+  background: #d8d8d4;
   color: #121212;
 }
 .game-page .board li[data-rank='3'] .rank {
-  background: #e9a570;
+  background: #f0b98d;
   color: #121212;
 }
 .game-page .name {
@@ -1255,13 +1279,13 @@ html[data-theme='dark'] .game-page {
   margin-left: 0.5rem;
 }
 .game-page .mark.hit {
-  background: #2e8b57;
+  background: #3d8369;
 }
 .game-page .mark.miss {
-  background: #d13d3d;
+  background: #c9524a;
 }
 .game-page .mark.bonus {
-  background: #7c5cd6;
+  background: #8f6bb8;
 }
 .game-page .pts {
   font-family: var(--font-display);
@@ -1436,14 +1460,25 @@ html[data-theme='dark'] .game-page {
 }
 .word-pill.found,
 .word-pill.smuggled {
-  background: #2e8b57;
-  border-color: #2e8b57;
-  color: #ffffff;
+  background: var(--mint);
+  border-color: #7cc2b0;
+  color: #121212;
 }
 .word-pill.caught {
-  background: #d13d3d;
-  border-color: #d13d3d;
-  color: #ffffff;
+  background: #f5bfb9;
+  border-color: #dc867e;
+  color: #121212;
+}
+html[data-theme='dark'] .word-pill.found,
+html[data-theme='dark'] .word-pill.smuggled {
+  background: #245245;
+  border-color: #53a68f;
+  color: #d9f6ee;
+}
+html[data-theme='dark'] .word-pill.caught {
+  background: #5b2926;
+  border-color: #c96f67;
+  color: #fcdbd8;
 }
 .pill-mark {
   font-weight: 900;
@@ -1521,16 +1556,16 @@ html[data-theme='dark'] .game-page {
   font-variant-numeric: tabular-nums;
 }
 .word-tally.good {
-  color: #2e8b57;
+  color: #3d8369;
 }
 html[data-theme='dark'] .word-tally.good {
-  color: #4ade80;
+  color: #89cbb9;
 }
 .word-tally.over {
-  color: #d13d3d;
+  color: #c9524a;
 }
 html[data-theme='dark'] .word-tally.over {
-  color: #f87171;
+  color: #e58e86;
 }
 .saved-dot {
   color: var(--text-muted);
@@ -1591,16 +1626,24 @@ html[data-theme='dark'] .paper-notice.news {
   color: var(--text-dim);
 }
 
-.signin-prompt {
+.signin-prompt,
+.guest-nudge {
   margin-top: 1.1rem;
-  padding: 1.15rem 1.3rem;
+  padding: 1.15rem 1.35rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.85rem 1rem;
 }
-.signin-prompt p {
+.guest-nudge {
+  margin-top: 0;
+  border-radius: var(--radius-lg);
+  background: var(--sky-soft);
+  border: 1px solid rgba(76, 125, 214, 0.25);
+}
+.signin-prompt p,
+.guest-nudge p {
   margin: 0;
   color: var(--text);
   font-size: 0.94rem;
@@ -1634,17 +1677,17 @@ html[data-theme='dark'] .paper-notice.news {
   margin: 0.25rem 0 0.9rem;
 }
 .reveal-hero h1.clean {
-  color: #2e8b57;
+  color: #3d8369;
 }
 html[data-theme='dark'] .reveal-hero h1.clean {
-  color: #4ade80;
+  color: #89cbb9;
 }
 
 .gulliver-note {
   margin: 0;
-  padding: 0.85rem 1.15rem;
-  border-left: 3px solid var(--accent);
-  background: var(--surface-raised);
+  padding: 0.9rem 1.2rem;
+  border-left: 4px solid var(--sky);
+  background: var(--sky-soft);
   border-radius: 0 var(--radius) var(--radius) 0;
 }
 .gulliver-note p {
@@ -1694,39 +1737,39 @@ html[data-theme='dark'] .reveal-hero h1.clean {
 }
 .smuggle-prose mark.sm-smuggled,
 .swatch.sm-smuggled {
-  background: rgba(46, 139, 87, 0.16);
-  color: #195f38;
-  border-bottom: 2px solid #2e8b57;
+  background: #cdece3;
+  color: #121212;
+  border-bottom: 2px solid #489780;
 }
 .smuggle-prose mark.sm-caught,
 .swatch.sm-caught {
-  background: rgba(209, 61, 61, 0.15);
-  color: #9e2121;
-  border-bottom: 2px solid #d13d3d;
+  background: #f9d4d0;
+  color: #121212;
+  border-bottom: 2px solid #c9524a;
 }
 .smuggle-prose mark.sm-decoy,
 .swatch.sm-decoy {
-  background: rgba(234, 179, 8, 0.22);
-  color: #7c4a03;
-  border-bottom: 2px dashed #d97706;
+  background: #fce96a;
+  color: #121212;
+  border-bottom: 2px dashed #c49e00;
 }
 html[data-theme='dark'] .smuggle-prose mark.sm-smuggled,
 html[data-theme='dark'] .swatch.sm-smuggled {
-  background: rgba(74, 222, 128, 0.18);
-  color: #86efac;
-  border-bottom-color: #4ade80;
+  background: rgba(137, 203, 185, 0.22);
+  color: #c2f0e3;
+  border-bottom-color: #89cbb9;
 }
 html[data-theme='dark'] .smuggle-prose mark.sm-caught,
 html[data-theme='dark'] .swatch.sm-caught {
-  background: rgba(248, 113, 113, 0.2);
-  color: #fca5a5;
-  border-bottom-color: #f87171;
+  background: rgba(229, 142, 134, 0.22);
+  color: #fbc9c4;
+  border-bottom-color: #e58e86;
 }
 html[data-theme='dark'] .smuggle-prose mark.sm-decoy,
 html[data-theme='dark'] .swatch.sm-decoy {
-  background: rgba(250, 204, 21, 0.18);
-  color: #fde047;
-  border-bottom-color: #facc15;
+  background: rgba(245, 216, 66, 0.22);
+  color: #fdf09b;
+  border-bottom-color: #f5d842;
 }
 
 .smuggle-legend {
@@ -1868,15 +1911,15 @@ html[data-theme='dark'] .swatch.sm-decoy {
   font-size: 0.88rem;
 }
 .board.by-smuggle li:nth-child(1) .rank {
-  background: #f7c948;
+  background: var(--bee);
   color: #121212;
 }
 .board.by-smuggle li:nth-child(2) .rank {
-  background: #d4d4d4;
+  background: #d8d8d4;
   color: #121212;
 }
 .board.by-smuggle li:nth-child(3) .rank {
-  background: #e9a570;
+  background: #f0b98d;
   color: #121212;
 }
 .board.by-smuggle .name {
@@ -1900,10 +1943,10 @@ html[data-theme='dark'] .swatch.sm-decoy {
   color: var(--text);
 }
 .smuggle-standing b.ahead {
-  color: #2e8b57;
+  color: #3d8369;
 }
 html[data-theme='dark'] .smuggle-standing b.ahead {
-  color: #4ade80;
+  color: #89cbb9;
 }
 .smuggle-standing small {
   font-size: 0.82rem;
@@ -1936,10 +1979,10 @@ html[data-theme='dark'] .smuggle-standing b.ahead {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.75rem 0.95rem;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  padding: 0.8rem 1rem;
+  border-radius: 14px;
+  border: 1px solid rgba(76, 125, 214, 0.24);
+  background: var(--sky-soft);
   color: inherit;
   text-decoration: none;
   transition:
@@ -1949,11 +1992,12 @@ html[data-theme='dark'] .smuggle-standing b.ahead {
 }
 .quiet-game.siege {
   --tint: var(--siege);
+  background: var(--coral-soft);
+  border-color: rgba(199, 79, 71, 0.24);
 }
 .quiet-game:hover,
 .quiet-game:focus-visible {
   border-color: var(--tint);
-  background: var(--surface-raised);
   transform: translateY(-1px);
 }
 .quiet-game:focus-visible {

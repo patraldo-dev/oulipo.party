@@ -265,16 +265,16 @@
         font-family: var(--font-display);
         font-weight: 900;
         font-size: 0.85rem;
-        color: #ffffff;
+        color: #121212;
     }
     .step.s1 {
-        background: var(--duel);
+        background: var(--sky);
     }
     .step.s2 {
-        background: var(--pen);
+        background: var(--bee);
     }
     .step.s3 {
-        background: var(--hit);
+        background: var(--mint);
     }
     .help-note {
         margin: 0.85rem 0 0;

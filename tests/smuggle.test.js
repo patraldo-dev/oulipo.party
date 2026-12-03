@@ -15,6 +15,7 @@ import {
 } from '../src/lib/oulipo/smuggle-rules.js';
 import { parseDetectiveAnswer } from '../src/lib/server/smuggle-gulliver.js';
 import {
+    claimAnonymousSmuggle,
     ensureSmuggleDay,
     getSmuggleBoard,
     publicDayView,
@@ -262,5 +263,84 @@ describe('smuggle server flow', () => {
         assert.equal(board[1].name, 'Bob');
         assert.equal(board[1].mine, true);
         assert.ok(board[0].wordCount < board[1].wordCount);
+    });
+
+    it('lets anonymous guests play, excludes them from the board, caps per-IP attempts, and transfers on sign-up', async () => {
+        const db = new SqliteD1();
+        await addUser(db, 'new_member', { username: 'dana', name: 'Dana', onBoard: 1 });
+        await addUser(db, 'existing', { username: 'eli', name: 'Eli', onBoard: 1 });
+
+        const dayAi = fakeAi([EN_PROMPT, EN_DRAFT]);
+        const dayRow = await ensureSmuggleDay(db, dayAi, '2026-12-03', 'en');
+        const words = JSON.parse(dayRow.words);
+        const story = buildPiece(words);
+
+        // Anonymous guest plays with zero account — never appears on board, kept on reload, blocked from 2nd submit.
+        const guestId = 'anon:11111111-1111-4111-8111-111111111111';
+        const ipHash = 'deadbeefhash';
+        const guestAi = fakeAi([
+            JSON.stringify({ guesses: [words[0], 'compass', 'ticket', 'mugs', 'bench'], note: 'Compass gave you away.' })
+        ]);
+        const entry = await submitSmuggle(db, guestAi, {
+            userId: guestId,
+            locale: 'en',
+            day: '2026-12-03',
+            story,
+            anonymousIpHash: ipHash
+        });
+        assert.equal(entry.smuggled, 4);
+        assert.deepEqual(await readSmuggleEntry(db, guestId, '2026-12-03', 'en'), entry);
+        assert.deepEqual(await getSmuggleBoard(db, 'en', '2026-12-03'), []);
+
+        await assert.rejects(
+            () => submitSmuggle(db, guestAi, { userId: guestId, locale: 'en', day: '2026-12-03', story, anonymousIpHash: ipHash }),
+            (err) => err.code === 'already_submitted' && err.status === 409
+        );
+
+        // When the guest signs up as Dana, their entry moves onto Dana's account and appears on the board!
+        const claimed = await claimAnonymousSmuggle(db, guestId, 'new_member');
+        assert.equal(claimed, 1);
+        assert.equal(await readSmuggleEntry(db, guestId, '2026-12-03', 'en'), null);
+        assert.equal((await readSmuggleEntry(db, 'new_member', '2026-12-03', 'en'))?.id, entry.id);
+        const board = await getSmuggleBoard(db, 'en', '2026-12-03', { userId: 'new_member' });
+        assert.equal(board.length, 1);
+        assert.equal(board[0].name, 'Dana');
+        assert.equal(board[0].mine, true);
+
+        // If an existing member already played today, claiming a duplicate guest entry keeps the member's own entry cleanly.
+        const eliAi = fakeAi([JSON.stringify({ guesses: ['compass', 'ticket', 'mugs', 'bench', 'dock'], note: 'Clean!' })]);
+        const eliEntry = await submitSmuggle(db, eliAi, { userId: 'existing', locale: 'en', day: '2026-12-03', story });
+        const guest2 = 'anon:22222222-2222-4222-8222-222222222222';
+        await submitSmuggle(db, fakeAi([JSON.stringify({ guesses: words, note: 'Got all 5.' })]), {
+            userId: guest2,
+            locale: 'en',
+            day: '2026-12-03',
+            story,
+            anonymousIpHash: ipHash
+        });
+        assert.equal(await claimAnonymousSmuggle(db, guest2, 'existing'), 0);
+        assert.equal((await readSmuggleEntry(db, 'existing', '2026-12-03', 'en'))?.id, eliEntry.id);
+
+        // Exhaust the remaining IP slots (2 already used on ipHash, limit is 6) → 7th attempt returns terse 429 detective_failed.
+        for (let i = 3; i <= SMUGGLE.anonDailyIpLimit; i++) {
+            await submitSmuggle(db, fakeAi([JSON.stringify({ guesses: ['compass'], note: 'Ok.' })]), {
+                userId: `anon:${i}0000000-0000-4000-8000-000000000000`,
+                locale: 'en',
+                day: '2026-12-03',
+                story,
+                anonymousIpHash: ipHash
+            });
+        }
+        await assert.rejects(
+            () =>
+                submitSmuggle(db, fakeAi([JSON.stringify({ guesses: ['compass'], note: 'Blocked.' })]), {
+                    userId: 'anon:99999999-9999-4999-8999-999999999999',
+                    locale: 'en',
+                    day: '2026-12-03',
+                    story,
+                    anonymousIpHash: ipHash
+                }),
+            (err) => err.code === 'detective_failed' && err.status === 429
+        );
     });
 });

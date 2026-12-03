@@ -17,7 +17,8 @@ export const SMUGGLE = Object.freeze({
     minWords: 40,
     maxWords: 150,
     maxChars: 1500,
-    boardSize: 20
+    boardSize: 20,
+    anonDailyIpLimit: 6
 });
 
 /** Bland filler words we prefer not to deal when richer candidates exist. */
