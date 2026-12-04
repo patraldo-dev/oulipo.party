@@ -1112,7 +1112,7 @@ html[data-theme='dark'] .game-page {
 }
 .game-page .tile.hit dd,
 .game-page .tile.miss dd {
-  color: #ffffff;
+  color: #121212;
 }
 .game-page .hit {
   color: var(--hit);

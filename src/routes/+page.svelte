@@ -164,27 +164,59 @@
         }
     }
 
-    async function share() {
+    /** @param {SmuggleEntryView} item */
+    function scoreLine(item) {
+        const squares = item.words.map((w) => (item.spotted.includes(w) ? '🟥' : '🟩')).join('');
+        return `${squares} ${fill($t('smuggle.share_score'), { n: item.smuggled, total: SMUGGLE.wordCount })}`;
+    }
+
+    /**
+     * Send `text` through the device's native share sheet when available,
+     * falling back cleanly to clipboard copy on desktop browsers.
+     * @param {string} text
+     * @param {string} copiedKey
+     */
+    async function deliverShare(text, copiedKey) {
         if (!entry) return;
-        const squares = entry.words
-            .map((w) => (entry && entry.spotted.includes(w) ? '🟥' : '🟩'))
-            .join('');
-        const lines = [
-            `oulipo.party · ${entry.date}`,
-            `${squares} ${fill($t('smuggle.share_score'), { n: entry.smuggled, total: SMUGGLE.wordCount })}`
-        ];
-        if (entry.decoys.length > 0) {
-            lines.push(fill($t('smuggle.share_decoy'), { word: entry.decoys[0] }));
+        notice = '';
+        noticeIsNews = false;
+        if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+            try {
+                await navigator.share({ title: `oulipo.party · ${entry.date}`, text });
+                return;
+            } catch (error) {
+                if (error instanceof Error && error.name === 'AbortError') return;
+                // Native share unavailable in this context — fall through to clipboard.
+            }
         }
-        lines.push(location.origin);
         try {
-            await navigator.clipboard.writeText(lines.join('\n'));
-            notice = 'duel.copied';
+            await navigator.clipboard.writeText(text);
+            notice = copiedKey;
             noticeIsNews = true;
         } catch {
             notice = 'duel.copy_failed';
             noticeIsNews = false;
         }
+    }
+
+    function shareResult() {
+        if (!entry) return;
+        const lines = [`oulipo.party · ${entry.date}`, scoreLine(entry)];
+        if (entry.decoys.length > 0) {
+            lines.push(fill($t('smuggle.share_decoy'), { word: entry.decoys[0] }));
+        }
+        lines.push(location.origin);
+        return deliverShare(lines.join('\n'), 'duel.copied');
+    }
+
+    function sharePiece() {
+        if (!entry) return;
+        const blocks = [
+            `${leadPrompt(entry.prompt)}…`,
+            entry.story.trim(),
+            `${scoreLine(entry)}\n${location.origin}`
+        ];
+        return deliverShare(blocks.join('\n\n'), 'smuggle.piece_copied');
     }
 
     /** @param {File} file */
@@ -313,7 +345,8 @@
                 {/if}
 
                 <div class="reveal-actions">
-                    <button class="btn-primary small" type="button" onclick={share}>{$t('duel.share')}</button>
+                    <button class="btn-primary small" type="button" onclick={shareResult}>{$t('smuggle.share_result')}</button>
+                    <button class="btn-secondary small" type="button" onclick={sharePiece}>{$t('smuggle.share_piece')}</button>
                     <span class="reveal-meta">{fill($t('duel.words'), { n: entry.wordCount })}</span>
                     {#if notice}
                         <span class="inline-notice" class:news={noticeIsNews} aria-live="polite">{noticeText(notice)}</span>

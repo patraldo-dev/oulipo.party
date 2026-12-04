@@ -18,7 +18,7 @@ import { getToday } from './day.js';
 import { DuelError, parseJson } from './oulipo-duel.js';
 import { generateDraft } from './oulipo-sappho.js';
 import { SAPPHO_MODEL } from './sappho-persona.js';
-import { detectiveGuess } from './smuggle-gulliver.js';
+import { detectiveGuess, detectiveReaction } from './smuggle-gulliver.js';
 
 export const smuggleDay = getToday;
 
@@ -249,6 +249,23 @@ export async function submitSmuggle(db, ai, { userId, locale, day, story, anonym
     }
 
     const scored = scoreGuesses(clean, words, verdict.guesses, locale);
+
+    // Step 2: let Gulliver react truthfully to the real score (best-effort —
+    // never fail a player's round if the follow-up remark hiccups).
+    let note = verdict.note;
+    try {
+        const reaction = await detectiveReaction(ai, locale, {
+            promptText: String(dayRow.prompt_text),
+            story: clean,
+            spotted: scored.spotted,
+            smuggledWords: scored.smuggledWords,
+            decoys: scored.decoys
+        });
+        if (reaction) note = reaction;
+    } catch (error) {
+        console.warn('[smuggle] reaction skipped:', error instanceof Error ? error.message : error);
+    }
+
     const id = crypto.randomUUID();
 
     try {
@@ -272,7 +289,7 @@ export async function submitSmuggle(db, ai, { userId, locale, day, story, anonym
                 JSON.stringify(scored.decoys),
                 scored.smuggled,
                 scored.spottedCount,
-                verdict.note
+                note
             )
             .run();
     } catch (error) {

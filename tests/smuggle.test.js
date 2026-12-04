@@ -13,7 +13,7 @@ import {
     smuggleSegments,
     wordsMatch
 } from '../src/lib/oulipo/smuggle-rules.js';
-import { parseDetectiveAnswer } from '../src/lib/server/smuggle-gulliver.js';
+import { cleanNote, parseDetectiveAnswer } from '../src/lib/server/smuggle-gulliver.js';
 import {
     claimAnonymousSmuggle,
     ensureSmuggleDay,
@@ -127,19 +127,28 @@ describe('smuggle-rules: pickFiveWords, scoring, and 3-color segments', () => {
     });
 });
 
-describe('smuggle-gulliver: parseDetectiveAnswer', () => {
+describe('smuggle-gulliver: parseDetectiveAnswer and cleanNote', () => {
     it('parses strict JSON, fenced JSON, and bare arrays gracefully', () => {
         const a = parseDetectiveAnswer('{"guesses": ["velvet", "solace"], "note": "  \\"Velvet felt theatrical.\\" "}');
         assert.deepEqual(a.guesses, ['velvet', 'solace']);
         assert.equal(a.note, 'Velvet felt theatrical.');
 
-        const b = parseDetectiveAnswer('```json\n{"guesses": ["Lantern", "Bollard"], "note": "Too tidy."}\n```');
+        const b = parseDetectiveAnswer('```json\n{"guesses": ["Lantern", "Bollard"]}\n```');
         assert.deepEqual(b.guesses, ['lantern', 'bollard']);
-        assert.equal(b.note, 'Too tidy.');
+        assert.equal(b.note, '');
 
         const c = parseDetectiveAnswer('["alpha", "beta", "gamma"]');
         assert.deepEqual(c.guesses, ['alpha', 'beta', 'gamma']);
         assert.equal(c.note, '');
+    });
+
+    it('cleans speaker prefixes, quotes, suffixes, and accidental JSON wrappers', () => {
+        assert.equal(
+            cleanNote('Gulliver: "I stared right at compass while the rest walked past me." — Gulliver'),
+            'I stared right at compass while the rest walked past me.'
+        );
+        assert.equal(cleanNote('{"note": "Caught one, fell for two."}'), 'Caught one, fell for two.');
+        assert.equal(cleanNote('{"guesses": ["only"]}'), '');
     });
 });
 
@@ -205,14 +214,12 @@ describe('smuggle server flow', () => {
         const dayRow = await ensureSmuggleDay(db, dayAi, '2026-12-03', 'en');
         const words = JSON.parse(dayRow.words);
 
-        // Alice writes a tighter piece (~58w); Gulliver spots 1 of 5 and falls for "compass" and "chipped".
+        // Alice writes a tighter piece (~58w); Gulliver spots 1 of 5 and falls for "compass", "chipped", "ticket".
         const aliceStory = buildPiece(words);
         assert.equal(checkSubmission(aliceStory, words, 'en').ready, true);
         const aliceAi = fakeAi([
-            JSON.stringify({
-                guesses: [words[0], 'compass', 'chipped', 'ticket', 'nonexistent'],
-                note: 'That brass compass felt suspiciously theatrical for a ferry dock.'
-            })
+            JSON.stringify({ guesses: [words[0], 'compass', 'chipped', 'ticket', 'nonexistent'] }),
+            'I kept eyeing that brass compass while four of your real words strolled right past me.'
         ]);
         const aliceEntry = await submitSmuggle(db, aliceAi, {
             userId: 'u1',
@@ -221,9 +228,16 @@ describe('smuggle server flow', () => {
             story: aliceStory
         });
 
-        // Confirm Gulliver was genuinely blind (neither target list nor his own piece appeared in the prompt).
+        // Confirm call 1 was genuinely blind, while call 2 saw the exact scored outcome.
+        assert.equal(aliceAi.calls.length, 2);
         const detPrompt = aliceAi.calls[0].input.messages.map((m) => m.content).join('\n');
         assert.equal(detPrompt.includes(EN_DRAFT), false);
+        assert.equal(detPrompt.includes('Secret words that slipped past you'), false);
+        const reactPrompt = aliceAi.calls[1].input.messages.map((m) => m.content).join('\n');
+        assert.match(reactPrompt, /4 of 5 smuggled past you/);
+        assert.ok(reactPrompt.includes(words[0]));
+        assert.ok(reactPrompt.includes('compass'));
+
         assert.equal(aliceEntry.smuggled, 4);
         assert.equal(aliceEntry.spottedCount, 1);
         assert.deepEqual(aliceEntry.spotted, [words[0]]);
@@ -242,17 +256,22 @@ describe('smuggle server flow', () => {
         );
 
         // Bob also gets 4/5 smuggled, but with a LONGER piece — Alice should rank ahead of Bob.
+        // Also proves a failing reaction call never fails the round.
         const bobStory =
             aliceStory +
             ' Meanwhile the rain kept drumming softly on the corrugated tin roof above the quiet benches and empty lockers.';
         const bobAi = fakeAi([
-            JSON.stringify({ guesses: [words[1], 'lockers', 'benches', 'compass', 'ticket'], note: 'Nice try.' })
+            JSON.stringify({ guesses: [words[1], 'lockers', 'benches', 'compass', 'ticket'] }),
+            new Error('reaction timed out')
         ]);
-        await submitSmuggle(db, bobAi, { userId: 'u2', locale: 'en', day: '2026-12-03', story: bobStory });
+        const bobEntry = await submitSmuggle(db, bobAi, { userId: 'u2', locale: 'en', day: '2026-12-03', story: bobStory });
+        assert.equal(bobEntry.smuggled, 4);
+        assert.equal(bobEntry.note, '');
 
         // Carol gets 5/5 smuggled, but opted out of the scoreboard — must never appear on the board.
         const carolAi = fakeAi([
-            JSON.stringify({ guesses: ['compass', 'chipped', 'ticket', 'mugs', 'bench'], note: 'Fooled me.' })
+            JSON.stringify({ guesses: ['compass', 'chipped', 'ticket', 'mugs', 'bench'] }),
+            'Clean sweep — I spent the whole time staring at chipped mugs.'
         ]);
         await submitSmuggle(db, carolAi, { userId: 'u3', locale: 'en', day: '2026-12-03', story: aliceStory });
 
@@ -279,7 +298,8 @@ describe('smuggle server flow', () => {
         const guestId = 'anon:11111111-1111-4111-8111-111111111111';
         const ipHash = 'deadbeefhash';
         const guestAi = fakeAi([
-            JSON.stringify({ guesses: [words[0], 'compass', 'ticket', 'mugs', 'bench'], note: 'Compass gave you away.' })
+            JSON.stringify({ guesses: [words[0], 'compass', 'ticket', 'mugs', 'bench'] }),
+            'That compass threw me right off the trail.'
         ]);
         const entry = await submitSmuggle(db, guestAi, {
             userId: guestId,
@@ -308,10 +328,10 @@ describe('smuggle server flow', () => {
         assert.equal(board[0].mine, true);
 
         // If an existing member already played today, claiming a duplicate guest entry keeps the member's own entry cleanly.
-        const eliAi = fakeAi([JSON.stringify({ guesses: ['compass', 'ticket', 'mugs', 'bench', 'dock'], note: 'Clean!' })]);
+        const eliAi = fakeAi([JSON.stringify({ guesses: ['compass', 'ticket', 'mugs', 'bench', 'dock'] }), 'Clean sweep!']);
         const eliEntry = await submitSmuggle(db, eliAi, { userId: 'existing', locale: 'en', day: '2026-12-03', story });
         const guest2 = 'anon:22222222-2222-4222-8222-222222222222';
-        await submitSmuggle(db, fakeAi([JSON.stringify({ guesses: words, note: 'Got all 5.' })]), {
+        await submitSmuggle(db, fakeAi([JSON.stringify({ guesses: words }), 'Caught all five today.']), {
             userId: guest2,
             locale: 'en',
             day: '2026-12-03',
@@ -323,7 +343,7 @@ describe('smuggle server flow', () => {
 
         // Exhaust the remaining IP slots (2 already used on ipHash, limit is 6) → 7th attempt returns terse 429 detective_failed.
         for (let i = 3; i <= SMUGGLE.anonDailyIpLimit; i++) {
-            await submitSmuggle(db, fakeAi([JSON.stringify({ guesses: ['compass'], note: 'Ok.' })]), {
+            await submitSmuggle(db, fakeAi([JSON.stringify({ guesses: ['compass'] }), 'Fell for compass.']), {
                 userId: `anon:${i}0000000-0000-4000-8000-000000000000`,
                 locale: 'en',
                 day: '2026-12-03',
@@ -333,7 +353,7 @@ describe('smuggle server flow', () => {
         }
         await assert.rejects(
             () =>
-                submitSmuggle(db, fakeAi([JSON.stringify({ guesses: ['compass'], note: 'Blocked.' })]), {
+                submitSmuggle(db, fakeAi([JSON.stringify({ guesses: ['compass'] }), 'Blocked.']), {
                     userId: 'anon:99999999-9999-4999-8999-999999999999',
                     locale: 'en',
                     day: '2026-12-03',
