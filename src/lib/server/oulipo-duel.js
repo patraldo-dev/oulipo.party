@@ -58,6 +58,7 @@ import { gradeCraft } from './sappho-craft.js';
 import { addPurse, readRoundWagers, settleWagers, voidWagers } from './purse.js';
 import { SAPPHO_MODEL } from './sappho-persona.js';
 import { getToday } from './day.js';
+import { overAddressLimit } from './guest.js';
 
 /** Thrown for anything the API turns into an error response. */
 export class DuelError extends Error {
@@ -363,9 +364,10 @@ async function ensureRoundDraft(db, ai, round, locale, day) {
  * @param {string} userId
  * @param {unknown} locale
  * @param {string} day
+ * @param {{ addressKey?: string | null }} [options]
  * @returns {Promise<{ prompt: { id: string | null, text: string }, draftReady: boolean, roundId: string }>}
  */
-export async function prepareDuel(db, ai, userId, locale, day) {
+export async function prepareDuel(db, ai, userId, locale, day, { addressKey = null } = {}) {
     if (!isLang(locale)) throw new DuelError(400, 'bad_language', String(locale));
     if (!ai) throw new DuelError(503, 'no_engine');
 
@@ -398,6 +400,9 @@ export async function prepareDuel(db, ai, userId, locale, day) {
     if (duel.decided) throw new DuelError(409, 'duel_decided');
     if ((await readLockedCount(db, userId, day)) >= DUEL.roundsPerDay) {
         throw new DuelError(429, 'round_limit', `${DUEL.roundsPerDay} rounds a day`);
+    }
+    if (addressKey && (await overAddressLimit(db, addressKey, day, DUEL.anonDuelsPerDay * DUEL.roundsPerDay))) {
+        throw new DuelError(429, 'round_limit');
     }
 
     /** @type {Row} */
@@ -534,10 +539,10 @@ export async function roundView(db, row, draft, { purse = null } = {}) {
  * made — an old client is answered, not refused.
  * @param {Db} db
  * @param {Engine | null | undefined} ai
- * @param {{ userId: string, locale: unknown, day: string, story: unknown, ropes: unknown }} input
+ * @param {{ userId: string, locale: unknown, day: string, story: unknown, ropes: unknown, addressKey?: string | null }} input
  * @returns {Promise<RoundView>}
  */
-export async function lockDuel(db, ai, { userId, locale, day, story, ropes }) {
+export async function lockDuel(db, ai, { userId, locale, day, story, ropes, addressKey = null }) {
     if (!isLang(locale)) throw new DuelError(400, 'bad_language', String(locale));
     validateStory(story);
     if (!Array.isArray(ropes)) throw new DuelError(400, 'ropes_missing');
@@ -563,7 +568,7 @@ export async function lockDuel(db, ai, { userId, locale, day, story, ropes }) {
     let open = await readOpenRound(db, userId, day);
     if (!open) {
         if (!ai) throw new DuelError(503, 'no_engine');
-        await prepareDuel(db, ai, userId, locale, day);
+        await prepareDuel(db, ai, userId, locale, day, { addressKey });
         open = await readOpenRound(db, userId, day);
         if (!open) throw new DuelError(503, 'draft_failed');
     }
@@ -741,7 +746,7 @@ export async function rewriteDuel(db, ai, { userId, day, roundId = null, pause =
     const row = roundId
         ? await readRoundById(db, roundId)
         : await readLatestLocked(db, userId, day);
-    if (!row) throw new DuelError(404, 'no_round');
+    if (!row || String(row.user_id) !== userId) throw new DuelError(404, 'no_round');
     const draft = row.draft_id ? await readDraftById(db, String(row.draft_id)) : null;
     if (!draft) throw new DuelError(503, 'draft_missing');
     if (isSettled(row)) return roundView(db, row, draft);

@@ -1642,6 +1642,9 @@ html[data-theme='dark'] .paper-notice.news {
   background: var(--sky-soft);
   border: 1px solid rgba(76, 125, 214, 0.25);
 }
+.game-page .guest-nudge {
+  margin-bottom: 1.25rem;
+}
 .signin-prompt p,
 .guest-nudge p {
   margin: 0;

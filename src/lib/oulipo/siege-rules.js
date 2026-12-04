@@ -28,7 +28,13 @@ export const SIEGE = Object.freeze({
     roomsPerMember: 20,
     startsPerDay: 5,
     /** Wrong codes a member may try in a day. */
-    joinMissesPerDay: 30
+    joinMissesPerDay: 30,
+    /**
+     * How long someone still to lock may stay away from the room before the
+     * others stop waiting, once at least minPlayers have locked. Asking after
+     * the room counts as being there, so an open tab is never left out.
+     */
+    staleWaitMinutes: 120
 });
 
 const CODE = new RegExp(`^[${SIEGE.codeAlphabet}]{${SIEGE.codeLength}}$`);

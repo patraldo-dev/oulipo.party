@@ -1,8 +1,7 @@
-// /duel — the solitaire duel, in exchanges. Everything the page needs before
-// the player locks comes from here: the round they are writing (if any), the
-// round they last locked today (the result panel), the day's duel, the purse,
-// the streak and the tally. A round's hidden piece only ever arrives through
-// the lock endpoint.
+// /duel — the solitaire duel, in exchanges. Open to signed-in members and
+// anonymous guests alike (guests stay off the board until they sign up, and
+// carry their rounds, purse, and streak straight into an account if they do).
+import { readGuestId } from '#lib/server/guest.js';
 import {
     duelDay,
     getBoard,
@@ -20,7 +19,7 @@ import { readPurse } from '#lib/server/purse.js';
 const NO_DUEL = Object.freeze({ mine: 0, his: 0, rounds: 0, decided: false, winner: null, exchanges: [] });
 
 /** @type {import('./$types').PageServerLoad} */
-export async function load({ locals }) {
+export async function load({ locals, cookies }) {
     const base = { locale: locals.locale, signedIn: Boolean(locals.user) };
     const empty = {
         ...base,
@@ -35,22 +34,30 @@ export async function load({ locals }) {
         tally: { rounds: 0, points: 0 },
         board: /** @type {import('#lib/oulipo/types.js').BoardRow[]} */ ([])
     };
-    if (!locals.user) return empty;
 
     const db = locals.db;
     const day = duelDay();
+    const activeId = locals.user ? locals.user.id : readGuestId(cookies);
+
     try {
-        const open = await readOpenRound(db, locals.user.id, day);
-        const locked = await readLatestLocked(db, locals.user.id, day);
+        if (!activeId) {
+            return {
+                ...empty,
+                board: await getBoard(db, base.locale, day, { userId: null })
+            };
+        }
+
+        const open = await readOpenRound(db, activeId, day);
+        const locked = await readLatestLocked(db, activeId, day);
         let round = /** @type {import('#lib/oulipo/types.js').RoundView | null} */ (null);
         if (locked) {
-            const draft = locked.draft_id ? await db.prepare('SELECT * FROM oulipo_duel_drafts WHERE id = ?').bind(String(locked.draft_id)).first() : null;
+            const draft = locked.draft_id
+                ? await db.prepare('SELECT * FROM oulipo_duel_drafts WHERE id = ?').bind(String(locked.draft_id)).first()
+                : null;
             if (draft) round = await roundView(db, locked, draft);
         }
-        const purse = await readPurse(db, locals.user.id);
-        const streak = await readStreak(db, locals.user.id, day);
-        // A round being written is shown with its own prompt; a fresh visit
-        // with nothing open shows today's prompt so the page can prepare.
+        const purse = await readPurse(db, activeId);
+        const streak = await readStreak(db, activeId, day);
         const promptRow = open
             ? await db.prepare('SELECT id, prompt_text FROM oulipo_duel_drafts WHERE round_id = ?').bind(String(open.id)).first()
             : await readPrompt(db, day, base.locale);
@@ -61,13 +68,11 @@ export async function load({ locals }) {
             openRoundId: open ? String(open.id) : null,
             prompt: promptRow ? { id: String(promptRow.id), text: String(promptRow.prompt_text) } : null,
             draftReady: Boolean(open),
-            // The day as it stands, whether the page opens on a result or on
-            // the next exchange.
-            duel: round ? round.duel : await readDayDuel(db, locals.user.id, day),
+            duel: round ? round.duel : await readDayDuel(db, activeId, day),
             purse,
             streak,
-            tally: await readTally(db, locals.user.id),
-            board: await getBoard(db, base.locale, day, { userId: locals.user.id })
+            tally: await readTally(db, activeId),
+            board: await getBoard(db, base.locale, day, { userId: locals.user?.id ?? null })
         };
     } catch (error) {
         // Until the tables exist the page simply says the duel is not open.

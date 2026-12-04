@@ -1,21 +1,26 @@
 // POST /api/siege/rewrite { code, date? } — produce (or return) Sappho's
-// rewrite of her piece without a word any player sent. May take a minute: up
-// to four passes. An earlier day's round may be asked for by its date.
+// rewrite of her piece without a word any player sent. Works for members and
+// guests in the room.
 import { json } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
+import { readGuestId } from '#lib/server/guest.js';
 import { rewriteSiege } from '#lib/server/siege.js';
+import { rejectCrossOrigin } from '../../_player.js';
 import { fail, readJson } from '../../_respond.js';
 
 /** @type {import('./$types').RequestHandler} */
-export async function POST({ locals, request }) {
-    if (!locals.user) return json({ error: 'unauthorized' }, { status: 401 });
+export async function POST({ locals, cookies, request, url }) {
+    const blocked = rejectCrossOrigin(request, url);
+    if (blocked) return blocked;
+    const userId = locals.user?.id ?? readGuestId(cookies);
+    if (!userId) return json({ error: 'not_a_member' }, { status: 403 });
     const body = await readJson(request);
     const code = /** @type {Record<string, unknown>} */ (body)?.code;
     try {
         const day = /** @type {Record<string, unknown>} */ (body)?.date;
         return json(
             await rewriteSiege(locals.db, env.AI, {
-                userId: locals.user.id,
+                userId,
                 code,
                 day: typeof day === 'string' && day ? day : undefined
             })

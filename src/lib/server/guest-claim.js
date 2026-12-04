@@ -1,0 +1,134 @@
+// src/lib/server/guest-claim.js
+// Move everything an anonymous visitor played under their guest cookie onto
+// their real member account when they sign in or sign up on the same browser.
+// Covers all three games (Smuggle, The Duel, The Siege) without duplicating
+// free purse seeds or breaking already-scored rooms.
+/** @typedef {import('#lib/oulipo/types.js').Db} Db */
+
+import { SIDE_BET } from '#lib/oulipo/duel-rules.js';
+import { isAnonymousId } from './guest.js';
+import { voidWagers } from './purse.js';
+import { claimAnonymousSmuggle } from './smuggle.js';
+
+/**
+ * Move any Duel rounds, ledger rows, wagers, and net purse changes from
+ * `guestId` onto `memberId`.
+ * @param {Db} db
+ * @param {string} guestId
+ * @param {string} memberId
+ */
+async function claimAnonymousDuel(db, guestId, memberId) {
+    // If both identities have an open 'writing' round on the same day, void
+    // and drop the guest's unfinished one so the member never ends up with two.
+    const { results: guestOpen } = await db
+        .prepare(`SELECT id, duel_date FROM oulipo_duel_rounds WHERE user_id = ? AND status = 'writing'`)
+        .bind(guestId)
+        .all();
+    for (const row of guestOpen ?? []) {
+        const memberHas = await db
+            .prepare(`SELECT 1 FROM oulipo_duel_rounds WHERE user_id = ? AND duel_date = ? AND status = 'writing' LIMIT 1`)
+            .bind(memberId, String(row.duel_date))
+            .first();
+        if (memberHas) {
+            await voidWagers(db, String(row.id), guestId);
+            await db.prepare('DELETE FROM oulipo_duel_rounds WHERE id = ?').bind(String(row.id)).run();
+        }
+    }
+
+    await db.prepare('UPDATE oulipo_duel_rounds SET user_id = ? WHERE user_id = ?').bind(memberId, guestId).run();
+    await db.prepare('UPDATE duel_ledger SET user_id = ? WHERE user_id = ?').bind(memberId, guestId).run();
+    await db.prepare('UPDATE duel_wagers SET user_id = ? WHERE user_id = ?').bind(memberId, guestId).run();
+
+    // Purse: a new member inherits the guest purse wholesale; an existing member
+    // inherits only the net gain/loss above the free starting seed.
+    const guestPurse = await db.prepare('SELECT balance FROM duel_purse WHERE user_id = ?').bind(guestId).first();
+    if (guestPurse) {
+        const memberPurse = await db.prepare('SELECT balance FROM duel_purse WHERE user_id = ?').bind(memberId).first();
+        if (!memberPurse) {
+            await db.prepare('UPDATE duel_purse SET user_id = ? WHERE user_id = ?').bind(memberId, guestId).run();
+        } else {
+            const delta = Number(guestPurse.balance) - SIDE_BET.startPurse;
+            const next = Math.max(0, Number(memberPurse.balance) + delta);
+            await db
+                .prepare("UPDATE duel_purse SET balance = ?, updated_at = datetime('now') WHERE user_id = ?")
+                .bind(next, memberId)
+                .run();
+            await db.prepare('DELETE FROM duel_purse WHERE user_id = ?').bind(guestId).run();
+        }
+    }
+}
+
+/**
+ * Move a guest's Siege rooms and entries onto `memberId`. If the member is
+ * already in the same room or round, keep the room's integrity intact.
+ * @param {Db} db
+ * @param {string} guestId
+ * @param {string} memberId
+ */
+async function claimAnonymousSiege(db, guestId, memberId) {
+    await db.prepare('UPDATE siege_rooms SET created_by = ? WHERE created_by = ?').bind(memberId, guestId).run();
+
+    const { results: memberships } = await db
+        .prepare('SELECT room_id FROM siege_members WHERE user_id = ?')
+        .bind(guestId)
+        .all();
+    for (const row of memberships ?? []) {
+        const roomId = String(row.room_id);
+        try {
+            await db
+                .prepare('UPDATE siege_members SET user_id = ? WHERE room_id = ? AND user_id = ?')
+                .bind(memberId, roomId, guestId)
+                .run();
+        } catch {
+            await db.prepare('DELETE FROM siege_members WHERE room_id = ? AND user_id = ?').bind(roomId, guestId).run();
+        }
+    }
+
+    const { results: entries } = await db
+        .prepare('SELECT id, round_id, locked_at FROM siege_entries WHERE user_id = ?')
+        .bind(guestId)
+        .all();
+    for (const row of entries ?? []) {
+        const id = String(row.id);
+        const roundId = String(row.round_id);
+        try {
+            await db
+                .prepare('UPDATE siege_entries SET user_id = ? WHERE id = ? AND user_id = ?')
+                .bind(memberId, id, guestId)
+                .run();
+        } catch {
+            // Both guest and member have an entry in this round.
+            if (!row.locked_at) {
+                await db.prepare('DELETE FROM siege_entries WHERE id = ? AND user_id = ?').bind(id, guestId).run();
+            } else {
+                const memberEntry = await db
+                    .prepare('SELECT id, locked_at FROM siege_entries WHERE round_id = ? AND user_id = ?')
+                    .bind(roundId, memberId)
+                    .first();
+                if (memberEntry && !memberEntry.locked_at) {
+                    await db.prepare('DELETE FROM siege_entries WHERE id = ?').bind(String(memberEntry.id)).run();
+                    await db
+                        .prepare('UPDATE siege_entries SET user_id = ? WHERE id = ? AND user_id = ?')
+                        .bind(memberId, id, guestId)
+                        .run();
+                }
+                // If both already locked, leave the guest row untouched so the scored round stays intact.
+            }
+        }
+    }
+
+    await db.prepare('DELETE FROM siege_join_misses WHERE user_id = ?').bind(guestId).run();
+}
+
+/**
+ * Adopt every anonymous play from `guestId` onto `memberId`.
+ * @param {Db} db
+ * @param {string} guestId
+ * @param {string} memberId
+ */
+export async function claimAnonymousWork(db, guestId, memberId) {
+    if (!guestId || !memberId || guestId === memberId || !isAnonymousId(guestId)) return;
+    await claimAnonymousSmuggle(db, guestId, memberId);
+    await claimAnonymousDuel(db, guestId, memberId);
+    await claimAnonymousSiege(db, guestId, memberId);
+}

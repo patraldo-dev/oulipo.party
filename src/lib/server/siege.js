@@ -27,6 +27,7 @@
 import { analyze, defaultPolicy, isLang, markText, normalizeText } from '#lib/oulipo/engine.js';
 import { SIEGE, isCode, newCode, normalizeCode, scoreSiege, siegeTable } from '#lib/oulipo/siege-rules.js';
 import { ensurePrompt, PromptError, readPrompt } from './daily-prompt.js';
+import { guestLabel, overAddressLimit } from './guest.js';
 import { generateDraft } from './oulipo-sappho.js';
 import { SAPPHO_MODEL } from './sappho-persona.js';
 import {
@@ -112,17 +113,17 @@ async function entriesOf(db, roundId) {
         .prepare(
             `SELECT e.*, u.username, u.name
                FROM siege_entries e
-               JOIN "user" u ON u.id = e.user_id
+               LEFT JOIN "user" u ON u.id = e.user_id
               WHERE e.round_id = ?
-              ORDER BY (e.locked_at IS NULL), e.locked_at, COALESCE(u.name, u.username) COLLATE NOCASE, e.id`
+              ORDER BY (e.locked_at IS NULL), e.locked_at, COALESCE(u.name, u.username, e.user_id) COLLATE NOCASE, e.id`
         )
         .bind(roundId)
         .all();
     return results ?? [];
 }
 
-/** @param {Row} entry */
-const nameOf = (entry) => entry.name || entry.username || '·';
+/** @param {Row} entry @param {Lang} locale */
+const nameOf = (entry, locale) => guestLabel(String(entry.user_id), locale) ?? entry.name ?? entry.username ?? '·';
 
 /**
  * Count a look at a room the member is not in. A code cannot be searched
@@ -314,13 +315,37 @@ async function resolveRound(db, roundId, dayOver = false) {
 }
 
 /**
- * Resolve a round if nobody counted in is still to lock, and enough have.
+ * Stop waiting for whoever has been away: once enough have locked to make a
+ * siege, anyone still to lock whose last look at the room was
+ * SIEGE.staleWaitMinutes ago or more is left out, as they would be at the end
+ * of the day. A player whose tab is still open keeps asking after the room, so
+ * is never left out — and someone who has only just arrived never is.
+ * @param {Db} db @param {string} roundId
+ */
+async function leaveOutNoShows(db, roundId) {
+    await db
+        .prepare(
+            `UPDATE siege_entries SET present = 0, updated_at = datetime('now')
+              WHERE round_id = ? AND present = 1 AND locked_at IS NULL
+                AND datetime(updated_at) <= datetime('now', ?)`
+        )
+        .bind(roundId, `-${SIEGE.staleWaitMinutes} minutes`)
+        .run();
+}
+
+/**
+ * Resolve a round if nobody counted in is still to lock and enough have.
+ * Whoever has been away too long is not waited for.
  * @param {Db} db @param {Row} round
  */
 async function settleIfReady(db, round) {
     if (round.status !== 'writing') return;
-    if ((await waitingIn(db, round.id)) > 0) return;
-    if ((await lockedIn(db, round.id)) >= SIEGE.minPlayers) await resolveRound(db, round.id);
+    if ((await lockedIn(db, round.id)) < SIEGE.minPlayers) return;
+    if ((await waitingIn(db, round.id)) > 0) {
+        await leaveOutNoShows(db, round.id);
+        if ((await waitingIn(db, round.id)) > 0) return;
+    }
+    await resolveRound(db, round.id);
 }
 
 /** Resolve the room's rounds from earlier days, whose day has ended. @param {Db} db @param {string} roomId @param {string} day */
@@ -364,7 +389,7 @@ async function resultOf(db, round, locked, userId, locale, policy) {
     });
     const table = siegeTable(
         { players: scored.map((one) => one.player), union: { keys: [], forms: [] }, muzzlePct: Number(round.muzzle_pct ?? 0) },
-        locked.map((entry) => ({ userId: entry.user_id, name: nameOf(entry) })),
+        locked.map((entry) => ({ userId: entry.user_id, name: nameOf(entry, locale) })),
         userId
     );
     const draft = await draftOf(db, round.id);
@@ -421,7 +446,12 @@ async function viewOf(db, room, userId, day, known) {
         present: entries.filter((entry) => entry.present && !entry.locked_at).length,
         players: entries
             .filter((entry) => entry.locked_at || (entry.present && !over))
-            .map((entry) => ({ userId: entry.user_id, name: nameOf(entry), locked: Boolean(entry.locked_at), mine: entry.user_id === userId })),
+            .map((entry) => ({
+                userId: entry.user_id,
+                name: nameOf(entry, /** @type {Lang} */ (room.locale)),
+                locked: Boolean(entry.locked_at),
+                mine: entry.user_id === userId
+            })),
         result: null,
         earlier: []
     };
@@ -450,14 +480,20 @@ async function viewOf(db, room, userId, day, known) {
 // ── What the pages and the endpoints call ──────────────────────────────
 
 /**
- * Start a room, in the member's language, and count them in for today.
- * @param {Db} db @param {{ userId: string, locale: unknown, day?: string }} input
+ * Start a room, in the player's language, and count them in for today.
+ * @param {Db} db @param {{ userId: string, locale: unknown, day?: string, startLimitKey?: string | null, joinLimitKey?: string | null }} input
  * @returns {Promise<SiegeView>}
  */
-export async function createRoom(db, { userId, locale, day = today() }) {
+export async function createRoom(db, { userId, locale, day = today(), startLimitKey = null, joinLimitKey = null }) {
     if (!isLang(locale)) throw new DuelError(400, 'bad_language', String(locale));
     if ((await roomsIn(db, userId)) >= SIEGE.roomsPerMember) throw new DuelError(429, 'too_many_rooms');
     if ((await roomsStartedOn(db, userId, day)) >= SIEGE.startsPerDay) throw new DuelError(429, 'too_many_starts');
+    if (startLimitKey && (await overAddressLimit(db, startLimitKey, day, SIEGE.startsPerDay))) {
+        throw new DuelError(429, 'too_many_starts');
+    }
+    if (joinLimitKey && (await overAddressLimit(db, joinLimitKey, day, SIEGE.roomsPerMember))) {
+        throw new DuelError(429, 'too_many_rooms');
+    }
 
     const id = crypto.randomUUID();
     let made = false;
@@ -481,20 +517,23 @@ export async function createRoom(db, { userId, locale, day = today() }) {
 }
 
 /**
- * Enter a room with its code, and count the member in for today. A code
- * that is nobody's is not told apart from a room the member is not in.
- * @param {Db} db @param {{ userId: string, code: unknown, day?: string }} input
+ * Enter a room with its code, and count the player in for today. A code
+ * that is nobody's is not told apart from a room the player is not in.
+ * @param {Db} db @param {{ userId: string, code: unknown, day?: string, missKey?: string | null, joinLimitKey?: string | null }} input
  * @returns {Promise<SiegeView>}
  */
-export async function joinRoom(db, { userId, code, day = today() }) {
+export async function joinRoom(db, { userId, code, day = today(), missKey = null, joinLimitKey = null }) {
     const wanted = normalizeCode(code);
     const room = isCode(wanted) ? await roomByCode(db, wanted) : null;
     const member = room ? await isMember(db, room.id, userId) : false;
-    if (!room || !member) await countMiss(db, userId, day);
+    if (!room || !member) await countMiss(db, missKey || userId, day);
     if (!room) throw new DuelError(404, 'no_room');
     if (!member) {
         if ((await memberCount(db, room.id)) >= SIEGE.maxPlayers) throw new DuelError(409, 'room_full');
         if ((await roomsIn(db, userId)) >= SIEGE.roomsPerMember) throw new DuelError(429, 'too_many_rooms');
+        if (joinLimitKey && (await overAddressLimit(db, joinLimitKey, day, SIEGE.roomsPerMember))) {
+            throw new DuelError(429, 'too_many_rooms');
+        }
         await db.prepare('INSERT INTO siege_members (room_id, user_id) VALUES (?, ?)').bind(room.id, userId).run();
     }
     const round = await openToday(db, room, userId, day);
@@ -502,18 +541,20 @@ export async function joinRoom(db, { userId, code, day = today() }) {
 }
 
 /**
- * What a member may see of a room, read only: a page's first paint, before
- * it has asked to be counted in. A member who is not in the room learns only
- * enough to decide to join, and that look counts as a try.
- * @param {Db} db @param {string} userId @param {unknown} code @param {string} [day]
+ * What a player may see of a room, read only: a page's first paint, before
+ * it has asked to be counted in. Anyone who is not in the room (including a
+ * brand-new guest with no cookie yet) learns only enough to decide to join,
+ * and that look counts as a try against their account or address.
+ * @param {Db} db @param {string | null} userId @param {unknown} code @param {string} [day]
+ * @param {{ missKey?: string | null }} [options]
  * @returns {Promise<{ view: SiegeView | null, preview: { locale: Lang, members: number, full: boolean } | null } | null>}
  */
-export async function readSiege(db, userId, code, day = today()) {
+export async function readSiege(db, userId, code, day = today(), { missKey = null } = {}) {
     const wanted = normalizeCode(code);
     const room = isCode(wanted) ? await roomByCode(db, wanted) : null;
     if (!room) return null;
-    if (await isMember(db, room.id, userId)) return { view: await viewOf(db, room, userId, day), preview: null };
-    await countMiss(db, userId, day);
+    if (userId && (await isMember(db, room.id, userId))) return { view: await viewOf(db, room, userId, day), preview: null };
+    await countMiss(db, missKey || userId || 'anon', day);
     const members = await memberCount(db, room.id);
     return { view: null, preview: { locale: /** @type {Lang} */ (room.locale), members, full: members >= SIEGE.maxPlayers } };
 }

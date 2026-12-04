@@ -24,7 +24,7 @@
 
     /** @typedef {import('#lib/oulipo/types.js').RoundView} RoundView */
     /** @typedef {import('#lib/oulipo/types.js').DayDuel} DayDuel */
-    /** @typedef {'unavailable' | 'signin' | 'preparing' | 'write' | 'locked'} Stage */
+    /** @typedef {'unavailable' | 'intro' | 'preparing' | 'write' | 'locked'} Stage */
     /** @typedef {'' | 'prepare' | 'lock' | 'rewrite'} Busy */
 
     let { data } = $props();
@@ -34,16 +34,17 @@
     // svelte-ignore state_referenced_locally
     const start = {
         locale: data.locale,
+        signedIn: data.signedIn,
         stage: /** @type {Stage} */ (
             data.unavailable
                 ? 'unavailable'
-                : !data.signedIn
-                  ? 'signin'
-                  : data.draftReady
-                    ? 'write'
-                    : data.round
-                      ? 'locked'
-                      : 'preparing'
+                : data.draftReady
+                  ? 'write'
+                  : data.round
+                    ? 'locked'
+                    : data.signedIn
+                      ? 'preparing'
+                      : 'intro'
         ),
         prompt: data.prompt?.text ?? '',
         round: /** @type {RoundView | null} */ (data.round ?? null),
@@ -225,6 +226,7 @@
     const call = (path, body) => post(`/api/duel/${path}`, body);
 
     async function prepare() {
+        stage = 'preparing';
         busy = 'prepare';
         notice = '';
         const { ok, payload } = await call('prepare', {});
@@ -276,10 +278,10 @@
             tally = { rounds: tally.rounds + 1, points: tally.points + (round?.score ?? 0) };
             rewrite();
             loadBoard();
-            // While the result is read, Gulliver writes the piece for the
-            // next exchange, so Next exchange has nothing to wait for. None
-            // is started once the day is decided.
-            if (!duel.decided) call('prepare', {}).catch(() => {});
+            // Signed-in members get the next exchange pre-warmed in the background;
+            // guests open the next exchange only when they press Next exchange,
+            // so trying one exchange never spends extra AI calls.
+            if (start.signedIn && !duel.decided) call('prepare', {}).catch(() => {});
         } else {
             notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
         }
@@ -390,7 +392,7 @@
         // Back to a settled exchange, the day not decided and no exchange
         // open: the next one is written now, so Next exchange has nothing to
         // wait for.
-        else if (stage === 'locked' && !duel.decided && !start.openRound) call('prepare', {}).catch(() => {});
+        else if (stage === 'locked' && start.signedIn && !duel.decided && !start.openRound) call('prepare', {}).catch(() => {});
         return () => window.clearTimeout(pollTimer);
     });
 </script>
@@ -416,7 +418,7 @@
 
     {#if stage === 'unavailable'}
         <section class="glass-surface card center"><p>{$t('duel.unavailable')}</p></section>
-    {:else if stage === 'signin'}
+    {:else if stage === 'intro'}
         <section class="glass-surface card">
             <ol class="steps">
                 <li><span class="step s1">1</span><p>{$t('duel.rule_1')}</p></li>
@@ -426,11 +428,15 @@
             <p class="note">{$t('duel.note')}</p>
         </section>
         <section class="glass-surface card center invite">
-            <p class="lead">{$t('duel.signin')}</p>
             <div class="row">
-                <a class="btn-primary big" href={LOGIN}>{$t('nav.signin')}</a>
-                <a class="btn-secondary big" href={SIGNUP}>{$t('nav.signup')}</a>
+                <button class="btn-primary big" type="button" onclick={prepare} disabled={busy !== ''}>
+                    {$t('duel.start')}
+                </button>
             </div>
+            <p class="note">
+                {$t('duel.guest_intro')}
+                <a href={LOGIN}>{$t('nav.signin')}</a>
+            </p>
         </section>
     {:else if stage === 'preparing'}
         <section class="glass-surface card center">
@@ -649,6 +655,16 @@
         </section>
 
         <RewriteCard rewrite={round.rewrite} {pass} working={busy === 'rewrite'} onask={() => rewrite()} />
+
+        {#if !data.signedIn}
+            <div class="guest-nudge" role="region" aria-label={$t('nav.signup')}>
+                <p>{$t('duel.guest_nudge')}</p>
+                <div class="signin-links">
+                    <a class="btn-primary small" href={SIGNUP}>{$t('nav.signup')}</a>
+                    <a class="btn-secondary small" href={LOGIN}>{$t('nav.signin')}</a>
+                </div>
+            </div>
+        {/if}
     {/if}
 
     {#if stage === 'locked' && round}

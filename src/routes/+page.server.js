@@ -5,11 +5,10 @@
 // anonymous guest's completed entry, claims any anonymous entry onto a member
 // account right after sign-in/sign-up, and loads today's board + compact
 // Duel/Siege status summaries for the quiet secondary shelf below.
-import { clearGuestCookie, readGuestId } from '#lib/server/guest.js';
+import { readGuestId } from '#lib/server/guest.js';
 import { duelDay, readDayDuel } from '#lib/server/oulipo-duel.js';
 import { siegeStatus } from '#lib/server/siege.js';
 import {
-    claimAnonymousSmuggle,
     getSmuggleBoard,
     publicDayView,
     readSmuggleDay,
@@ -38,28 +37,18 @@ export async function load({ locals, cookies }) {
 
     try {
         const guestId = readGuestId(cookies);
-        // When a visitor who played anonymously signs in or creates an account
-        // on the same browser, move today's entry straight onto their account.
-        if (locals.user && guestId) {
-            await claimAnonymousSmuggle(locals.db, guestId, locals.user.id);
-            clearGuestCookie(cookies);
-        }
-
         const dayRow = await readSmuggleDay(locals.db, day, locals.locale);
         if (dayRow) smuggle = publicDayView(dayRow);
 
         const activeId = locals.user ? locals.user.id : guestId;
         if (activeId) {
             entry = await readSmuggleEntry(locals.db, activeId, day, locals.locale);
+            const d = await readDayDuel(locals.db, activeId, day);
+            duel = d.rounds ? d : null;
+            siege = await siegeStatus(locals.db, activeId, day);
         }
 
         board = await getSmuggleBoard(locals.db, locals.locale, day, { userId: locals.user?.id ?? null });
-
-        if (locals.user) {
-            const d = await readDayDuel(locals.db, locals.user.id, day);
-            duel = d.rounds ? d : null;
-            siege = await siegeStatus(locals.db, locals.user.id, day);
-        }
     } catch (error) {
         console.error('[home] load failed:', error instanceof Error ? error.message : error);
     }

@@ -17,7 +17,7 @@
 	import { suspiciousWords } from '#lib/spell.js';
 
     /** @typedef {import('#lib/oulipo/types.js').SiegeView} SiegeView */
-    /** @typedef {'signin' | 'error' | 'noRoom' | 'join' | 'preparing' | 'write' | 'out' | 'waiting' | 'resolved' | 'lapsed' | 'late'} Stage */
+    /** @typedef {'error' | 'noRoom' | 'join' | 'preparing' | 'write' | 'out' | 'waiting' | 'resolved' | 'lapsed' | 'late'} Stage */
     /** @typedef {'' | 'open' | 'join' | 'prepare' | 'lock' | 'rewrite'} Busy */
 
     let { data } = $props();
@@ -103,13 +103,12 @@
     const news = new Set(['siege.link_copied', 'siege.code_copied']);
 
     const stage = $derived.by(() => {
-        if (!start.signedIn) return 'signin';
         if (failure) return 'error';
         if (!view) return start.preview ? 'join' : 'noRoom';
         if (view.status !== 'writing') return view.status === 'resolved' ? (view.you === 'late' ? 'late' : 'resolved') : 'lapsed';
         if (view.you === 'locked') return 'waiting';
         if (view.you === 'out') return 'out';
-        // Until the page's first ask has counted the member in, there is nothing to write in yet.
+        // Until the page's first ask has counted the player in, there is nothing to write in yet.
         return prepared && view.you === 'writing' ? 'write' : 'preparing';
     });
 
@@ -335,9 +334,9 @@
     }
 
     onMount(() => {
-        // Asking counts the member in for today, so the page asks only once
+        // Asking counts the player in for today, so the page asks only once
         // it is open: a page merely drawn never did.
-        if (start.signedIn && start.view) refresh();
+        if (start.view) refresh();
         return () => {
             stopPolling();
             window.clearTimeout(rewriteTimer);
@@ -366,23 +365,7 @@
         <p class="notice" class:news={news.has(notice)} aria-live="polite">{noticeText(notice)}</p>
     {/if}
 
-    {#if stage === 'signin'}
-        <section class="glass-surface card">
-            <ol class="steps">
-                <li><span class="step s1">1</span><p>{$t('siege.rule_1')}</p></li>
-                <li><span class="step s2">2</span><p>{$t('siege.rule_2')}</p></li>
-                <li><span class="step s3">3</span><p>{$t('siege.rule_3')}</p></li>
-            </ol>
-            <p class="note">{$t('duel.note')}</p>
-        </section>
-        <section class="glass-surface card center invite">
-            <p class="lead">{$t('siege.signin')}</p>
-            <div class="row">
-                <a class="btn-primary big" href={LOGIN}>{$t('nav.signin')}</a>
-                <a class="btn-secondary big" href={SIGNUP}>{$t('nav.signup')}</a>
-            </div>
-        </section>
-    {:else if stage === 'noRoom' || stage === 'error'}
+    {#if stage === 'noRoom' || stage === 'error'}
         <section class="glass-surface card center">
             <p class="lead">{$t(stage === 'error' ? failure : 'siege.no_room')}</p>
             <div class="row">
@@ -550,6 +533,16 @@
                 </section>
             {/if}
             <SiegeResult result={view.result} {pass} working={busy === 'rewrite'} onask={() => rewrite()} />
+        {/if}
+
+        {#if !data.signedIn && (stage === 'waiting' || stage === 'resolved' || stage === 'late')}
+            <div class="guest-nudge" role="region" aria-label={$t('nav.signup')}>
+                <p>{$t('siege.guest_nudge')}</p>
+                <div class="signin-links">
+                    <a class="btn-primary small" href={SIGNUP}>{$t('nav.signup')}</a>
+                    <a class="btn-secondary small" href={LOGIN}>{$t('nav.signin')}</a>
+                </div>
+            </div>
         {/if}
 
         {#if view.earlier.length}

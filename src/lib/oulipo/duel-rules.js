@@ -33,6 +33,12 @@ export const DUEL = Object.freeze({
      */
     roundsPerDay: 3,
     /**
+     * Full duels per hashed address per day for anonymous guests (3 duels × 3
+     * rounds = 9 opened rounds per day), allowing a household to play while
+     * bounding AI spend against cookie-clearing.
+     */
+    anonDuelsPerDay: 3,
+    /**
      * How many of his words an exchange takes. The exchange is settled at the
      * lock, by the hits — measured on staging, 2026-12-02, 49 real exchanges:
      * his rewrite almost never fails (2 of 49, one day in twelve won on it;

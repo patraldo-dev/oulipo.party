@@ -5,38 +5,34 @@
 // the visitor creates an account or signs in).
 import { json } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
-import { clientIp, dailyIpHash, ensureGuestId } from '#lib/server/guest.js';
 import { getSmuggleBoard, smuggleDay, submitSmuggle } from '#lib/server/smuggle.js';
+import { rejectCrossOrigin, resolvePlayer } from '../../_player.js';
 import { fail, readJson } from '../../_respond.js';
 
 /** @type {import('./$types').RequestHandler} */
-export async function POST({ locals, request, cookies, url }) {
-    // Same-origin check for anonymous POSTs so third-party pages cannot trigger AI calls.
-    const origin = request.headers.get('origin');
-    if (origin && origin !== url.origin) {
-        return json({ error: 'forbidden' }, { status: 403 });
-    }
+export async function POST(event) {
+    const blocked = rejectCrossOrigin(event.request, event.url);
+    if (blocked) return blocked;
 
-    const body = await readJson(request);
+    const body = await readJson(event.request);
     if (!body || typeof body !== 'object') return json({ error: 'story_missing' }, { status: 400 });
 
     const day = smuggleDay();
-    const anonymous = !locals.user;
-    const userId = locals.user ? locals.user.id : ensureGuestId(cookies, url.protocol === 'https:');
-    const anonymousIpHash = anonymous ? await dailyIpHash(clientIp(request), day) : null;
+    const player = resolvePlayer(event);
+    const anonymousIpHash = await player.addressKey(day, 'smuggle');
 
     try {
-        const entry = await submitSmuggle(locals.db, env.AI, {
-            userId,
-            locale: locals.locale,
+        const entry = await submitSmuggle(event.locals.db, env.AI, {
+            userId: player.userId,
+            locale: event.locals.locale,
             day,
             story: /** @type {Record<string, unknown>} */ (body).story,
             anonymousIpHash
         });
-        const board = await getSmuggleBoard(locals.db, locals.locale, day, {
-            userId: locals.user?.id ?? null
+        const board = await getSmuggleBoard(event.locals.db, event.locals.locale, day, {
+            userId: event.locals.user?.id ?? null
         });
-        return json({ entry, board, anonymous });
+        return json({ entry, board, anonymous: player.anonymous });
     } catch (error) {
         return fail(error, 'smuggle submit');
     }

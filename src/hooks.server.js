@@ -6,6 +6,8 @@ import { redirect } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
 import { createAuth } from '#lib/auth.js';
+import { clearGuestCookie, readGuestId } from '#lib/server/guest.js';
+import { claimAnonymousWork } from '#lib/server/guest-claim.js';
 
 /** @type {readonly ('en' | 'es' | 'fr')[]} */
 const LANGUAGES = ['en', 'es', 'fr'];
@@ -71,6 +73,21 @@ export async function handle({ event, resolve }) {
         console.error('[session] could not be read:', error instanceof Error ? error.message : error);
         event.locals.session = null;
         event.locals.user = null;
+    }
+
+    // When a visitor who played anonymously signs in or creates an account on
+    // the same browser, carry their Smuggle, Duel, and Siege records onto the
+    // account once, no matter which page they land back on.
+    if (event.locals.user) {
+        const guestId = readGuestId(event.cookies);
+        if (guestId) {
+            try {
+                await claimAnonymousWork(event.locals.db, guestId, event.locals.user.id);
+                clearGuestCookie(event.cookies);
+            } catch (error) {
+                console.error('[guest] claim failed:', error instanceof Error ? error.message : error);
+            }
+        }
     }
 
     // The page's language is the member's, from the first byte.

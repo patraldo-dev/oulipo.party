@@ -1,19 +1,23 @@
 // POST /api/duel/rewrite — produce (or return) Sappho's rewrite of her piece
-// without the sent words. May take a minute: up to four passes. The round is
-// named in the body when the page knows it; otherwise the member's latest
-// locked round of the day answers.
+// without the sent words. May take a minute: up to four passes. Works for
+// signed-in members and anonymous guests who own the round.
 import { json } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
+import { readGuestId } from '#lib/server/guest.js';
 import { duelDay, rewriteDuel } from '#lib/server/oulipo-duel.js';
+import { rejectCrossOrigin } from '../../_player.js';
 import { fail, readJson } from '../../_respond.js';
 
 /** @type {import('./$types').RequestHandler} */
-export async function POST({ locals, request }) {
-    if (!locals.user) return json({ error: 'unauthorized' }, { status: 401 });
+export async function POST({ locals, cookies, request, url }) {
+    const blocked = rejectCrossOrigin(request, url);
+    if (blocked) return blocked;
+    const userId = locals.user?.id ?? readGuestId(cookies);
+    if (!userId) return json({ error: 'no_round' }, { status: 404 });
     const body = (await readJson(request)) ?? {};
     const roundId = typeof body.roundId === 'string' && body.roundId ? body.roundId : null;
     try {
-        const view = await rewriteDuel(locals.db, env.AI, { userId: locals.user.id, day: duelDay(), roundId });
+        const view = await rewriteDuel(locals.db, env.AI, { userId, day: duelDay(), roundId });
         return json(view);
     } catch (error) {
         return fail(error, 'duel rewrite');

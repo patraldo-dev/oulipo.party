@@ -129,102 +129,112 @@
         </p>
     {/if}
 
-    {#if !data.signedIn}
+    {#if rooms.length > 0}
         <section class="glass-surface card">
+            <h2><GameIcon icon="siege" />{$t('siege.your_rooms')}</h2>
+            <ul class="room-list">
+                {#each rooms as room (room.code)}
+                    <li>
+                        <div class="room-info">
+                            <a class="room-code" href="/siege/{room.code}">{room.code}</a>
+                            <span class="room-meta">
+                                {$t(`siege.lang.${room.locale}`)}
+                                ·
+                                {fill($t(room.members === 1 ? 'siege.members_one' : 'siege.members_many'), {
+                                    n: room.members
+                                })}
+                                ·
+                                {$t(`siege.status_${room.status}`)}
+                            </span>
+                        </div>
+                        <div class="room-actions">
+                            <a class="btn-primary small" href="/siege/{room.code}">{$t('siege.open_room')}</a>
+                            <button
+                                class="btn-secondary small"
+                                type="button"
+                                onclick={() => copyCode(room.code)}
+                                disabled={busy !== ''}
+                            >
+                                {$t('siege.copy_code')}
+                            </button>
+                            {#if room.canLeave}
+                                <button
+                                    class="btn-secondary small"
+                                    type="button"
+                                    onclick={() => leave(room.code)}
+                                    disabled={busy !== ''}
+                                >
+                                    {busy === room.code ? '…' : $t('siege.leave')}
+                                </button>
+                            {/if}
+                        </div>
+                    </li>
+                {/each}
+            </ul>
+        </section>
+    {/if}
+
+    <section class="glass-surface card">
+        <h2><GameIcon icon="siege" />{$t('siege.start_title')}</h2>
+        <p class="note">{fill($t('siege.start_body'), { n: SIEGE.maxPlayers })}</p>
+        <div class="row">
+            <button class="btn-primary big" type="button" onclick={start} disabled={busy !== ''}>
+                {busy === 'start' ? '…' : $t('siege.start')}
+            </button>
+        </div>
+    </section>
+
+    <section class="glass-surface card">
+        <h2><GameIcon icon="send" />{$t('siege.join_title')}</h2>
+        <p class="note">{$t('siege.join_body')}</p>
+        <form class="join" onsubmit={join}>
+            <input
+                class="code"
+                bind:value={code}
+                oninput={cleanPastedLink}
+                maxlength={160}
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                placeholder="•••••"
+                aria-label={$t('siege.code_label')}
+            />
+            <button class="btn-primary big" type="submit" disabled={busy !== ''}>
+                {busy === 'join' ? '…' : $t('siege.join')}
+            </button>
+        </form>
+    </section>
+
+    <section class="glass-surface card rules">
+        <details class="howto">
+            <summary>{$t('siege.how_title')}</summary>
             <ol class="steps">
                 <li><span class="step s1">1</span><p>{$t('siege.rule_1')}</p></li>
                 <li><span class="step s2">2</span><p>{$t('siege.rule_2')}</p></li>
                 <li><span class="step s3">3</span><p>{$t('siege.rule_3')}</p></li>
             </ol>
             <p class="note">{$t('duel.note')}</p>
-        </section>
-        <section class="glass-surface card center invite">
-            <p class="lead">{$t('siege.signin')}</p>
-            <div class="row">
-                <a class="btn-primary big" href={LOGIN}>{$t('nav.signin')}</a>
-                <a class="btn-secondary big" href={SIGNUP}>{$t('nav.signup')}</a>
-            </div>
-        </section>
-    {:else}
-        {#if rooms.length > 0}
-            <section class="glass-surface card">
-                <h2><GameIcon icon="siege" />{$t('siege.your_rooms')}</h2>
-                <ul class="room-list">
-                    {#each rooms as room (room.code)}
-                        <li>
-                            <div class="room-info">
-                                <a class="room-code" href="/siege/{room.code}">{room.code}</a>
-                                <span class="room-meta">
-                                    {$t(`siege.lang.${room.locale}`)}
-                                    ·
-                                    {fill($t(room.members === 1 ? 'siege.members_one' : 'siege.members_many'), {
-                                        n: room.members
-                                    })}
-                                    ·
-                                    {$t(`siege.status_${room.status}`)}
-                                </span>
-                            </div>
-                            <div class="room-actions">
-                                <a class="btn-primary small" href="/siege/{room.code}">{$t('siege.open_room')}</a>
-                                <button
-                                    class="btn-secondary small"
-                                    type="button"
-                                    onclick={() => copyCode(room.code)}
-                                    disabled={busy !== ''}
-                                >
-                                    {$t('siege.copy_code')}
-                                </button>
-                                {#if room.canLeave}
-                                    <button
-                                        class="btn-secondary small"
-                                        type="button"
-                                        onclick={() => leave(room.code)}
-                                        disabled={busy !== ''}
-                                    >
-                                        {busy === room.code ? '…' : $t('siege.leave')}
-                                    </button>
-                                {/if}
-                            </div>
-                        </li>
-                    {/each}
-                </ul>
-            </section>
-        {/if}
+        </details>
+    </section>
 
-        <section class="glass-surface card">
-            <h2><GameIcon icon="siege" />{$t('siege.start_title')}</h2>
-            <p class="note">{fill($t('siege.start_body'), { n: SIEGE.maxPlayers })}</p>
-            <div class="row">
-                <button class="btn-primary big" type="button" onclick={start} disabled={busy !== ''}>
-                    {busy === 'start' ? '…' : $t('siege.start')}
-                </button>
+    {#if !data.signedIn}
+        <div class="guest-nudge" role="region" aria-label={$t('nav.signup')}>
+            <p>{$t('siege.guest_nudge')}</p>
+            <div class="signin-links">
+                <a class="btn-primary small" href={SIGNUP}>{$t('nav.signup')}</a>
+                <a class="btn-secondary small" href={LOGIN}>{$t('nav.signin')}</a>
             </div>
-        </section>
-
-        <section class="glass-surface card">
-            <h2><GameIcon icon="send" />{$t('siege.join_title')}</h2>
-            <p class="note">{$t('siege.join_body')}</p>
-            <form class="join" onsubmit={join}>
-                <input
-                    class="code"
-                    bind:value={code}
-                    oninput={cleanPastedLink}
-                    maxlength={160}
-                    autocomplete="off"
-                    autocapitalize="characters"
-                    spellcheck="false"
-                    placeholder="•••••"
-                    aria-label={$t('siege.code_label')}
-                />
-                <button class="btn-primary big" type="submit" disabled={busy !== ''}>
-                    {busy === 'join' ? '…' : $t('siege.join')}
-                </button>
-            </form>
-        </section>
+        </div>
     {/if}
 </div>
 
 <style>
+    /* The rules open from the top of their card, so the how-to's own top edge would only leave a blank band. */
+    .rules .howto {
+        margin-top: 0;
+        border-top: none;
+        padding-top: 0;
+    }
     .room-list {
         list-style: none;
         padding: 0;
