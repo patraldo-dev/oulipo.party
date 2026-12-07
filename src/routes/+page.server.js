@@ -4,10 +4,11 @@
 // /api/smuggle/prepare on mount), restores either a signed-in member's or an
 // anonymous guest's completed entry, claims any anonymous entry onto a member
 // account right after sign-in/sign-up, and loads today's board + compact
-// Duel/Siege status summaries for the quiet secondary shelf below.
+// Duel/Siege/Sneakle status summaries for the quiet secondary shelf below.
 import { readGuestId } from '#lib/server/guest.js';
 import { duelDay, readDayDuel } from '#lib/server/oulipo-duel.js';
 import { siegeStatus } from '#lib/server/siege.js';
+import { sneakStatus } from '#lib/server/sneak.js';
 import {
     getSmuggleBoard,
     publicDayView,
@@ -34,6 +35,8 @@ export async function load({ locals, cookies }) {
     let duel = null;
     /** @type {{ open: number, waiting: number } | null} */
     let siege = null;
+    /** @type {{ open: number, waiting: number } | null} */
+    let sneak = null;
 
     try {
         const guestId = readGuestId(cookies);
@@ -46,6 +49,7 @@ export async function load({ locals, cookies }) {
             const d = await readDayDuel(locals.db, activeId, day);
             duel = d.rounds ? d : null;
             siege = await siegeStatus(locals.db, activeId, day);
+            sneak = await sneakStatus(locals.db, activeId, day);
         }
 
         board = await getSmuggleBoard(locals.db, locals.locale, day, { userId: locals.user?.id ?? null });
@@ -53,5 +57,5 @@ export async function load({ locals, cookies }) {
         console.error('[home] load failed:', error instanceof Error ? error.message : error);
     }
 
-    return { ...base, smuggle, entry, board, duel, siege };
+    return { ...base, smuggle, entry, board, duel, siege, sneak };
 }

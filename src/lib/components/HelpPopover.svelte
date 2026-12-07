@@ -1,7 +1,8 @@
 <!-- src/lib/components/HelpPopover.svelte
      The ? button in the upper menu bar. Opens an emerging floating card with
      the rules and gameplay for whichever game the reader is currently on
-     (Smuggle on /, The Duel on /duel, The Siege on /siege). Supports both
+     (Smuggle on /, The Duel on /duel, The Siege on /siege, the room game on
+     /sneakle). Supports both
      gentle mouse hover on desktop and click-to-pin everywhere, with Escape
      and outside-click dismissal. -->
 <script>
@@ -24,6 +25,7 @@
         const path = page.url.pathname;
         if (path.startsWith('/duel')) return 'duel';
         if (path.startsWith('/siege')) return 'siege';
+        if (path.startsWith('/sneakle')) return 'sneak';
         return 'smuggle';
     });
 
@@ -108,6 +110,8 @@
                         {$t('duel.how_title')}
                     {:else if mode === 'siege'}
                         {$t('siege.how_title')}
+                    {:else if mode === 'sneak'}
+                        {$t('sneak.how_title')}
                     {:else}
                         {$t('smuggle.how_title')}
                     {/if}
@@ -131,6 +135,14 @@
                     <li><span class="step s3">3</span><p>{$t('siege.rule_3')}</p></li>
                 </ol>
                 <p class="help-note">{$t('duel.note')}</p>
+            {:else if mode === 'sneak'}
+                <p class="help-lead">{$t('sneak.tagline')}</p>
+                <ol class="steps">
+                    <li><span class="step s1">1</span><p>{$t('sneak.rule_1')}</p></li>
+                    <li><span class="step s2">2</span><p>{$t('sneak.rule_2')}</p></li>
+                    <li><span class="step s3">3</span><p>{$t('sneak.rule_3')}</p></li>
+                </ol>
+                <p class="help-note">{$t('sneak.rule_note')}</p>
             {:else}
                 <p class="help-lead">{$t('smuggle.tagline')}</p>
                 <ol class="steps">

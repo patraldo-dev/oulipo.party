@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { PROOF_MODEL } from '../src/lib/server/daily-prompt.js';
+import { SNIFF_MODEL } from '../src/lib/server/sniffer.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sql = (path) => readFileSync(join(root, path), 'utf8');
@@ -35,6 +36,7 @@ export class SqliteD1 {
         this.db.exec(sql('migrations/0009_round_prompts.sql'));
         this.db.exec(sql('migrations/0010_smuggle.sql'));
         this.db.exec(sql('migrations/0011_smuggle_guest.sql'));
+        this.db.exec(sql('migrations/0012_sneak.sql'));
     }
 
     prepare(query) {
@@ -67,12 +69,19 @@ export class SqliteD1 {
  * is given back the text it was asked to correct, as a proofreader that found
  * nothing would. To script it instead, pass `proof`, one answer per
  * proofreading call (a string, an Error, or a raw answer in either shape).
+ *
+ * The model that ranks the words of a Smuggle piece (the customs scanner)
+ * answers nothing unless told to: pass `sniff`, one raw answer per scanning
+ * call (an object, an Error to be thrown, or a function of the call's input
+ * that returns either). Without an answer the call throws, and the game
+ * falls back on Gulliver's blind guess.
  * @param {unknown[]} [script]
- * @param {{ proof?: unknown[] }} [options]
+ * @param {{ proof?: unknown[], sniff?: unknown[] }} [options]
  */
-export function fakeAi(script = [], { proof = [] } = {}) {
+export function fakeAi(script = [], { proof = [], sniff = [] } = {}) {
     const queue = [...script];
     const proofs = [...proof];
+    const sniffs = [...sniff];
     const calls = [];
     return {
         calls,
@@ -81,6 +90,12 @@ export function fakeAi(script = [], { proof = [] } = {}) {
         },
         run: async (model, input) => {
             calls.push({ model, input });
+            if (model === SNIFF_MODEL) {
+                const sniffed = sniffs.length ? sniffs.shift() : new Error('no scanner in this test');
+                const answer = typeof sniffed === 'function' ? sniffed(input) : sniffed;
+                if (answer instanceof Error) throw answer;
+                return answer;
+            }
             if (model === PROOF_MODEL) {
                 const proofed = proofs.length ? proofs.shift() : input.messages.at(-1).content;
                 if (proofed instanceof Error) throw proofed;

@@ -1,8 +1,9 @@
 // src/lib/server/smuggle.js
 // Server-side Smuggle flow: one shared daily puzzle per language per day
 // (prompt + Gulliver's hidden piece + five distinctive words pulled from it),
-// blind detective scoring on submission, and today's board ranked by words
-// smuggled (tie-broken by tighter prose).
+// his customs scanner ranking the words on submission (a blind guess when it
+// has nothing to go on), and today's board ranked by words smuggled
+// (tie-broken by tighter prose).
 /** @typedef {import('#lib/oulipo/types.js').Lang} Lang */
 /** @typedef {import('#lib/oulipo/types.js').Db} Db */
 /** @typedef {import('#lib/oulipo/types.js').Engine} Engine */
@@ -19,6 +20,7 @@ import { DuelError, parseJson } from './oulipo-duel.js';
 import { generateDraft } from './oulipo-sappho.js';
 import { SAPPHO_MODEL } from './sappho-persona.js';
 import { detectiveGuess, detectiveReaction } from './smuggle-gulliver.js';
+import { sniffWords } from './sniffer.js';
 
 export const smuggleDay = getToday;
 
@@ -49,6 +51,8 @@ function entryView(entry, dayRow) {
         smuggled: Number(entry.smuggled),
         spottedCount: Number(entry.spotted_count),
         note: String(entry.note ?? ''),
+        /** How Gulliver went about it: 'scan' (the customs scanner ranked the words) or 'blind' (he guessed). */
+        scanner: entry.scanner === 'scan' ? /** @type {const} */ ('scan') : /** @type {const} */ ('blind'),
         gulliverPiece: String(dayRow.gulliver_piece)
     };
 }
@@ -204,8 +208,8 @@ export async function claimAnonymousSmuggle(db, guestUserId, memberUserId) {
 }
 
 /**
- * Validate a piece (from either a member or an anonymous guest cookie), ask
- * blind Gulliver to guess the five planted words, store the scored entry, and
+ * Validate a piece (from either a member or an anonymous guest cookie), let
+ * Gulliver's scanner pick the words he suspects, store the scored entry, and
  * return the full reveal (including Gulliver's piece).
  *
  * @param {Db} db
@@ -241,18 +245,33 @@ export async function submitSmuggle(db, ai, { userId, locale, day, story, anonym
         await takeAnonymousSlot(db, anonymousIpHash, day);
     }
 
-    let verdict;
+    // His customs scanner goes first: the words that fit their place least well
+    // are his suspects. Without a reading — too few words to rank, or the
+    // scanner out of reach — he guesses blind, as he used to.
+    let sniffedRanked = null;
     try {
-        verdict = await detectiveGuess(ai, locale, String(dayRow.prompt_text), clean);
+        sniffedRanked = (await sniffWords(ai, clean, String(dayRow.prompt_text), locale))?.ranked ?? null;
     } catch (error) {
-        throw new DuelError(503, 'detective_failed', error instanceof Error ? error.message : String(error));
+        console.warn('[smuggle] scanner skipped:', error instanceof Error ? error.message : error);
     }
 
-    const scored = scoreGuesses(clean, words, verdict.guesses, locale);
+    let guesses = sniffedRanked;
+    let note = '';
+    if (!guesses) {
+        let verdict;
+        try {
+            verdict = await detectiveGuess(ai, locale, String(dayRow.prompt_text), clean);
+        } catch (error) {
+            throw new DuelError(503, 'detective_failed', error instanceof Error ? error.message : String(error));
+        }
+        guesses = verdict.guesses;
+        note = verdict.note;
+    }
+
+    const scored = scoreGuesses(clean, words, guesses, locale);
 
     // Step 2: let Gulliver react truthfully to the real score (best-effort —
     // never fail a player's round if the follow-up remark hiccups).
-    let note = verdict.note;
     try {
         const reaction = await detectiveReaction(ai, locale, {
             promptText: String(dayRow.prompt_text),
@@ -267,13 +286,14 @@ export async function submitSmuggle(db, ai, { userId, locale, day, story, anonym
     }
 
     const id = crypto.randomUUID();
+    const scanner = sniffedRanked ? /** @type {const} */ ('scan') : /** @type {const} */ ('blind');
 
     try {
         await db
             .prepare(
                 'INSERT INTO smuggle_entries ' +
-                    '(id, user_id, locale, smuggle_date, day_id, story, word_count, guesses, spotted, smuggled_words, decoys, smuggled, spotted_count, note) ' +
-                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    '(id, user_id, locale, smuggle_date, day_id, story, word_count, guesses, spotted, smuggled_words, decoys, smuggled, spotted_count, note, scanner) ' +
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             )
             .bind(
                 id,
@@ -289,7 +309,8 @@ export async function submitSmuggle(db, ai, { userId, locale, day, story, anonym
                 JSON.stringify(scored.decoys),
                 scored.smuggled,
                 scored.spottedCount,
-                note
+                note,
+                scanner
             )
             .run();
     } catch (error) {

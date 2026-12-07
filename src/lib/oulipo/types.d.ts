@@ -101,20 +101,23 @@ export interface Db {
     prepare(query: string): { bind(...args: unknown[]): Statement };
 }
 
-/** What the duel needs from the Workers AI binding. The models on the account
- *  answer in one of two shapes: `{ response }`, or an OpenAI-style completion
- *  with the text under its first choice. */
+/** What the games need from the Workers AI binding. The language models on the
+ *  account answer in one of two shapes: `{ response }`, or an OpenAI-style
+ *  completion with the text under its first choice. An embedding model takes
+ *  texts instead of messages and answers `{ data, shape }`. */
 export interface Engine {
     run(
         model: string,
-        input: {
-            messages: { role: string; content: string }[];
-            max_tokens: number;
-            temperature: number;
-            /** For a model that reasons before it answers: how much to think. */
-            reasoning_effort?: 'low' | 'medium' | 'high';
-        }
-    ): Promise<{ response?: unknown; choices?: { message?: { content?: string }; text?: string }[] }>;
+        input:
+            | {
+                  messages: { role: string; content: string }[];
+                  max_tokens: number;
+                  temperature: number;
+                  /** For a model that reasons before it answers: how much to think. */
+                  reasoning_effort?: 'low' | 'medium' | 'high';
+              }
+            | { text: string[] }
+    ): Promise<{ response?: unknown; choices?: { message?: { content?: string }; text?: string }[]; data?: unknown; shape?: unknown }>;
 }
 
 export interface RewriteView {
@@ -339,6 +342,8 @@ export interface SmuggleEntryView {
     smuggled: number;
     spottedCount: number;
     note: string;
+    /** How Gulliver went about it: 'scan' when the customs scanner ranked the words, 'blind' when he guessed. */
+    scanner: 'scan' | 'blind';
     /** Gulliver's own hidden piece for today, revealed once the member submits. */
     gulliverPiece: string;
 }
@@ -350,4 +355,77 @@ export interface SmuggleBoardRow {
     name: string;
     smuggled: number;
     wordCount: number;
+}
+
+/** One player's place in a Sneakle room's table. */
+export interface SneakRow {
+    userId: string;
+    name: string;
+    mine: boolean;
+    rank: number;
+    /** Points won for words that got past the readers. */
+    smuggled: number;
+    /** Points won and lost by what this player picked in the others' pieces. */
+    caught: number;
+    score: number;
+}
+
+/** One player's piece after a Sneakle round resolves: what they were dealt, who caught what, and what each reader picked. */
+export interface SneakPieceView {
+    userId: string;
+    name: string;
+    story: string;
+    words: string[];
+    /** Dealt words no reader picked, and those at least one reader did. */
+    smuggled: string[];
+    spotted: string[];
+    /** Words a reader picked that were never dealt. */
+    decoys: string[];
+    caughtBy: { word: string; names: string[] }[];
+    reads: { readerId: string; name: string; mine: boolean; hits: string[]; decoys: string[]; points: number }[];
+}
+
+/** A Sneakle room as one player sees it. */
+export interface SneakView {
+    code: string;
+    locale: Lang;
+    date: string;
+    status: 'writing' | 'guessing' | 'resolved' | 'lapsed';
+    you: 'none' | 'writing' | 'out' | 'guessing' | 'guessed' | 'late' | 'done';
+    prompt: string;
+    promptReady: boolean;
+    /** The five dealt to this player, and to nobody else. */
+    words: string[];
+    locked: number;
+    present: number;
+    players: { userId: string; name: string; locked: boolean; mine: boolean; guessed: boolean }[];
+    /** The others' pieces, once the round is open for reading. Never before. */
+    pieces: { userId: string; name: string; story: string; guessed: boolean }[];
+    result: { players: number; table: SneakRow[]; mine: { smuggled: number; caught: number; score: number } | null; pieces: SneakPieceView[] } | null;
+    earlier: { date: string; status: 'resolved' | 'lapsed'; score: number | null }[];
+}
+
+/** One Sneakle room a player belongs to, for the door. */
+export interface SneakRoomRow {
+    code: string;
+    locale: Lang;
+    members: number;
+    status: 'idle' | 'writing' | 'guessing' | 'resolved' | 'lapsed';
+    present: number;
+    locked: number;
+    youLocked: boolean;
+    youGuessed: boolean;
+    canLeave: boolean;
+}
+
+/** One member's standing on today's Sneakle board. */
+export interface SneakBoardRow {
+    id: string;
+    mine: boolean;
+    name: string;
+    rank: number;
+    score: number;
+    smuggled: number;
+    caught: number;
+    rooms: number;
 }

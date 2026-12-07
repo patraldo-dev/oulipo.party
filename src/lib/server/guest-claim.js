@@ -1,7 +1,7 @@
 // src/lib/server/guest-claim.js
 // Move everything an anonymous visitor played under their guest cookie onto
 // their real member account when they sign in or sign up on the same browser.
-// Covers all three games (Smuggle, The Duel, The Siege) without duplicating
+// Covers all four games (Smuggle, The Duel, The Siege, Sneakle) without duplicating
 // free purse seeds or breaking already-scored rooms.
 /** @typedef {import('#lib/oulipo/types.js').Db} Db */
 
@@ -121,6 +121,82 @@ async function claimAnonymousSiege(db, guestId, memberId) {
 }
 
 /**
+ * Move a guest's Sneakle rooms, entries and picks onto `memberId`. If the
+ * member is already in the same room or round, keep the round's integrity
+ * intact, as for the Siege.
+ * @param {Db} db
+ * @param {string} guestId
+ * @param {string} memberId
+ */
+async function claimAnonymousSneak(db, guestId, memberId) {
+    await db.prepare('UPDATE sneak_rooms SET created_by = ? WHERE created_by = ?').bind(memberId, guestId).run();
+
+    const { results: memberships } = await db
+        .prepare('SELECT room_id FROM sneak_members WHERE user_id = ?')
+        .bind(guestId)
+        .all();
+    for (const row of memberships ?? []) {
+        const roomId = String(row.room_id);
+        try {
+            await db
+                .prepare('UPDATE sneak_members SET user_id = ? WHERE room_id = ? AND user_id = ?')
+                .bind(memberId, roomId, guestId)
+                .run();
+        } catch {
+            await db.prepare('DELETE FROM sneak_members WHERE room_id = ? AND user_id = ?').bind(roomId, guestId).run();
+        }
+    }
+
+    const { results: entries } = await db
+        .prepare('SELECT id, round_id, locked_at FROM sneak_entries WHERE user_id = ?')
+        .bind(guestId)
+        .all();
+    for (const row of entries ?? []) {
+        const id = String(row.id);
+        const roundId = String(row.round_id);
+        try {
+            await db
+                .prepare('UPDATE sneak_entries SET user_id = ? WHERE id = ? AND user_id = ?')
+                .bind(memberId, id, guestId)
+                .run();
+        } catch {
+            // Both guest and member hold an entry in this round.
+            if (!row.locked_at) {
+                await db.prepare('DELETE FROM sneak_entries WHERE id = ? AND user_id = ?').bind(id, guestId).run();
+            } else {
+                const memberEntry = await db
+                    .prepare('SELECT id, locked_at FROM sneak_entries WHERE round_id = ? AND user_id = ?')
+                    .bind(roundId, memberId)
+                    .first();
+                if (memberEntry && !memberEntry.locked_at) {
+                    await db.prepare('DELETE FROM sneak_entries WHERE id = ?').bind(String(memberEntry.id)).run();
+                    await db
+                        .prepare('UPDATE sneak_entries SET user_id = ? WHERE id = ? AND user_id = ?')
+                        .bind(memberId, id, guestId)
+                        .run();
+                }
+                // If both already locked, leave the guest row untouched so the scored round stays intact.
+            }
+        }
+    }
+
+    const { results: guesses } = await db
+        .prepare('SELECT id FROM sneak_guesses WHERE user_id = ?')
+        .bind(guestId)
+        .all();
+    for (const row of guesses ?? []) {
+        try {
+            await db
+                .prepare('UPDATE sneak_guesses SET user_id = ? WHERE id = ? AND user_id = ?')
+                .bind(memberId, String(row.id), guestId)
+                .run();
+        } catch {
+            // The member already sent picks for the same piece; the round stays as it was scored.
+        }
+    }
+}
+
+/**
  * Adopt every anonymous play from `guestId` onto `memberId`.
  * @param {Db} db
  * @param {string} guestId
@@ -131,4 +207,5 @@ export async function claimAnonymousWork(db, guestId, memberId) {
     await claimAnonymousSmuggle(db, guestId, memberId);
     await claimAnonymousDuel(db, guestId, memberId);
     await claimAnonymousSiege(db, guestId, memberId);
+    await claimAnonymousSneak(db, guestId, memberId);
 }

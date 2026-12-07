@@ -1,0 +1,855 @@
+<!-- src/routes/sneakle/[code]/+page.svelte
+     A room. Whoever is counted in for today is dealt five words of their own,
+     writes a piece hiding them and locks. When all have locked, each reads the
+     others' pieces and picks five words in each; when all have read, the room
+     shows what got past whom. -->
+<script>
+    import { onMount } from 'svelte';
+    import { goto } from '$app/navigation';
+    import { fill, t } from '#lib/i18n/index.js';
+    import GameIcon from '#lib/components/GameIcon.svelte';
+    import ReadablePiece from '#lib/components/ReadablePiece.svelte';
+    import SneakPiece from '#lib/components/SneakPiece.svelte';
+    import { countWords } from '#lib/oulipo/engine.js';
+    import { SMUGGLE, checkSubmission, keysOverlap, smuggleKeys, smuggleSegments } from '#lib/oulipo/smuggle-rules.js';
+    import { SNEAK, normalizeCode } from '#lib/oulipo/sneak-rules.js';
+    import { post } from '#lib/api.js';
+    import { savedPiece } from '#lib/piece.js';
+
+    /** @typedef {import('#lib/oulipo/types.js').SneakView} SneakView */
+    /** @typedef {import('#lib/oulipo/types.js').Lang} Lang */
+    /** @typedef {'error' | 'noRoom' | 'join' | 'preparing' | 'write' | 'out' | 'waiting' | 'read' | 'readDone' | 'lateWait' | 'resolved' | 'lateRead' | 'lapsed'} Stage */
+    /** @typedef {'' | 'open' | 'join' | 'prepare' | 'lock' | 'guess'} Busy */
+
+    let { data } = $props();
+
+    /** @typedef {{ locale: Lang, members: number, full: boolean, status: SneakView['status'] }} Preview */
+
+    // The page is rendered per visit, so reading the loader's answer once,
+    // to start from, is exactly the intent.
+    // svelte-ignore state_referenced_locally
+    const start = {
+        locale: data.locale,
+        signedIn: data.signedIn,
+        view: /** @type {SneakView | null} */ (data.view),
+        preview: /** @type {Preview | null} */ (data.preview),
+        error: data.error,
+        code: data.code
+    };
+
+    const CODE = normalizeCode(start.code);
+    const HERE = `/sneakle/${CODE}`;
+    const LOGIN = `/sign-in?redirect=${encodeURIComponent(HERE)}`;
+    const SIGNUP = `/sign-up?redirect=${encodeURIComponent(HERE)}`;
+
+    /** What the server's error codes mean to a player. @type {Record<string, string>} */
+    const ERROR_KEYS = {
+        story_missing: 'duel.too_short',
+        story_too_short: 'duel.too_short',
+        story_too_long: 'smuggle.too_long',
+        words_missing: 'smuggle.words_missing',
+        no_words: 'sneak.no_words',
+        already_locked: 'sneak.already_locked',
+        already_resolved: 'sneak.late',
+        already_guessed: 'sneak.already_guessed',
+        not_in: 'sneak.late_reading',
+        words_count: 'sneak.picks_bad',
+        word_not_in_piece: 'sneak.picks_bad',
+        word_twice: 'sneak.picks_bad',
+        no_room: 'sneak.no_room',
+        no_round: 'sneak.no_room',
+        room_full: 'siege.room_full',
+        too_many_attempts: 'siege.too_many_attempts',
+        too_many_rooms: 'siege.too_many_rooms',
+        not_a_member: 'siege.not_a_member',
+        draft_failed: 'duel.prepare_failed',
+        prompt_failed: 'duel.prepare_failed',
+        no_engine: 'duel.prepare_failed'
+    };
+
+    /** Where this player's piece is kept in their own browser. */
+    const PIECE_KEY = `oulipo.party:piece:sneakle:${CODE}`;
+
+    let view = $state(start.view);
+    let failure = $state(start.error);
+    let prompt = $state(start.view?.prompt ?? '');
+    /** True once the five words are dealt and the stimulus is in hand. */
+    let prepared = $state(false);
+    /** The piece: in the browser it starts as whatever was kept. */
+    let story = $state(savedPiece(PIECE_KEY));
+    let busy = $state(/** @type {Busy} */ (''));
+    /** i18n key of the last message shown. */
+    let notice = $state('');
+    /** What is picked in each piece, by the player whose piece it is. @type {Record<string, string[]>} */
+    let picks = $state({});
+    let pollTimer = $state(/** @type {number | undefined} */ (undefined));
+    /** True while the room is being asked about, so that asks do not pile up. */
+    let asking = false;
+
+    /** The room's language is the game's; the page's own words are the player's. */
+    const lang = $derived(view?.locale ?? start.locale);
+    /** The piece against its five words: which are in, and whether it fits. */
+    const check = $derived(checkSubmission(story, view?.words ?? [], lang));
+    const news = new Set(['sneak.link_copied', 'sneak.code_copied']);
+
+    const stage = $derived.by(() => {
+        if (failure) return /** @type {Stage} */ ('error');
+        if (!view) return /** @type {Stage} */ (start.preview ? 'join' : 'noRoom');
+        if (view.status === 'resolved') return view.you === 'late' ? /** @type {Stage} */ ('lateRead') : /** @type {Stage} */ ('resolved');
+        if (view.status === 'lapsed') return /** @type {Stage} */ ('lapsed');
+        if (view.you === 'out') return /** @type {Stage} */ ('out');
+        if (view.status === 'guessing') {
+            if (view.you === 'guessed') return /** @type {Stage} */ ('readDone');
+            return view.you === 'guessing' ? /** @type {Stage} */ ('read') : /** @type {Stage} */ ('lateWait');
+        }
+        if (view.you !== 'writing') return /** @type {Stage} */ ('waiting');
+        // Until the page's first ask has dealt the words, there is nothing to write with yet.
+        return prepared ? /** @type {Stage} */ ('write') : /** @type {Stage} */ ('preparing');
+    });
+
+    /** The reading goes on while the round is under way. */
+    const underWay = $derived(view?.status === 'writing' || view?.status === 'guessing');
+
+    /** Those counted in who have not locked yet. */
+    const waitingOn = $derived(view?.players.filter((player) => !player.locked) ?? []);
+    const waitingLine = $derived(
+        waitingOn.length === 1
+            ? fill($t('sneak.waiting_for_one'), { name: waitingOn[0].name, locked: view?.locked ?? 0, total: view?.players.length ?? 0 })
+            : fill($t('sneak.waiting_for_many'), { n: waitingOn.length, locked: view?.locked ?? 0, total: view?.players.length ?? 0 })
+    );
+    /** Locked players still reading. */
+    const reading = $derived(view?.players.filter((player) => player.locked && !player.guessed && !player.mine) ?? []);
+    const readingLine = $derived(
+        reading.length === 1 ? fill($t('sneak.read_wait_one'), { name: reading[0].name }) : fill($t('sneak.read_wait_many'), { n: reading.length })
+    );
+    /** The player may sit out while nothing of theirs is locked for good. */
+    const canSitOut = $derived(
+        view?.status === 'writing' ? view.you === 'writing' : view?.status === 'guessing' && view.you === 'guessing'
+    );
+    const canLeave = $derived(view?.status !== 'writing' && view?.status !== 'guessing' ? true : view?.you === 'writing' || view?.you === 'out');
+
+    /** A number with its sign, the way the games show one. @param {number} n */
+    const signed = (n) => (n > 0 ? `+${n}` : String(n));
+
+    /** The words of a message, with its numbers filled in. @param {string} key */
+    function noticeText(key) {
+        return fill($t(key), { n: key === 'duel.too_short' ? SMUGGLE.minWords : key === 'siege.too_many_rooms' ? SNEAK.roomsPerMember : SMUGGLE.maxWords, code: CODE });
+    }
+
+    /** Call one of the game's endpoints. @param {string} path @param {unknown} [body] */
+    const call = (path, body) => post(`/api/sneak/${path}`, body);
+
+    /** Take the room as the server now gives it, and give it back as what it is.
+     *  @param {any} payload */
+    function take(payload) {
+        view = payload;
+        return /** @type {SneakView} */ (payload);
+    }
+
+    /** @param {string} date */
+    const dayName = (date) => new Date(`${date}T12:00:00`).toLocaleDateString(start.locale, { month: 'short', day: 'numeric' });
+
+    const stopPolling = () => {
+        window.clearTimeout(pollTimer);
+        pollTimer = undefined;
+    };
+
+    /**
+     * Ask how the room stands, and go on asking while the round is under way.
+     * A hidden tab does not ask; it starts again when it is shown.
+     */
+    async function poll() {
+        pollTimer = undefined;
+        if (!asking && !document.hidden && busy !== 'lock' && busy !== 'guess') {
+            asking = true;
+            try {
+                const { ok, payload } = await call('state', { code: CODE });
+                if (ok && payload?.code) {
+                    const next = take(payload);
+                    if (next.status !== 'writing' && next.status !== 'guessing') return;
+                }
+            } finally {
+                asking = false;
+            }
+        }
+        pollTimer = window.setTimeout(poll, SNEAK.pollMs);
+    }
+    const startPolling = () => {
+        if (pollTimer === undefined) pollTimer = window.setTimeout(poll, SNEAK.pollMs);
+    };
+
+    /** The page's first ask: it counts the player in, and carries the round as far as it will go. */
+    async function refresh() {
+        busy = 'open';
+        const { ok, payload } = await call('state', { code: CODE });
+        busy = '';
+        if (ok && payload?.code) {
+            const next = take(payload);
+            if (next.status === 'writing') {
+                if (next.you === 'writing' && !prepared) await prepare();
+                startPolling();
+            } else if (next.status === 'guessing') {
+                startPolling();
+            }
+        } else if (payload?.error) {
+            failure = ERROR_KEYS[payload.error] ?? 'duel.error';
+        }
+    }
+
+    /** Be dealt the five words, and given the stimulus to write from. */
+    async function prepare() {
+        busy = 'prepare';
+        notice = '';
+        const { ok, payload } = await call('prepare', { code: CODE });
+        busy = '';
+        if (ok && payload?.words?.length && payload.prompt?.text) {
+            prompt = payload.prompt.text;
+            view = { .../** @type {SneakView} */ (view), words: payload.words, prompt: payload.prompt.text, promptReady: true };
+            prepared = true;
+        } else {
+            notice = ERROR_KEYS[payload?.error] ?? 'duel.prepare_failed';
+        }
+    }
+
+    /** Enter the room, then be counted in for today. */
+    async function enter() {
+        busy = 'join';
+        notice = '';
+        const { ok, payload } = await call('join', { code: CODE });
+        busy = '';
+        if (ok && payload?.code) {
+            take(payload);
+            await prepare();
+            startPolling();
+        } else {
+            notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+        }
+    }
+
+    async function lock() {
+        if (!check.ready) return;
+        busy = 'lock';
+        notice = '';
+        const { ok, payload } = await call('lock', { code: CODE, story: story.trim() });
+        busy = '';
+        if (ok && payload?.code) {
+            take(payload);
+            try {
+                localStorage.removeItem(PIECE_KEY);
+            } catch {
+                // nothing was kept
+            }
+            story = '';
+        } else {
+            notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+        }
+    }
+
+    /**
+     * Pick a word in a piece, or take a pick back. Five at the most.
+     * @param {string} whose The player whose piece it is
+     * @param {string} form
+     */
+    function toggle(whose, form) {
+        const current = picks[whose] ?? [];
+        const keys = smuggleKeys(form, lang);
+        const at = current.findIndex((word) => keysOverlap(smuggleKeys(word, lang), keys));
+        if (at >= 0) picks = { ...picks, [whose]: current.filter((_, i) => i !== at) };
+        else if (current.length < SNEAK.wordsPerPlayer) picks = { ...picks, [whose]: [...current, form] };
+        else notice = 'sneak.five_picked';
+    }
+
+    /** Lock the five picks in one piece. @param {string} whose */
+    async function sendPicks(whose) {
+        busy = 'guess';
+        notice = '';
+        const { ok, payload } = await call('guess', { code: CODE, target: whose, words: picks[whose] ?? [] });
+        busy = '';
+        if (ok && payload?.code) {
+            take(payload);
+            picks = { ...picks, [whose]: [] };
+        } else {
+            notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+        }
+    }
+
+    async function sitOut() {
+        if (!window.confirm($t('sneak.sit_out_confirm'))) return;
+        busy = 'lock';
+        const { ok, payload } = await call('sit-out', { code: CODE });
+        busy = '';
+        if (ok && payload?.code) take(payload);
+        else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+    }
+
+    async function backIn() {
+        busy = 'join';
+        notice = '';
+        const { ok, payload } = await call('join', { code: CODE });
+        busy = '';
+        if (ok && payload?.code) {
+            take(payload);
+            if (!prepared) await prepare();
+        } else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+    }
+
+    async function leave() {
+        if (!window.confirm($t('siege.leave_confirm'))) return;
+        busy = 'lock';
+        const { ok, payload } = await call('leave', { code: CODE });
+        busy = '';
+        if (ok) goto('/sneakle', { state: { left: true } });
+        else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+    }
+
+    async function copyCode() {
+        try {
+            await navigator.clipboard.writeText(CODE);
+            notice = 'sneak.code_copied';
+        } catch {
+            notice = 'siege.copy_failed';
+        }
+    }
+
+    async function copyLink() {
+        try {
+            await navigator.clipboard.writeText(`${location.origin}${HERE}`);
+            notice = 'sneak.link_copied';
+        } catch {
+            notice = 'siege.copy_failed';
+        }
+    }
+
+    // Kept as it is written; nothing leaves the browser for it.
+    $effect(() => {
+        void story;
+        try {
+            if (story) localStorage.setItem(PIECE_KEY, story);
+            else localStorage.removeItem(PIECE_KEY);
+        } catch {
+            // A browser that refuses storage keeps nothing; the rest works.
+        }
+    });
+
+    onMount(() => {
+        // Asking counts the player in for today, so the page asks only once
+        // it is open: a page merely drawn never did.
+        if (start.view) refresh();
+        return () => stopPolling();
+    });
+</script>
+
+<svelte:head>
+    <title>{$t('hub.sneak_title')} — oulipo.party</title>
+</svelte:head>
+
+<div class="game-page">
+    <header class="head">
+        <GameIcon icon="sneak" size={96} />
+        <div>
+            <h1>{$t('hub.sneak_title')}</h1>
+            {#if view}
+                <p class="tagline">{fill($t('sneak.code'), { code: view.code })}</p>
+            {:else}
+                <p class="tagline">{$t('sneak.tagline')}</p>
+            {/if}
+        </div>
+    </header>
+
+    {#if stage !== 'write' && stage !== 'read' && notice && !news.has(notice)}
+        <p class="notice" aria-live="assertive">{noticeText(notice)}</p>
+    {/if}
+
+    {#if stage === 'noRoom' || stage === 'error'}
+        <section class="glass-surface card center">
+            <p class="lead">{$t(stage === 'error' ? failure : 'sneak.no_room')}</p>
+            <div class="row">
+                <a class="btn-secondary" href="/sneakle">{$t('sneak.join_title')}</a>
+            </div>
+        </section>
+    {:else if stage === 'join'}
+        <section class="glass-surface card center">
+            <h2><GameIcon icon="sneak" />{$t('sneak.join_room_title')}</h2>
+            <p class="lead">
+                {fill($t('sneak.join_room_body'), {
+                    n: start.preview?.members ?? 0,
+                    max: SNEAK.maxPlayers,
+                    lang: $t(`siege.lang.${start.preview?.locale ?? 'en'}`)
+                })}
+            </p>
+            {#if start.preview?.status && start.preview.status !== 'writing'}
+                <p class="note">{$t('sneak.join_room_late')}</p>
+            {/if}
+            <details class="howto left">
+                <summary>{$t('sneak.how_title')}</summary>
+                <ol class="steps">
+                    <li><span class="step s1">1</span><p>{$t('sneak.rule_1')}</p></li>
+                    <li><span class="step s2">2</span><p>{$t('sneak.rule_2')}</p></li>
+                    <li><span class="step s3">3</span><p>{$t('sneak.rule_3')}</p></li>
+                </ol>
+                <p class="note">{$t('sneak.rule_note')}</p>
+            </details>
+            <div class="row">
+                <button class="btn-primary big" type="button" onclick={enter} disabled={busy !== '' || start.preview?.full === true}>
+                    {busy === 'join' ? '…' : $t('siege.join')}
+                </button>
+            </div>
+            {#if start.preview?.full}<p class="note">{$t('siege.room_full')}</p>{/if}
+        </section>
+    {:else if view}
+        <!-- The room: its code, and who is in for today. -->
+        <section class="glass-surface card">
+            <div class="room-head">
+                <div>
+                    <p class="eyebrow">{$t('sneak.today')}</p>
+                    <p class="code">{view.code}</p>
+                </div>
+                <div class="row actions">
+                    <button class="btn-secondary small" type="button" onclick={copyCode} disabled={busy !== ''}>
+                        {$t('siege.copy_code')}
+                    </button>
+                    <button class="btn-secondary small" type="button" onclick={copyLink} disabled={busy !== ''}>
+                        {$t('siege.copy_link')}
+                    </button>
+                    {#if canSitOut}
+                        <button class="btn-secondary small" type="button" onclick={sitOut} disabled={busy !== ''}>
+                            {$t('sneak.sit_out')}
+                        </button>
+                    {/if}
+                    {#if canLeave}
+                        <button class="btn-secondary small" type="button" onclick={leave} disabled={busy !== ''}>
+                            {$t('siege.leave')}
+                        </button>
+                    {/if}
+                </div>
+            </div>
+            {#if view.locale !== start.locale}
+                <p class="note">{fill($t('sneak.room_language'), { lang: $t(`siege.lang.${view.locale}`) })}</p>
+            {/if}
+            {#if view.players.length}
+                <ul class="players" aria-label={$t('sneak.players')}>
+                    {#each view.players as player (player.userId)}
+                        <li class:locked={player.locked} class:done={player.guessed} class:mine={player.mine}>
+                            <span class="pip" aria-hidden="true"></span>
+                            <span class="name">
+                                {player.name}
+                                {#if player.mine}<small> · {$t('duel.you')}</small>{/if}
+                            </span>
+                            <span class="state">
+                                {view.status === 'writing'
+                                    ? $t(player.locked ? 'sneak.locked_in' : 'sneak.still_writing')
+                                    : $t(player.guessed ? 'sneak.has_read' : 'sneak.reading')}
+                            </span>
+                        </li>
+                    {/each}
+                </ul>
+            {/if}
+        </section>
+
+        {#if stage === 'preparing'}
+            <section class="glass-surface card center">
+                {#if busy === 'prepare' || busy === 'open'}
+                    <p class="waiting"><span class="dot" aria-hidden="true"></span>{$t('sneak.dealing')}</p>
+                {:else}
+                    <button class="btn-primary" type="button" onclick={prepare}>{$t('duel.retry')}</button>
+                {/if}
+            </section>
+        {:else if stage === 'out'}
+            <section class="glass-surface card center">
+                <p class="lead">{$t('sneak.sit_back_in_body')}</p>
+                <div class="row">
+                    <button class="btn-primary" type="button" onclick={backIn} disabled={busy !== ''}>{$t('sneak.sit_back_in')}</button>
+                </div>
+            </section>
+        {:else if stage === 'write'}
+            <section class="glass-surface card">
+                <h2><GameIcon icon="prompt" />{$t('sneak.prompt_label')}</h2>
+                <p class="prompt">{prompt}</p>
+                <details class="howto">
+                    <summary>{$t('sneak.how_title')}</summary>
+                    <ol class="steps">
+                        <li><span class="step s1">1</span><p>{$t('sneak.rule_1')}</p></li>
+                        <li><span class="step s2">2</span><p>{$t('sneak.rule_2')}</p></li>
+                        <li><span class="step s3">3</span><p>{$t('sneak.rule_3')}</p></li>
+                    </ol>
+                    <p class="note">{$t('sneak.rule_note')}</p>
+                </details>
+            </section>
+
+            <section class="glass-surface card">
+                <h2><GameIcon icon="write" />{$t('sneak.piece_label')}</h2>
+                <ul class="smuggle-words" aria-label={$t('sneak.dealt')}>
+                    {#each check.matches as item (item.word)}
+                        <li class="word-pill" class:found={item.found}>
+                            {#if item.found}<span class="pill-mark" aria-hidden="true">✓</span>{/if}
+                            {item.word}
+                        </li>
+                    {/each}
+                </ul>
+                <textarea
+                    class="sheet"
+                    bind:value={story}
+                    oninput={() => (notice = '')}
+                    maxlength={SMUGGLE.maxChars}
+                    rows="9"
+                    placeholder={$t('sneak.placeholder')}
+                    disabled={busy !== ''}
+                    aria-label={$t('sneak.piece_label')}
+                ></textarea>
+                <p class="count">{fill($t('smuggle.count'), { n: check.wordCount, min: SMUGGLE.minWords, max: SMUGGLE.maxWords })}</p>
+                <div class="row">
+                    <button class="btn-primary big" type="button" onclick={lock} disabled={busy !== '' || !check.ready}>
+                        {busy === 'lock' ? '…' : $t('sneak.lock')}
+                    </button>
+                    <!-- Beside the button: why it is off, while it is off; what it does, once it is on. -->
+                    <span class="note">
+                        {#if !check.fits}
+                            {check.wordCount < SMUGGLE.minWords ? fill($t('sneak.need_min'), { min: SMUGGLE.minWords }) : fill($t('smuggle.too_long'), { max: SMUGGLE.maxWords })}
+                        {:else if check.missing.length}
+                            {$t('sneak.need_words')}
+                        {:else}
+                            {$t('sneak.lock_hint')}
+                        {/if}
+                    </span>
+                </div>
+                {#if notice}<p class="notice" aria-live="assertive">{noticeText(notice)}</p>{/if}
+            </section>
+        {:else if stage === 'waiting'}
+            <section class="glass-surface card center">
+                <p class="locked"><GameIcon icon="score" size={36} />{$t('sneak.waiting')}</p>
+                <p class="lead">{waitingOn.length ? waitingLine : $t('sneak.need_another')}</p>
+                <p class="note">{$t('sneak.waiting_note')}</p>
+                <p class="note">{$t('sneak.can_leave')}</p>
+            </section>
+        {:else if stage === 'read' || stage === 'readDone' || stage === 'lateWait'}
+            {#if stage === 'read'}
+                <section class="glass-surface card">
+                    <h2><GameIcon icon="sneak" size={40} />{$t('sneak.read_title')}</h2>
+                    <p class="note">{$t('sneak.read_lead')}</p>
+                </section>
+                {#each view.pieces as piece (piece.userId)}
+                    {#if !piece.guessed}
+                        <section class="glass-surface card">
+                            <h2>{fill($t('sneak.piece_of'), { name: piece.name })}</h2>
+                            <ReadablePiece story={piece.story} {lang} picked={picks[piece.userId] ?? []} onpick={(form) => toggle(piece.userId, form)} disabled={busy !== ''} />
+                            <div class="row picks">
+                                <div class="chips">
+                                    {#each picks[piece.userId] ?? [] as word, i (i)}
+                                        <button class="chip static picked" type="button" onclick={() => toggle(piece.userId, word)} disabled={busy !== ''}>{word}</button>
+                                    {/each}
+                                    {#each Array(SNEAK.wordsPerPlayer - (picks[piece.userId] ?? []).length) as _, i (i)}
+                                        <span class="chip free" aria-hidden="true"></span>
+                                    {/each}
+                                </div>
+                                <button
+                                    class="btn-primary"
+                                    type="button"
+                                    onclick={() => sendPicks(piece.userId)}
+                                    disabled={busy !== '' || (picks[piece.userId] ?? []).length !== SNEAK.wordsPerPlayer}
+                                >
+                                    {busy === 'guess' ? '…' : $t('sneak.send_picks')}
+                                </button>
+                            </div>
+                            <p class="note">{(picks[piece.userId] ?? []).length === SNEAK.wordsPerPlayer ? $t('sneak.send_hint') : $t('sneak.picked_note')}</p>
+                        </section>
+                    {:else}
+                        <section class="glass-surface card">
+                            <h2>{fill($t('sneak.piece_of'), { name: piece.name })}</h2>
+                            <p class="note"><GameIcon icon="score" size={26} />{$t('sneak.picks_locked')}</p>
+                        </section>
+                    {/if}
+                {/each}
+            {:else if stage === 'readDone'}
+                <section class="glass-surface card center">
+                    <p class="locked"><GameIcon icon="score" size={36} />{$t('sneak.read_done')}</p>
+                    <p class="lead">{readingLine}</p>
+                    <p class="note">{$t('sneak.read_wait_note')}</p>
+                    <p class="note">{$t('sneak.can_leave')}</p>
+                </section>
+            {:else}
+                <section class="glass-surface card center">
+                    <p class="lead">{$t('sneak.late_reading')}</p>
+                    <p class="note">{$t('sneak.read_wait_note')}</p>
+                </section>
+            {/if}
+        {:else if stage === 'lapsed'}
+            <section class="glass-surface card center">
+                <p class="lead">{$t('sneak.lapsed')}</p>
+                <p class="note">{$t('sneak.same_code')}</p>
+            </section>
+        {:else if view.result}
+            {#if stage === 'lateRead'}
+                <section class="glass-surface card center">
+                    <p class="lead">{$t('sneak.late')}</p>
+                </section>
+            {/if}
+            {#if view.status === 'resolved'}
+                <section class="glass-surface card">
+                    <p class="locked"><GameIcon icon="sneak" size={36} />{fill($t('sneak.resolved'), { n: view.result.players })}</p>
+                    {#if view.result.mine}
+                        <dl class="tiles">
+                            <div class="tile score">
+                                <dt>{$t('duel.score')}</dt>
+                                <dd>{signed(view.result.mine.score)}</dd>
+                            </div>
+                            <div class="tile hit">
+                                <dt>{$t('sneak.result_smuggled')}</dt>
+                                <dd class="hit">{signed(view.result.mine.smuggled)}</dd>
+                            </div>
+                            <div class="tile bonus">
+                                <dt>{$t('sneak.result_caught')}</dt>
+                                <dd>{signed(view.result.mine.caught)}</dd>
+                            </div>
+                        </dl>
+                        <p class="caption">
+                            {fill($t('sneak.your_place'), {
+                                rank: view.result.table.find((row) => row.mine)?.rank ?? 0,
+                                total: view.result.players
+                            })}
+                        </p>
+                    {/if}
+                </section>
+
+                <section class="glass-surface card">
+                    <h2><GameIcon icon="board" />{$t('sneak.table_title')}</h2>
+                    <ol class="board">
+                        {#each view.result.table as row (row.userId)}
+                            <li class:mine={row.mine} data-rank={row.rank}>
+                                <span class="rank">{row.rank}</span>
+                                <span class="name">
+                                    {row.name}
+                                    {#if row.mine}<small> · {$t('duel.you')}</small>{/if}
+                                </span>
+                                <span class="marks">
+                                    <i class="mark hit"></i>{signed(row.smuggled)}
+                                    <i class="mark bonus"></i>{signed(row.caught)}
+                                </span>
+                                <span class="pts">{signed(row.score)}</span>
+                            </li>
+                        {/each}
+                    </ol>
+                    <p class="caption">{$t('sneak.table_note')}</p>
+                    <ul class="smuggle-legend" aria-label={$t('smuggle.legend_label')}>
+                        <li><span class="swatch sm-smuggled"></span>{$t('sneak.legend_smuggled')}</li>
+                        <li><span class="swatch sm-caught"></span>{$t('sneak.legend_caught')}</li>
+                        <li><span class="swatch sm-decoy"></span>{$t('sneak.legend_decoy')}</li>
+                    </ul>
+                </section>
+
+                {#each view.result.pieces as piece, i (piece.userId)}
+                    {@const segments = smuggleSegments(piece.story, piece.smuggled, piece.spotted, piece.decoys, lang)}
+                    <section class="glass-surface card">
+                        <h2>{fill($t('sneak.piece_of'), { name: piece.name })}</h2>
+                        <SneakPiece {segments} />
+                        <div class="chips">
+                            {#each piece.caughtBy as one (one.word)}
+                                <span class="chip static" class:smuggled={one.names.length === 0} class:caught={one.names.length > 0}>
+                                    {one.word}
+                                    <small> · {one.names.length ? fill($t('sneak.caught_by'), { names: one.names.join(', ') }) : $t('sneak.past_everyone')}</small>
+                                </span>
+                            {/each}
+                        </div>
+                        {#if piece.reads.length}
+                            <ul class="reads">
+                                {#each piece.reads as read (read.readerId)}
+                                    <li class:mine={read.mine}>
+                                        <span class="name">{read.name}{#if read.mine}<small> · {$t('duel.you')}</small>{/if}</span>
+                                        <span class="detail">
+                                            {fill($t(read.hits.length === 1 ? 'sneak.read_hits_one' : 'sneak.read_hits_many'), { hits: read.hits.length })},
+                                            {fill($t(read.decoys.length === 1 ? 'sneak.read_miss_one' : 'sneak.read_miss_many'), { decoys: read.decoys.length })}
+                                        </span>
+                                        <span class="pts">{signed(read.points)}</span>
+                                    </li>
+                                {/each}
+                            </ul>
+                        {:else}
+                            <p class="note">{$t('sneak.nobody_read')}</p>
+                        {/if}
+                        <p class="caption">
+                            {fill($t('sneak.smuggled_line'), { n: piece.smuggled.length, total: piece.words.length })}
+                        </p>
+                    </section>
+                {/each}
+            {/if}
+        {/if}
+
+        {#if !data.signedIn && (stage === 'waiting' || stage === 'read' || stage === 'readDone' || stage === 'resolved')}
+            <div class="guest-nudge" role="region" aria-label={$t('nav.signup')}>
+                <p>{$t('sneak.guest_nudge')}</p>
+                <div class="signin-links">
+                    <a class="btn-primary small" href={SIGNUP}>{$t('nav.signup')}</a>
+                    <a class="btn-secondary small" href={LOGIN}>{$t('nav.signin')}</a>
+                </div>
+            </div>
+        {/if}
+
+        {#if view.earlier.length}
+            <section class="glass-surface card">
+                <h2><GameIcon icon="board" />{$t('sneak.earlier_title')}</h2>
+                <ol class="board">
+                    {#each view.earlier as one (one.date)}
+                        <li>
+                            <span class="name">{dayName(one.date)}</span>
+                            <span class="pts">
+                                {one.status === 'lapsed' ? '—' : one.score === null ? $t('sneak.did_not_play') : signed(one.score)}
+                            </span>
+                        </li>
+                    {/each}
+                </ol>
+            </section>
+        {/if}
+    {/if}
+</div>
+
+<style>
+    .room-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem 1rem;
+    }
+    .eyebrow {
+        margin: 0;
+        color: var(--text-muted);
+        font-size: 0.8rem;
+        font-weight: 700;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+    }
+    /* A code is short and read out loud: spread its letters. */
+    .code {
+        margin: 0.15rem 0 0;
+        font-family: var(--font-display);
+        font-weight: 900;
+        font-size: 1.9rem;
+        letter-spacing: 0.22em;
+        color: var(--text);
+    }
+    .actions {
+        margin-top: 0;
+    }
+
+    .players {
+        list-style: none;
+        margin: 1.1rem 0 0;
+        padding: 0;
+        display: grid;
+        gap: 0.3rem;
+    }
+    .players li {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        align-items: center;
+        gap: 0.65rem;
+        padding: 0.45rem 0.7rem;
+        border-radius: 10px;
+        color: var(--text);
+        font-size: 0.97rem;
+    }
+    .players li.mine {
+        background: var(--accent-bg);
+        font-weight: 700;
+    }
+    .pip {
+        width: 0.7rem;
+        height: 0.7rem;
+        border-radius: 50%;
+        background: var(--text-muted);
+    }
+    .players li.locked .pip {
+        background: var(--hit);
+    }
+    .players li.done .pip {
+        background: var(--bee);
+    }
+    .state {
+        color: var(--text-dim);
+        font-size: 0.86rem;
+        font-weight: 600;
+    }
+    .players li.locked .state {
+        color: var(--hit);
+    }
+
+    /* A centred card that holds the rules keeps them left-aligned inside. */
+    .howto.left {
+        text-align: left;
+    }
+
+    .sheet {
+        display: block;
+        width: 100%;
+        margin-top: 1rem;
+        padding: 0.9rem 1rem;
+        font-family: var(--font-reading, inherit);
+        font-size: 1.05rem;
+        line-height: 1.65;
+        color: var(--text);
+        background: var(--surface);
+        border: 1.5px solid var(--border);
+        border-radius: 14px;
+        resize: vertical;
+    }
+    .sheet:focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
+        border-color: var(--accent);
+    }
+    .count {
+        margin: 0.5rem 0 0;
+        color: var(--text-muted);
+        font-size: 0.86rem;
+        font-weight: 600;
+    }
+
+    .picks {
+        align-items: center;
+        margin-top: 1rem;
+    }
+    .picks .chips {
+        flex: 1 1 12rem;
+    }
+    .chip.smuggled {
+        background: var(--mint-soft, #eaf6f2);
+        border-color: var(--mint, #b5e0d5);
+    }
+    .chip.caught {
+        background: var(--coral-soft, #fdf0ee);
+        border-color: var(--coral, #f0a198);
+    }
+    .chip small {
+        font-weight: 600;
+        color: var(--text-dim);
+    }
+
+    .reads {
+        list-style: none;
+        margin: 1rem 0 0;
+        padding: 0;
+        display: grid;
+        gap: 0.25rem;
+    }
+    .reads li {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.35rem 0.6rem;
+        border-radius: 8px;
+        font-size: 0.94rem;
+    }
+    .reads li.mine {
+        background: var(--accent-bg);
+        font-weight: 700;
+    }
+    .reads .detail {
+        color: var(--text-dim);
+        font-size: 0.86rem;
+        font-weight: 600;
+    text-align: center;
+    }
+    .reads .pts {
+        font-variant-numeric: tabular-nums;
+    }
+</style>

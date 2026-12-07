@@ -1,6 +1,6 @@
 // Unit and server-flow tests for Smuggle (inflection matching, deterministic
 // 5-word picking, 3-color reveal segments, blind detective parsing/scoring,
-// daily caching, validation gates, and board ranking).
+// daily caching, validation gates, board ranking, and the customs scanner).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -11,9 +11,12 @@ import {
     pickFiveWords,
     scoreGuesses,
     smuggleSegments,
+    smuggleKeys,
     wordsMatch
 } from '../src/lib/oulipo/smuggle-rules.js';
+import { tokenize } from '../src/lib/oulipo/engine.js';
 import { cleanNote, parseDetectiveAnswer } from '../src/lib/server/smuggle-gulliver.js';
+import { SNIFF_MODEL, sniffWords } from '../src/lib/server/sniffer.js';
 import {
     claimAnonymousSmuggle,
     ensureSmuggleDay,
@@ -228,12 +231,15 @@ describe('smuggle server flow', () => {
             story: aliceStory
         });
 
-        // Confirm call 1 was genuinely blind, while call 2 saw the exact scored outcome.
-        assert.equal(aliceAi.calls.length, 2);
-        const detPrompt = aliceAi.calls[0].input.messages.map((m) => m.content).join('\n');
+        // No scanner answered, so he guessed blind. Confirm the guess was genuinely
+        // blind, while the reaction saw the exact scored outcome.
+        const asked = aliceAi.calls.filter((call) => call.model !== SNIFF_MODEL);
+        assert.equal(asked.length, 2);
+        assert.equal(aliceAi.calls[0].model, SNIFF_MODEL);
+        const detPrompt = asked[0].input.messages.map((m) => m.content).join('\n');
         assert.equal(detPrompt.includes(EN_DRAFT), false);
         assert.equal(detPrompt.includes('Secret words that slipped past you'), false);
-        const reactPrompt = aliceAi.calls[1].input.messages.map((m) => m.content).join('\n');
+        const reactPrompt = asked[1].input.messages.map((m) => m.content).join('\n');
         assert.match(reactPrompt, /4 of 5 smuggled past you/);
         assert.ok(reactPrompt.includes(words[0]));
         assert.ok(reactPrompt.includes('compass'));
@@ -362,5 +368,155 @@ describe('smuggle server flow', () => {
                 }),
             (err) => err.code === 'detective_failed' && err.status === 429
         );
+    });
+});
+
+describe('Gulliver’s customs scanner', () => {
+    const SCAN_DAY = '2026-12-06';
+    const NAKED = ['threshold', 'pendulum', 'obsidian'];
+    const KEPT = ['drift', 'mend'];
+    // Three of the day's words sit alone; two have a form of their own family beside them.
+    const SCAN_STORY =
+        'A man sat by a door with a cup of tea. He had come to a threshold and did not know why. ' +
+        'A pendulum hung from a beam and kept its time. He felt for a piece of obsidian in his coat and held it tight. ' +
+        'Drift let his mind drift, and drifted far. He would mend what he could, mending it bit by bit, and then let the day go dark.';
+
+    /**
+     * A stand-in for the model the scanner uses. A word's meaning is the keys
+     * that make it its family, and a text's is the sum of its words'; so a
+     * word fits a stretch of prose exactly as well as one of its own family
+     * is in it, and nothing else makes it fit.
+     */
+    function standInScanner() {
+        const WIDTH = 1024;
+        const dims = new Map();
+        const vectorOf = (text) => {
+            const vector = new Array(WIDTH).fill(0);
+            for (const tok of tokenize(text, 'en', { verbs: /** @type {const} */ ('families') })) {
+                if (!tok.content) continue;
+                for (const key of smuggleKeys(tok.form, 'en', tok.key)) {
+                    if (!dims.has(key)) dims.set(key, dims.size);
+                    vector[dims.get(key)] += 1;
+                }
+            }
+            assert.ok(dims.size < WIDTH, 'every key has a place of its own');
+            return vector;
+        };
+        const seen = [];
+        return {
+            seen,
+            answer(input) {
+                seen.push(input.text);
+                return { data: input.text.map(vectorOf), shape: [input.text.length, WIDTH] };
+            }
+        };
+    }
+
+    const addScanDay = (db, words) =>
+        db
+            .prepare('INSERT INTO smuggle_days (id, locale, smuggle_date, prompt_text, gulliver_piece, words, model) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            .bind('day-scan', 'en', SCAN_DAY, EN_PROMPT, 'Not read in these tests.', JSON.stringify(words), 'test')
+            .run();
+
+    it('ranks the words of a piece, the ones least at home in it first, and never sees the five words', async () => {
+        const scanner = standInScanner();
+        const scanned = await sniffWords({ run: async () => scanner.answer({ text: [] }) }, '', '', 'en');
+        assert.equal(scanned, null, 'nothing to rank in an empty piece');
+
+        const ai = { run: async (model, input) => (model === SNIFF_MODEL ? scanner.answer(input) : assert.fail('only the scanner is asked')) };
+        const { ranked, fit } = await sniffWords(ai, SCAN_STORY, EN_PROMPT, 'en');
+        assert.equal(ranked.length, fit.length);
+        assert.equal(new Set(ranked).size, ranked.length, 'every word once');
+
+        // The three words that sit alone come first; the two with family beside them come after every word that sits alone.
+        // Words of the stimulus are never suspects.
+        assert.deepEqual(new Set(ranked.slice(0, 3)), new Set(NAKED));
+        const alone = fit.filter((one) => one.fit === 0).length;
+        assert.ok(alone >= 3);
+        assert.equal(fit[alone - 1].fit, 0);
+        assert.ok(fit[alone].fit > 0);
+        for (const word of KEPT) assert.ok(ranked.indexOf(word) >= alone, `${word} is at home`);
+        // Each word went to the model with the prose around it, and without itself.
+        const texts = scanner.seen.flat();
+        assert.equal(texts.length, ranked.length * 2);
+        assert.ok(texts.includes('threshold'));
+        assert.ok(texts.includes('pendulum'));
+        assert.equal(fit.some((one) => one.word === 'fog' || one.word === 'counter'), false);
+    });
+
+    it('makes his five guesses the five words least at home, without asking him to guess, and says so', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'nora', { username: 'nora', name: 'Nora' });
+        const words = [...NAKED, ...KEPT];
+        await addScanDay(db, words);
+        const scanner = standInScanner();
+        const ai = fakeAi(['Three of them stood out like stones in a river.'], { sniff: [scanner.answer] });
+
+        const entry = await submitSmuggle(db, ai, { userId: 'nora', locale: 'en', day: SCAN_DAY, story: SCAN_STORY });
+        assert.equal(entry.scanner, 'scan');
+        assert.deepEqual(new Set(entry.guesses.slice(0, 3)), new Set(NAKED));
+        assert.equal(entry.guesses.length, 5);
+        assert.deepEqual(new Set(entry.spotted), new Set(NAKED));
+        assert.equal(entry.smuggled, 2);
+        assert.equal(entry.note, 'Three of them stood out like stones in a river.');
+
+        // The scanner was asked once; the only other call is the reaction, which saw the score.
+        const asked = ai.calls.filter((call) => call.model !== SNIFF_MODEL);
+        assert.equal(asked.length, 1);
+        assert.equal(ai.calls[0].model, SNIFF_MODEL);
+        assert.match(asked[0].input.messages.map((m) => m.content).join('\n'), /2 of 5 smuggled past you/);
+        // Kept as it went: a round read later tells a scan from a guess.
+        assert.equal((await readSmuggleEntry(db, 'nora', SCAN_DAY, 'en'))?.scanner, 'scan');
+        await db.prepare('UPDATE smuggle_entries SET scanner = NULL').bind().run();
+        assert.equal((await readSmuggleEntry(db, 'nora', SCAN_DAY, 'en'))?.scanner, 'blind', 'a round from before the scanner reads as a guess');
+    });
+
+    it('falls back on his blind guess whenever the scanner has nothing to give', async () => {
+        const words = [...NAKED, ...KEPT];
+        const blind = () => [JSON.stringify({ guesses: [words[0], 'piece', 'tight', 'door', 'coat'] }), 'I went by look alone.'];
+        const run = async (sniff, story = SCAN_STORY) => {
+            const db = new SqliteD1();
+            addUser(db, 'nora', { username: 'nora', name: 'Nora' });
+            await addScanDay(db, words);
+            const ai = fakeAi(blind(), { sniff });
+            const entry = await submitSmuggle(db, ai, { userId: 'nora', locale: 'en', day: SCAN_DAY, story });
+            return { ai, entry };
+        };
+
+        // Out of reach.
+        for (const sniff of [[new Error('scanner down')], [undefined], []]) {
+            const { ai, entry } = await run(sniff);
+            assert.equal(entry.scanner, 'blind');
+            assert.equal(entry.smuggled, 4);
+            assert.equal(ai.calls.filter((call) => call.model !== SNIFF_MODEL).length, 2, 'he guessed, then reacted');
+        }
+        // An answer that is not one vector per text.
+        const shapes = [
+            { response: 'not a vector in sight' },
+            { data: [1, 2, 3], shape: [3, 1] },
+            { data: [[1, 2], [3, 4]] },
+            { data: null }
+        ];
+        for (const shape of shapes) {
+            const { entry } = await run([shape]);
+            assert.equal(entry.scanner, 'blind', JSON.stringify(shape));
+        }
+        const thin = standInScanner();
+        const { entry } = await run([
+            (input) => {
+                const full = thin.answer({ text: input.text.slice(1) });
+                return { data: full.data, shape: [input.text.length, 1024] };
+            }
+        ]);
+        assert.equal(entry.scanner, 'blind', 'one vector short of what was asked for');
+
+        // Too few words to rank: the scanner is not asked at all, and he guesses.
+        const db = new SqliteD1();
+        const asked = [];
+        assert.equal(
+            await sniffWords({ run: async (model, input) => (asked.push([model, input]), { data: [] }) }, 'He sat by the door.', '', 'en'),
+            null
+        );
+        assert.equal(asked.length, 0);
     });
 });

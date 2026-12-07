@@ -295,6 +295,63 @@
 </svelte:head>
 
 <div class="front-stage">
+    <!-- ── The games, across the top: Smuggle is the page itself; the others stay one tap away ── -->
+    <aside class="other-games" aria-label={$t('hub.other_games')}>
+        <p class="other-label">{$t('hub.other_games')}</p>
+        <div class="other-row">
+            <a class="quiet-game duel" href="/duel">
+                <GameIcon icon="duel" size={26} />
+                <span class="quiet-meta">
+                    <strong>{$t('duel.title')}</strong>
+                    <small class:idle={!data.duel}>
+                        {#if data.duel?.decided}
+                            {fill($t(data.duel.winner === 'you' ? 'hub.duel_verdict_you' : 'hub.duel_verdict_him'), {
+                                mine: data.duel.mine,
+                                his: data.duel.his
+                            })}
+                        {:else if data.duel}
+                            {fill($t('hub.duel_ongoing'), { mine: data.duel.mine, his: data.duel.his })}
+                        {:else}
+                            {$t('hub.duel_short')}
+                        {/if}
+                    </small>
+                </span>
+                <span class="quiet-arrow" aria-hidden="true">→</span>
+            </a>
+
+            <a class="quiet-game siege" href="/siege">
+                <GameIcon icon="siege" size={26} />
+                <span class="quiet-meta">
+                    <strong>{$t('hub.siege_title')}</strong>
+                    <small class:idle={!(data.siege && data.siege.open > 0)}>
+                        {#if data.siege && data.siege.open > 0}
+                            {fill($t('hub.siege_open'), { n: data.siege.open })}
+                        {:else}
+                            {$t('hub.siege_short')}
+                        {/if}
+                    </small>
+                </span>
+                <span class="quiet-arrow" aria-hidden="true">→</span>
+            </a>
+
+            <a class="quiet-game sneak" href="/sneakle">
+                <GameIcon icon="sneak" size={26} />
+                <span class="quiet-meta">
+                    <strong>{$t('hub.sneak_title')}</strong>
+                    <small class:idle={!(data.sneak && (data.sneak.waiting > 0 || data.sneak.open > 0))}>
+                        {#if data.sneak && data.sneak.waiting > 0}
+                            {fill($t('hub.sneak_waiting'), { n: data.sneak.waiting })}
+                        {:else if data.sneak && data.sneak.open > 0}
+                            {fill($t('hub.sneak_open'), { n: data.sneak.open })}
+                        {:else}
+                            {$t('hub.sneak_short')}
+                        {/if}
+                    </small>
+                </span>
+                <span class="quiet-arrow" aria-hidden="true">→</span>
+            </a>
+        </div>
+    </aside>
     {#if entry}
         <!-- ── Reveal stage: today's Smuggle is scored ── -->
         <section class="smuggle-reveal">
@@ -526,45 +583,4 @@
             />
         </section>
     {/if}
-
-    <!-- ── Quiet secondary shelf: Duel and Siege, easy to find, never the headline ── -->
-    <aside class="other-games" aria-label={$t('hub.other_games')}>
-        <p class="other-label">{$t('hub.other_games')}</p>
-        <div class="other-row">
-            <a class="quiet-game duel" href="/duel">
-                <GameIcon icon="duel" size={26} />
-                <span class="quiet-meta">
-                    <strong>{$t('duel.title')}</strong>
-                    <small>
-                        {#if data.duel?.decided}
-                            {fill($t(data.duel.winner === 'you' ? 'hub.duel_verdict_you' : 'hub.duel_verdict_him'), {
-                                mine: data.duel.mine,
-                                his: data.duel.his
-                            })}
-                        {:else if data.duel}
-                            {fill($t('hub.duel_ongoing'), { mine: data.duel.mine, his: data.duel.his })}
-                        {:else}
-                            {$t('hub.duel_short')}
-                        {/if}
-                    </small>
-                </span>
-                <span class="quiet-arrow" aria-hidden="true">→</span>
-            </a>
-
-            <a class="quiet-game siege" href="/siege">
-                <GameIcon icon="siege" size={26} />
-                <span class="quiet-meta">
-                    <strong>{$t('hub.siege_title')}</strong>
-                    <small>
-                        {#if data.siege && data.siege.open > 0}
-                            {fill($t('hub.siege_open'), { n: data.siege.open })}
-                        {:else}
-                            {$t('hub.siege_short')}
-                        {/if}
-                    </small>
-                </span>
-                <span class="quiet-arrow" aria-hidden="true">→</span>
-            </a>
-        </div>
-    </aside>
 </div>

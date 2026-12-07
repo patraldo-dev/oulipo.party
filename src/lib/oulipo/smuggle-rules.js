@@ -201,16 +201,16 @@ function hashString(text) {
 }
 
 /**
- * Pick 5 distinctive content words from Gulliver's hidden piece, excluding any
- * word already in the stimulus and spreading picks across the prose.
- *
+ * Every word of a piece that could be dealt to a player: its content words,
+ * one per word family and in order of appearance, with any word already in
+ * the stimulus left out. `bland` marks the filler the dealer prefers not to
+ * choose. pickFiveWords deals from this list, and the sniffer scans it.
  * @param {string} piece
  * @param {string} promptText
  * @param {Lang} lang
- * @param {string} [seedKey]
- * @returns {string[]}
+ * @returns {{ display: string, keys: Set<string>, count: number, first: number, len: number, bland: boolean }[]}
  */
-export function pickFiveWords(piece, promptText, lang, seedKey = '') {
+export function smuggleCandidates(piece, promptText, lang) {
     const promptSets = tokenize(promptText, lang, FAMILY_POLICY)
         .filter((tok) => tok.content)
         .map((tok) => smuggleKeys(tok.form, lang, tok.key));
@@ -220,7 +220,6 @@ export function pickFiveWords(piece, promptText, lang, seedKey = '') {
 
     const analysis = analyze(piece, lang, FAMILY_POLICY);
 
-    // Build deduplicated candidates in order of appearance.
     /** @type {{ display: string, keys: Set<string>, count: number, first: number, len: number, bland: boolean }[]} */
     const unique = [];
     for (const type of analysis.types) {
@@ -237,6 +236,21 @@ export function pickFiveWords(piece, promptText, lang, seedKey = '') {
             bland: bland.has(stripAccents(display))
         });
     }
+    return unique;
+}
+
+/**
+ * The words of a piece a dealer may choose from, in order of appearance: its
+ * richest words if there are enough of them, widening to plainer ones when
+ * there are not, until `wanted` can be had.
+ * @param {string} piece
+ * @param {string} promptText
+ * @param {Lang} lang
+ * @param {number} [wanted]
+ * @returns {{ display: string, keys: Set<string>, count: number, first: number, len: number, bland: boolean }[]}
+ */
+export function dealingPool(piece, promptText, lang, wanted = SMUGGLE.wordCount) {
+    const unique = smuggleCandidates(piece, promptText, lang);
 
     // Tiered preference: rich longer words first, widening gracefully on very short texts.
     const tiers = [
@@ -245,8 +259,22 @@ export function pickFiveWords(piece, promptText, lang, seedKey = '') {
         unique.filter((c) => !c.bland && c.len >= 4),
         unique
     ];
-    let pool = tiers.find((list) => list.length >= SMUGGLE.wordCount) ?? unique;
-    pool = [...pool].sort((a, b) => a.first - b.first);
+    const pool = tiers.find((list) => list.length >= wanted) ?? unique;
+    return [...pool].sort((a, b) => a.first - b.first);
+}
+
+/**
+ * Pick 5 distinctive content words from Gulliver's hidden piece, excluding any
+ * word already in the stimulus and spreading picks across the prose.
+ *
+ * @param {string} piece
+ * @param {string} promptText
+ * @param {Lang} lang
+ * @param {string} [seedKey]
+ * @returns {string[]}
+ */
+export function pickFiveWords(piece, promptText, lang, seedKey = '') {
+    const pool = dealingPool(piece, promptText, lang);
 
     if (pool.length <= SMUGGLE.wordCount) {
         return pool.map((c) => c.display);
