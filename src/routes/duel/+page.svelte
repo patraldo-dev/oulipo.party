@@ -6,7 +6,7 @@
      it for the player, fewer for her. She then rewrites her piece without
      every word locked today — the consequence shown, never the verdict. The
      points, the purse and the side bets are an older layer, kept behind the
-     Advanced door. The Siege (/siege) shares the writing space, the word
+     Advanced door. Siege (/siege) shares the writing space, the word
      picker and her rewrite with it. -->
 <script>
     import { onMount } from 'svelte';

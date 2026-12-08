@@ -57,7 +57,7 @@ export const HIT = 1;
 export const MISS = -1;
 
 /**
- * The Duel's older layer, the points (kept behind the page's Advanced door
+ * Duel's older layer, the points (kept behind the page's Advanced door
  * since 2026-12-02). Hits only — a miss costs nothing but its slot. No limit
  * on how many words may be sent, and the pay falls in inverse proportion: a
  * hit pays the pot divided by the words sent. The pot is the piece itself —

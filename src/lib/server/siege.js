@@ -1,5 +1,5 @@
 // src/lib/server/siege.js
-// The Siege.
+// Siege.
 //
 // A room is entered with a code, and keeps that code from day to day. Each
 // day it has one round. Everyone who opens the room that day is counted in

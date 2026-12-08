@@ -1,5 +1,5 @@
 <!-- src/routes/siege/+page.svelte
-     The Siege's door: shows any active rooms the member already belongs to
+     Siege's door: shows any active rooms the member already belongs to
      (with code, status, one-tap Open, Copy code, and Leave), lets them start
      a new room, or enter one by typing a code or pasting a Siege link. -->
 <script>

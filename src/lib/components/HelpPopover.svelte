@@ -1,7 +1,7 @@
 <!-- src/lib/components/HelpPopover.svelte
      The ? button in the upper menu bar. Opens an emerging floating card with
      the rules and gameplay for whichever game the reader is currently on
-     (Smuggle on /, The Duel on /duel, The Siege on /siege, the room game on
+     (Smuggle on /, Duel on /duel, Siege on /siege, the room game on
      /sneakle). Supports both
      gentle mouse hover on desktop and click-to-pin everywhere, with Escape
      and outside-click dismissal. -->

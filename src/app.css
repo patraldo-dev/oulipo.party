@@ -1370,12 +1370,13 @@ html[data-theme='dark'] .game-page {
    Writing-first front door & Smuggle
    ══════════════════════════════════════════════════════════════════════ */
 
-/* Positioned, so the arch of ink can be drawn over it. */
+/* Positioned, so the arch of ink can be drawn over it. It opens, like a game's
+   own page, on the row of cards. */
 .front-stage {
   position: relative;
   max-width: 720px;
   margin: 0 auto;
-  padding: clamp(2rem, 5vw, 3.5rem) 1.25rem 2rem;
+  padding: 2.25rem 1.25rem 2rem;
 }
 
 .paper-stage {
@@ -1977,13 +1978,13 @@ html[data-theme='dark'] .smuggle-standing b.ahead {
 .game-page .other-games {
   margin-bottom: 1.75rem;
 }
-.other-label {
-  margin: 0 0 0.75rem;
-  font-size: 0.76rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
+/* The front page's column is narrower, for reading; its row stands as wide as
+   on a game's own page, so the first card keeps its left margin from page to
+   page. */
+@media (min-width: 561px) {
+  .front-stage .other-row {
+    margin-inline: -1.25rem;
+  }
 }
 .other-row {
   display: grid;
@@ -2049,10 +2050,12 @@ html[data-theme='dark'] .quiet-game.sneak {
   font-weight: 800;
   color: var(--text);
 }
-/* Four cards share the row, so a second line wraps rather than being cut short. */
+/* Four cards share the row, so a second line wraps rather than being cut short;
+   every card keeps room for two, so the names sit on one line across the row. */
 .quiet-meta small {
   font-size: 0.8rem;
   line-height: 1.25;
+  min-height: 2.5em;
   color: var(--text-muted);
 }
 
@@ -2164,9 +2167,6 @@ html[data-theme='dark'] .quiet-game.sneak {
   .game-page .other-games {
     margin-bottom: 1.5rem;
   }
-  .other-label {
-    margin-bottom: 0.75rem;
-  }
   .other-row {
     grid-template-columns: none;
     grid-auto-flow: column;
@@ -2200,6 +2200,7 @@ html[data-theme='dark'] .quiet-game.sneak {
   }
   .quiet-meta small {
     font-size: 0.72rem;
+    min-height: 0;
   }
   .quiet-meta small.idle {
     display: none;

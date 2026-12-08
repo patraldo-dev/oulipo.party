@@ -3,7 +3,7 @@
      the page in large editorial serif ending in an ellipsis, five target words
      sit quietly below it and light up green live as you weave them into an
      open paper-like editor, and Gulliver reads your finished piece blind to
-     spot which words were planted. The Duel and The Siege sit calmly in a
+     spot which words were planted. Duel and Siege sit calmly in a
      secondary shelf below the canvas. -->
 <script>
     import { onMount, tick } from 'svelte';
@@ -406,7 +406,7 @@
 </svelte:head>
 
 <div class="front-stage" bind:this={stage}>
-    <GameCards active="smuggle" status={lines} label landing={landed} />
+    <GameCards active="smuggle" status={lines} landing={landed} />
 
     {#if swoosh}
         <svg class="ink-swoosh" viewBox="0 0 {swoosh.w} {swoosh.h}" preserveAspectRatio="xMinYMin meet" aria-hidden="true">

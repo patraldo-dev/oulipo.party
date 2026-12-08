@@ -1,7 +1,7 @@
 <!-- src/lib/components/WritingSpace.svelte
      The box a piece is written in. Kept in the browser as it is written, so a
      closed tab or a lost connection never costs a piece; filled from a file
-     by button, picker or drop; growing with its text. The Duel and the Siege
+     by button, picker or drop; growing with its text. Duel and the Siege
      both use it. What a game takes from the piece is the page's to decide
      (src/lib/piece.js); the box only holds it. -->
 <script>

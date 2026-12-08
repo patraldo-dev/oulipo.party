@@ -1,6 +1,6 @@
 <!-- src/lib/components/GameCards.svelte
      The four games as a row of cards, across the top of every page: Smuggle,
-     The Duel, The Siege and Sneakle. The page's own game stands first, at the
+     Duel, Siege and Sneakle. The page's own game stands first, at the
      left margin, and breathes a soft light of its colour; the others follow
      in a fixed order. On a phone the row scrolls sideways instead of wrapping.
 
@@ -16,17 +16,16 @@
     /**
      * `active` is the game whose page this is. `status` holds, for each game,
      * the line that says what is going on there (the front page works these
-     * out); a game with no entry shows what it is. `label` puts a heading
-     * over the row. `landing` is the moment something arrives in the page's
-     * own card: it blooms once before settling to its breathing.
+     * out); a game with no entry shows what it is. `landing` is the moment
+     * something arrives in the page's own card: it blooms once before
+     * settling to its breathing.
      * @type {{
      *   active: Game,
      *   status?: Partial<Record<Game, string>>,
-     *   label?: boolean,
      *   landing?: boolean
      * }}
      */
-    let { active, status = {}, label = false, landing = false } = $props();
+    let { active, status = {}, landing = false } = $props();
 
     /** The games in their standing order: each page starts the row at its own. */
     const GAMES = /** @type {{ id: Game, href: string, title: string, short: string }[]} */ ([
@@ -43,8 +42,9 @@
     });
 </script>
 
+<!-- No heading over the row: everything on the site is a game, so the cards
+     simply stand there. The nav keeps its name for those who hear the page. -->
 <div class="other-games">
-    {#if label}<p class="other-label">{$t('hub.title')}</p>{/if}
     <nav class="other-row" aria-label={$t('hub.title')}>
         {#each ordered as game (game.id)}
             {@const mine = game.id === active}

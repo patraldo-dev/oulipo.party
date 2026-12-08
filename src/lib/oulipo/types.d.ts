@@ -221,7 +221,7 @@ export interface BoardRow {
     rounds: number;
 }
 
-// ── The Siege ──────────────────────────────────────────────────────────
+// ── Siege ──────────────────────────────────────────────────────────
 
 /** What a sent word was beside its hit or miss. A hit only one player sent is
  *  original; a hit every player sent is unanimous; a word among the prompt's

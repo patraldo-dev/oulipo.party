@@ -1,4 +1,4 @@
-// The Siege's server flow: node --test tests/siege.test.js
+// Siege's server flow: node --test tests/siege.test.js
 // A room, its players, a day's round and her rewrite, end to end on SQLite.
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -10,9 +10,9 @@
 
     /** Editorial pastel tiles paired with crisp ink-black glyphs. */
     const TILES = {
-        /** The Duel: periwinkle blue. */
+        /** Duel: periwinkle blue. */
         duel: ['#9ec2ff', '#121212'],
-        /** The Siege: warm coral. */
+        /** Siege: warm coral. */
         siege: ['#f0a198', '#121212'],
         /** The room game where each player hides their own words: dusty lilac. */
         sneak: ['#cbb2e8', '#121212'],

@@ -1,6 +1,6 @@
 // src/lib/piece.js
 // What a game takes from a player's piece. Pure, and the same in the browser
-// and in tests. The Duel and the Siege both draw on it; the writing space
+// and in tests. Duel and the Siege both draw on it; the writing space
 // (src/lib/components/WritingSpace.svelte) only holds the piece.
 import { analyze, countWords, defaultPolicy } from '#lib/oulipo/engine.js';
 import { DUEL } from '#lib/oulipo/duel-rules.js';

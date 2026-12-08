@@ -1,7 +1,7 @@
 // src/lib/server/guest-claim.js
 // Move everything an anonymous visitor played under their guest cookie onto
 // their real member account when they sign in or sign up on the same browser.
-// Covers all four games (Smuggle, The Duel, The Siege, Sneakle) without duplicating
+// Covers all four games (Smuggle, Duel, Siege, Sneakle) without duplicating
 // free purse seeds or breaking already-scored rooms.
 /** @typedef {import('#lib/oulipo/types.js').Db} Db */
 
