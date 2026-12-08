@@ -7,6 +7,7 @@
     import { goto } from '$app/navigation';
     import { page } from '$app/state';
     import { fill, t } from '#lib/i18n/index.js';
+    import GameCards from '#lib/components/GameCards.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import { SNEAK, isCode, normalizeCode } from '#lib/oulipo/sneak-rules.js';
     import { post } from '#lib/api.js';
@@ -116,6 +117,8 @@
 </svelte:head>
 
 <div class="game-page">
+    <GameCards active="sneak" />
+
     <header class="head">
         <GameIcon icon="sneak" size={96} />
         <div>

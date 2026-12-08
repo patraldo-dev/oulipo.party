@@ -11,6 +11,7 @@
 <script>
     import { onMount } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
+    import GameCards from '#lib/components/GameCards.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import MarkedPiece from '#lib/components/MarkedPiece.svelte';
     import ExchangeStrip from '#lib/components/ExchangeStrip.svelte';
@@ -402,6 +403,8 @@
 </svelte:head>
 
 <div class="game-page">
+    <GameCards active="duel" />
+
     <header class="head">
         <GameIcon icon="duel" size={96} />
         <div>

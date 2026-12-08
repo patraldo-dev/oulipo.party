@@ -4,7 +4,7 @@
      * simple glyph drawn as geometry, so it stays crisp from a phone up to
      * the hero. Decorative unless a label is given: the heading beside it
      * says what it is.
-     * @type {{ icon: 'duel' | 'siege' | 'sneak' | 'prompt' | 'write' | 'send' | 'score' | 'sappho' | 'board' | 'coin', size?: number, label?: string }}
+     * @type {{ icon: 'duel' | 'siege' | 'sneak' | 'smuggle' | 'prompt' | 'write' | 'send' | 'score' | 'sappho' | 'board' | 'coin', size?: number, label?: string }}
      */
     let { icon, size = 40, label = '' } = $props();
 
@@ -16,6 +16,8 @@
         siege: ['#f0a198', '#121212'],
         /** The room game where each player hides their own words: dusty lilac. */
         sneak: ['#cbb2e8', '#121212'],
+        /** Smuggle: a page of writing with one word slipping out of line. Seafoam-mint. */
+        smuggle: ['#b5e0d5', '#121212'],
         /** Today's prompt: Spelling Bee butter-gold. */
         prompt: ['#f7da21', '#121212'],
         /** Your piece: Strands seafoam-mint. */
@@ -68,6 +70,13 @@
             <circle cx="39" cy="46" r="2.1" fill="currentColor" />
             <circle cx="46" cy="46" r="2.1" fill="currentColor" />
             <circle cx="53" cy="46" r="2.1" fill="currentColor" />
+        {:else if icon === 'smuggle'}
+            <rect x="11" y="8" width="42" height="48" rx="7" fill="currentColor" />
+            <rect x="18.5" y="17" width="27" height="4.6" rx="2.3" fill={background} />
+            <rect x="18.5" y="26.2" width="13.5" height="4.6" rx="2.3" fill={background} />
+            <rect x="36" y="24.4" width="10" height="4.6" rx="2.3" fill={background} transform="rotate(-18 41 26.7)" />
+            <rect x="18.5" y="35" width="21" height="4.6" rx="2.3" fill={background} />
+            <rect x="18.5" y="43.8" width="15" height="4.6" rx="2.3" fill={background} />
         {:else if icon === 'sneak'}
             <!-- A piece of prose as word bars, and a magnifier going over it. -->
             <rect x="6" y="11" width="43" height="31" rx="7" fill="currentColor" />

@@ -14,12 +14,15 @@
      *   delay?: number,
      *   step?: number,
      *   maxCascadeMs?: number,
-     *   trailingEllipsis?: boolean
+     *   trailingEllipsis?: boolean,
+     *   ondone?: () => void
      * }}
      */
-    let { text = '', delay = 0, step = 18, maxCascadeMs = 1400, trailingEllipsis = false } = $props();
+    let { text = '', delay = 0, step = 18, maxCascadeMs = 1400, trailingEllipsis = false, ondone } = $props();
 
     let go = $state(false);
+    /** How many marks have settled; the last one tells the page. */
+    let settled = 0;
 
     /** @param {AnimationEvent} event */
     function settle(event) {
@@ -28,6 +31,8 @@
         el.style.filter = 'none';
         el.style.transform = 'none';
         el.style.opacity = '1';
+        settled += 1;
+        if (settled >= parsed.total + (trailingEllipsis ? 1 : 0)) ondone?.();
     }
 
     // Words with each one's starting letter index, so the cascade flows evenly

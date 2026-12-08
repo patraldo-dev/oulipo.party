@@ -8,6 +8,7 @@
 <script>
     import { onMount, tick } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
+    import GameCards from '#lib/components/GameCards.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import InkText from '#lib/components/InkText.svelte';
     import SmugglePiece from '#lib/components/SmugglePiece.svelte';
@@ -55,6 +56,116 @@
 
     let day = $state(initial.smuggle);
     let entry = $state(initial.entry);
+
+    /** What is going on in each game today; empty where nothing is. */
+    const lines = $derived({
+        smuggle: entry ? $t('hub.smuggle_done') : '',
+        duel: data.duel?.decided
+            ? fill($t(data.duel.winner === 'you' ? 'hub.duel_verdict_you' : 'hub.duel_verdict_him'), {
+                  mine: data.duel.mine,
+                  his: data.duel.his
+              })
+            : data.duel
+              ? fill($t('hub.duel_ongoing'), { mine: data.duel.mine, his: data.duel.his })
+              : '',
+        siege: data.siege && data.siege.open > 0 ? fill($t('hub.siege_open'), { n: data.siege.open }) : '',
+        sneak:
+            data.sneak && data.sneak.waiting > 0
+                ? fill($t('hub.sneak_waiting'), { n: data.sneak.waiting })
+                : data.sneak && data.sneak.open > 0
+                  ? fill($t('hub.sneak_open'), { n: data.sneak.open })
+                  : ''
+    });
+
+    /** The page, over which the arch of ink is drawn. @type {HTMLElement | null} */
+    let stage = $state(null);
+    /**
+     * How much ink the arch carries along its length, measured from the last
+     * mark of the stimulus to the card: a spark where it leaves the text, a
+     * faint trail across the lines, and a full stroke in the open.
+     * @type {{ at: number, opacity: number }[]}
+     */
+    const INK_FADE = [
+        { at: 0, opacity: 0.6 },
+        { at: 0.06, opacity: 0.12 },
+        { at: 0.4, opacity: 0.08 },
+        { at: 0.9, opacity: 0.9 },
+        { at: 1, opacity: 0.94 }
+    ];
+    /** The same fade for the ink and for its light. @type {{ id: string, tone: string }[]} */
+    const GRADS = [
+        { id: 'smuggle-ink', tone: 'grad-ink' },
+        { id: 'smuggle-glow', tone: 'grad-glow' }
+    ];
+    /**
+     * The arch of ink, once the stimulus has finished inking: where it goes,
+     * in the page's own measures. Null when none is drawn.
+     * @type {{ d: string, w: number, h: number, from: [number, number], to: [number, number] } | null}
+     */
+    let swoosh = $state(null);
+    /** True once the ink has landed in the page's own card. */
+    let landed = $state(false);
+
+    /**
+     * The stimulus's last mark sends an arch of ink up into the card of the
+     * game being played: out of the text, over the open margin under the
+     * cards, and into the card from below.
+     */
+    function inkLanded() {
+        const card = stage?.querySelector('.quiet-game.active');
+        const tail = stage?.querySelector('.paper-prompt .ink-text .tail');
+        if (!stage || !card || !tail) return;
+        const box = stage.getBoundingClientRect();
+        const from = tail.getBoundingClientRect();
+        const to = card.getBoundingClientRect();
+        const w = box.width;
+        const h = box.height;
+        const sx = from.right - box.left + 2;
+        const sy = from.top - box.top + from.height * 0.6;
+        const ex = to.left - box.left + to.width * 0.68;
+        const ey = to.bottom - box.top - 1;
+        const rise = sy - ey;
+        // Two strokes of one arch. Out of the text toward the open side and up
+        // to the margin just under the cards (a faint trail: it crosses the
+        // lines), then left along that margin and, in a quarter turn, up into
+        // the card from below.
+        const r = Math.min(34, Math.max(14, rise * 0.12));
+        const ax = ex + r;
+        const ay = ey + r;
+        const lead = Math.max(10, (w - 24 - sx) * 0.4);
+        const k = 0.5523;
+        /** @param {number} value */
+        const n = (value) => value.toFixed(1);
+        const d =
+            `M ${n(sx)} ${n(sy)} C ${n(sx + lead)} ${n(sy - rise * 0.62)}, ${n(ax + (sx - ax) * 0.5)} ${n(ay)}, ${n(ax)} ${n(ay)} ` +
+            `C ${n(ax + r - k * r)} ${n(ay)}, ${n(ex)} ${n(ey + k * r)}, ${n(ex)} ${n(ey)}`;
+        swoosh = { d, w, h, from: [sx, sy], to: [ex, ey] };
+        landed = false;
+    }
+
+    // The arch draws itself once, lands, and fades.
+    $effect(() => {
+        if (!swoosh || !stage) return;
+        const svg = stage.querySelector('.ink-swoosh');
+        if (!svg) return;
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            landed = true;
+            swoosh = null;
+            return;
+        }
+        const paths = [...svg.querySelectorAll('path')];
+        const draw = paths.map((path) => path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 780, easing: 'cubic-bezier(0.55, 0.06, 0.35, 1)', fill: 'forwards' }));
+        const glow = svg.querySelector('.glow')?.animate([{ opacity: 0 }, { opacity: 0.5 }], { duration: 520, fill: 'forwards' });
+        const fade = paths.map((path) => path.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 560, delay: 960, easing: 'ease-out', fill: 'forwards' }));
+        const land = window.setTimeout(() => (landed = true), 720);
+        const gone = window.setTimeout(() => (swoosh = null), 1560);
+        return () => {
+            for (const animation of [...draw, ...fade]) animation.cancel();
+            glow?.cancel();
+            window.clearTimeout(land);
+            window.clearTimeout(gone);
+        };
+    });
     let board = $state(initial.board);
 
     const storageKey = $derived(`oulipo.party:smuggle:${lang}:${day?.date ?? initial.today}`);
@@ -294,64 +405,32 @@
     <title>oulipo.party — {$t('smuggle.title')}</title>
 </svelte:head>
 
-<div class="front-stage">
-    <!-- ── The games, across the top: Smuggle is the page itself; the others stay one tap away ── -->
-    <aside class="other-games" aria-label={$t('hub.other_games')}>
-        <p class="other-label">{$t('hub.other_games')}</p>
-        <div class="other-row">
-            <a class="quiet-game duel" href="/duel">
-                <GameIcon icon="duel" size={26} />
-                <span class="quiet-meta">
-                    <strong>{$t('duel.title')}</strong>
-                    <small class:idle={!data.duel}>
-                        {#if data.duel?.decided}
-                            {fill($t(data.duel.winner === 'you' ? 'hub.duel_verdict_you' : 'hub.duel_verdict_him'), {
-                                mine: data.duel.mine,
-                                his: data.duel.his
-                            })}
-                        {:else if data.duel}
-                            {fill($t('hub.duel_ongoing'), { mine: data.duel.mine, his: data.duel.his })}
-                        {:else}
-                            {$t('hub.duel_short')}
-                        {/if}
-                    </small>
-                </span>
-                <span class="quiet-arrow" aria-hidden="true">→</span>
-            </a>
+<div class="front-stage" bind:this={stage}>
+    <GameCards active="smuggle" status={lines} label landing={landed} />
 
-            <a class="quiet-game siege" href="/siege">
-                <GameIcon icon="siege" size={26} />
-                <span class="quiet-meta">
-                    <strong>{$t('hub.siege_title')}</strong>
-                    <small class:idle={!(data.siege && data.siege.open > 0)}>
-                        {#if data.siege && data.siege.open > 0}
-                            {fill($t('hub.siege_open'), { n: data.siege.open })}
-                        {:else}
-                            {$t('hub.siege_short')}
-                        {/if}
-                    </small>
-                </span>
-                <span class="quiet-arrow" aria-hidden="true">→</span>
-            </a>
-
-            <a class="quiet-game sneak" href="/sneakle">
-                <GameIcon icon="sneak" size={26} />
-                <span class="quiet-meta">
-                    <strong>{$t('hub.sneak_title')}</strong>
-                    <small class:idle={!(data.sneak && (data.sneak.waiting > 0 || data.sneak.open > 0))}>
-                        {#if data.sneak && data.sneak.waiting > 0}
-                            {fill($t('hub.sneak_waiting'), { n: data.sneak.waiting })}
-                        {:else if data.sneak && data.sneak.open > 0}
-                            {fill($t('hub.sneak_open'), { n: data.sneak.open })}
-                        {:else}
-                            {$t('hub.sneak_short')}
-                        {/if}
-                    </small>
-                </span>
-                <span class="quiet-arrow" aria-hidden="true">→</span>
-            </a>
-        </div>
-    </aside>
+    {#if swoosh}
+        <svg class="ink-swoosh" viewBox="0 0 {swoosh.w} {swoosh.h}" preserveAspectRatio="xMinYMin meet" aria-hidden="true">
+            <defs>
+                {#each GRADS as grad (grad.id)}
+                    <linearGradient
+                        id={grad.id}
+                        class={grad.tone}
+                        gradientUnits="userSpaceOnUse"
+                        x1={swoosh.from[0]}
+                        y1={swoosh.from[1]}
+                        x2={swoosh.to[0]}
+                        y2={swoosh.to[1]}
+                    >
+                        {#each INK_FADE as stop (stop.at)}
+                            <stop offset={stop.at} stop-color="currentColor" stop-opacity={stop.opacity} />
+                        {/each}
+                    </linearGradient>
+                {/each}
+            </defs>
+            <path class="glow" d={swoosh.d} pathLength="1" stroke="url(#smuggle-glow)" />
+            <path class="ink" d={swoosh.d} pathLength="1" stroke="url(#smuggle-ink)" />
+        </svg>
+    {/if}
     {#if entry}
         <!-- ── Reveal stage: today's Smuggle is scored ── -->
         <section class="smuggle-reveal">
@@ -478,7 +557,7 @@
             <!-- Clicking the opening line puts the pen straight onto the page below. -->
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
             <h1 class="paper-prompt" onclick={() => editor?.focus()}>
-                <InkText text={leadPrompt(day.prompt)} step={18} trailingEllipsis />
+                <InkText text={leadPrompt(day.prompt)} step={18} trailingEllipsis ondone={inkLanded} />
             </h1>
 
             <div class="smuggle-bar">

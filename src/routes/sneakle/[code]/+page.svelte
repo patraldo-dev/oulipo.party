@@ -7,6 +7,7 @@
     import { onMount } from 'svelte';
     import { goto } from '$app/navigation';
     import { fill, t } from '#lib/i18n/index.js';
+    import GameCards from '#lib/components/GameCards.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import ReadablePiece from '#lib/components/ReadablePiece.svelte';
     import SneakPiece from '#lib/components/SneakPiece.svelte';
@@ -344,6 +345,8 @@
 </svelte:head>
 
 <div class="game-page">
+    <GameCards active="sneak" />
+
     <header class="head">
         <GameIcon icon="sneak" size={96} />
         <div>
