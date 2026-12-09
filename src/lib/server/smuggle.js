@@ -21,6 +21,7 @@ import { generateDraft } from './oulipo-sappho.js';
 import { SAPPHO_MODEL } from './sappho-persona.js';
 import { detectiveGuess, detectiveReaction } from './smuggle-gulliver.js';
 import { sniffWords } from './sniffer.js';
+import { oneWrites } from './once.js';
 
 export const smuggleDay = getToday;
 
@@ -73,7 +74,8 @@ export function readSmuggleDay(db, day, locale) {
 
 /**
  * Read today's Smuggle puzzle, or generate and cache it once per (day, locale).
- * The unique index settles concurrent first-of-day requests cleanly.
+ * One request writes it and the others wait (once.js); the unique index
+ * would settle a collision all the same.
  *
  * @param {Db} db
  * @param {Engine | null | undefined} ai
@@ -87,44 +89,51 @@ export async function ensureSmuggleDay(db, ai, day, locale) {
     if (existing) return existing;
     if (!ai) throw new DuelError(503, 'no_engine');
 
-    let promptText;
-    try {
-        promptText = await writePrompt(ai, locale);
-    } catch (error) {
-        throw new DuelError(503, 'prompt_failed', error instanceof Error ? error.message : String(error));
-    }
+    // Whoever asks first writes the day; anyone who arrives meanwhile waits for
+    // that writing instead of ordering another (once.js).
+    return oneWrites(db, `smuggle:${day}:${locale}`, {
+        isDone: () => readSmuggleDay(db, day, locale),
+        write: async () => {
+            let promptText;
+            try {
+                promptText = await writePrompt(ai, locale);
+            } catch (error) {
+                throw new DuelError(503, 'prompt_failed', error instanceof Error ? error.message : String(error));
+            }
 
-    let gulliverPiece;
-    try {
-        gulliverPiece = await generateDraft(ai, locale, promptText);
-    } catch (error) {
-        throw new DuelError(503, 'draft_failed', error instanceof Error ? error.message : String(error));
-    }
+            let gulliverPiece;
+            try {
+                gulliverPiece = await generateDraft(ai, locale, promptText);
+            } catch (error) {
+                throw new DuelError(503, 'draft_failed', error instanceof Error ? error.message : String(error));
+            }
 
-    const words = pickFiveWords(gulliverPiece, promptText, locale, `${day}:${locale}`);
-    if (words.length < SMUGGLE.wordCount) {
-        throw new DuelError(503, 'draft_failed', 'too few distinctive words in draft');
-    }
+            const words = pickFiveWords(gulliverPiece, promptText, locale, `${day}:${locale}`);
+            if (words.length < SMUGGLE.wordCount) {
+                throw new DuelError(503, 'draft_failed', 'too few distinctive words in draft');
+            }
 
-    const id = crypto.randomUUID();
-    try {
-        await db
-            .prepare(
-                'INSERT INTO smuggle_days (id, locale, smuggle_date, prompt_text, gulliver_piece, words, model) ' +
-                    'VALUES (?, ?, ?, ?, ?, ?, ?)'
-            )
-            .bind(id, locale, day, promptText, gulliverPiece, JSON.stringify(words), SAPPHO_MODEL)
-            .run();
-    } catch (error) {
-        // Two visitors warmed the day at the same moment: the winning row is today's puzzle.
-        const winner = await readSmuggleDay(db, day, locale);
-        if (winner) return winner;
-        throw error;
-    }
+            const id = crypto.randomUUID();
+            try {
+                await db
+                    .prepare(
+                        'INSERT INTO smuggle_days (id, locale, smuggle_date, prompt_text, gulliver_piece, words, model) ' +
+                            'VALUES (?, ?, ?, ?, ?, ?, ?)'
+                    )
+                    .bind(id, locale, day, promptText, gulliverPiece, JSON.stringify(words), SAPPHO_MODEL)
+                    .run();
+            } catch (error) {
+                // Another writing got there first: the row that won is today's puzzle.
+                const winner = await readSmuggleDay(db, day, locale);
+                if (winner) return winner;
+                throw error;
+            }
 
-    const created = await readSmuggleDay(db, day, locale);
-    if (!created) throw new DuelError(500, 'server_error');
-    return created;
+            const created = await readSmuggleDay(db, day, locale);
+            if (!created) throw new DuelError(500, 'server_error');
+            return created;
+        }
+    });
 }
 
 /**

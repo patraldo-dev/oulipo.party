@@ -5,6 +5,7 @@
 // the visitor creates an account or signs in).
 import { json } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
+import { gulliver } from '#lib/server/budget.js';
 import { getSmuggleBoard, smuggleDay, submitSmuggle } from '#lib/server/smuggle.js';
 import { rejectCrossOrigin, resolvePlayer } from '../../_player.js';
 import { fail, readJson } from '../../_respond.js';
@@ -20,9 +21,10 @@ export async function POST(event) {
     const day = smuggleDay();
     const player = resolvePlayer(event);
     const anonymousIpHash = await player.addressKey(day, 'smuggle');
+    const ai = gulliver(event.locals, env.AI, env);
 
     try {
-        const entry = await submitSmuggle(event.locals.db, env.AI, {
+        const entry = await submitSmuggle(event.locals.db, ai, {
             userId: player.userId,
             locale: event.locals.locale,
             day,
@@ -34,6 +36,6 @@ export async function POST(event) {
         });
         return json({ entry, board, anonymous: player.anonymous });
     } catch (error) {
-        return fail(error, 'smuggle submit');
+        return fail(error, 'smuggle submit', ai);
     }
 }

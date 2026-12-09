@@ -7,6 +7,7 @@ interface __BaseEnv_Env {
 	AI: Ai;
 	ASSETS: Fetcher;
 	BETTER_AUTH_URL: "https://staging.oulipo.party" | "https://oulipo.party";
+	AI_DAILY_CEILING: "15000";
 	EMAIL_FROM: "oulipo.party (staging) <staging@oulipo.party>" | "oulipo.party <noreply@oulipo.party>";
 	GOOGLE_CLIENT_ID: "935787532460-ontb8nl83kv1uce52tige0ceidnm62d.apps.googleusercontent.com";
 	GITHUB_CLIENT_ID: "Ov23liiPv6DX5DfTr9tN";
@@ -19,6 +20,7 @@ declare namespace Cloudflare {
 		AI: Ai;
 		ASSETS: Fetcher;
 		BETTER_AUTH_URL: "https://staging.oulipo.party";
+		AI_DAILY_CEILING: "15000";
 		EMAIL_FROM: "oulipo.party (staging) <staging@oulipo.party>";
 		GOOGLE_CLIENT_ID: "935787532460-ontb8nl83kv1uce52tige0ceidnm62d.apps.googleusercontent.com";
 		GITHUB_CLIENT_ID: "Ov23liiPv6DX5DfTr9tN";
@@ -31,7 +33,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "BETTER_AUTH_URL" | "EMAIL_FROM" | "GOOGLE_CLIENT_ID" | "GITHUB_CLIENT_ID" | "DISCORD_CLIENT_ID">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "BETTER_AUTH_URL" | "AI_DAILY_CEILING" | "EMAIL_FROM" | "GOOGLE_CLIENT_ID" | "GITHUB_CLIENT_ID" | "DISCORD_CLIENT_ID">> {}
 }
 declare module "*.txt" {
 	const value: string;

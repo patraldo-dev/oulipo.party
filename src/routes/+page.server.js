@@ -9,6 +9,7 @@ import { readGuestId } from '#lib/server/guest.js';
 import { duelDay, readDayDuel } from '#lib/server/oulipo-duel.js';
 import { siegeStatus } from '#lib/server/siege.js';
 import { sneakStatus } from '#lib/server/sneak.js';
+import { vanishStatus } from '#lib/server/vanish.js';
 import {
     getSmuggleBoard,
     publicDayView,
@@ -37,6 +38,8 @@ export async function load({ locals, cookies }) {
     let siege = null;
     /** @type {{ open: number, waiting: number } | null} */
     let sneak = null;
+    /** @type {{ cleared: number, total: number } | null} */
+    let vanish = null;
 
     try {
         const guestId = readGuestId(cookies);
@@ -50,6 +53,7 @@ export async function load({ locals, cookies }) {
             duel = d.rounds ? d : null;
             siege = await siegeStatus(locals.db, activeId, day);
             sneak = await sneakStatus(locals.db, activeId, day);
+            vanish = await vanishStatus(locals.db, activeId, day, locals.locale);
         }
 
         board = await getSmuggleBoard(locals.db, locals.locale, day, { userId: locals.user?.id ?? null });
@@ -57,5 +61,5 @@ export async function load({ locals, cookies }) {
         console.error('[home] load failed:', error instanceof Error ? error.message : error);
     }
 
-    return { ...base, smuggle, entry, board, duel, siege, sneak };
+    return { ...base, smuggle, entry, board, duel, siege, sneak, vanish };
 }

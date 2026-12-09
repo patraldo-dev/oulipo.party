@@ -19,6 +19,7 @@
 
     /** What the server's error codes mean to a player. @type {Record<string, string>} */
     const ERROR_KEYS = {
+        ai_ceiling: 'ai.resting',
         too_many_starts: 'siege.too_many',
         too_many_rooms: 'siege.too_many_rooms',
         room_full: 'siege.room_full',

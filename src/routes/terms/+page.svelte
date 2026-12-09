@@ -23,6 +23,7 @@
             <li>{@html $t('legal.terms.li2a')}</li>
             <li>{@html $t('legal.terms.li2b')}</li>
             <li>{@html $t('legal.terms.li2k')}</li>
+            <li>{@html $t('legal.terms.li2v')}</li>
             <li>{@html $t('legal.terms.li2c')}</li>
         </ul>
     </section>

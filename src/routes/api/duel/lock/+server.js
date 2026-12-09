@@ -3,6 +3,7 @@
 // signed-in members and anonymous guests alike.
 import { json } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
+import { gulliver } from '#lib/server/budget.js';
 import { duelDay, lockDuel } from '#lib/server/oulipo-duel.js';
 import { rejectCrossOrigin, resolvePlayer } from '../../_player.js';
 import { fail, readJson } from '../../_respond.js';
@@ -15,9 +16,10 @@ export async function POST(event) {
     if (!body || typeof body !== 'object') return json({ error: 'story_missing' }, { status: 400 });
     const day = duelDay();
     const player = resolvePlayer(event);
+    const ai = gulliver(event.locals, env.AI, env);
     try {
         const addressKey = await player.addressKey(day, 'duel');
-        const view = await lockDuel(event.locals.db, env.AI, {
+        const view = await lockDuel(event.locals.db, ai, {
             userId: player.userId,
             locale: event.locals.locale,
             day,
@@ -27,6 +29,6 @@ export async function POST(event) {
         });
         return json(view);
     } catch (error) {
-        return fail(error, 'duel lock');
+        return fail(error, 'duel lock', ai);
     }
 }

@@ -4,7 +4,7 @@
      * simple glyph drawn as geometry, so it stays crisp from a phone up to
      * the hero. Decorative unless a label is given: the heading beside it
      * says what it is.
-     * @type {{ icon: 'duel' | 'siege' | 'sneak' | 'smuggle' | 'prompt' | 'write' | 'send' | 'score' | 'sappho' | 'board' | 'coin', size?: number, label?: string }}
+     * @type {{ icon: 'duel' | 'siege' | 'sneak' | 'smuggle' | 'vanish' | 'prompt' | 'write' | 'send' | 'score' | 'sappho' | 'board' | 'coin', size?: number, label?: string }}
      */
     let { icon, size = 40, label = '' } = $props();
 
@@ -18,6 +18,8 @@
         sneak: ['#cbb2e8', '#121212'],
         /** Smuggle: a page of writing with one word slipping out of line. Seafoam-mint. */
         smuggle: ['#b5e0d5', '#121212'],
+        /** Vanish: a banned letter struck clean through. Spelling Bee butter-gold. */
+        vanish: ['#f7da21', '#121212'],
         /** Today's prompt: Spelling Bee butter-gold. */
         prompt: ['#f7da21', '#121212'],
         /** Your piece: Strands seafoam-mint. */
@@ -86,6 +88,17 @@
             <rect x="23" y="27.5" width="16" height="4.6" rx="2.3" fill={background} />
             <circle cx="43" cy="41" r="10.5" fill={background} stroke="currentColor" stroke-width="4" />
             <path d="M50.5 48.5 L58 56" stroke="currentColor" stroke-width="5" stroke-linecap="round" />
+        {:else if icon === 'vanish'}
+            <!-- A bold editorial E crossed clean out: the lipogram's signature mark. -->
+            <path
+                d="M21 15 H45 M21 15 V49 M21 32 H40 M21 49 H45"
+                stroke="currentColor"
+                stroke-width="6.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+            />
+            <path d="M13 51 L51 13" stroke={background} stroke-width="9.5" stroke-linecap="round" />
+            <path d="M13 51 L51 13" stroke="currentColor" stroke-width="4.8" stroke-linecap="round" />
         {:else if icon === 'prompt'}
             <path d="M32 9 C34.6 25 39 29.4 55 32 C39 34.6 34.6 39 32 55 C29.4 39 25 34.6 9 32 C25 29.4 29.4 25 32 9 Z" fill="currentColor" />
         {:else if icon === 'write'}
@@ -117,6 +130,7 @@
         align-items: center;
         justify-content: center;
         flex: none;
+        padding: 0;
         vertical-align: middle;
         box-shadow: inset 0 -0.08em 0 rgba(0, 0, 0, 0.1);
     }

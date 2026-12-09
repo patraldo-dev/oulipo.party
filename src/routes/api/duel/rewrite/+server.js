@@ -3,6 +3,7 @@
 // signed-in members and anonymous guests who own the round.
 import { json } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
+import { gulliver } from '#lib/server/budget.js';
 import { readGuestId } from '#lib/server/guest.js';
 import { duelDay, rewriteDuel } from '#lib/server/oulipo-duel.js';
 import { rejectCrossOrigin } from '../../_player.js';
@@ -16,10 +17,11 @@ export async function POST({ locals, cookies, request, url }) {
     if (!userId) return json({ error: 'no_round' }, { status: 404 });
     const body = (await readJson(request)) ?? {};
     const roundId = typeof body.roundId === 'string' && body.roundId ? body.roundId : null;
+    const ai = gulliver(locals, env.AI, env);
     try {
-        const view = await rewriteDuel(locals.db, env.AI, { userId, day: duelDay(), roundId });
+        const view = await rewriteDuel(locals.db, ai, { userId, day: duelDay(), roundId });
         return json(view);
     } catch (error) {
-        return fail(error, 'duel rewrite');
+        return fail(error, 'duel rewrite', ai);
     }
 }

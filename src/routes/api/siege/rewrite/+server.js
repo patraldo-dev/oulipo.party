@@ -3,6 +3,7 @@
 // guests in the room.
 import { json } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
+import { gulliver } from '#lib/server/budget.js';
 import { readGuestId } from '#lib/server/guest.js';
 import { rewriteSiege } from '#lib/server/siege.js';
 import { rejectCrossOrigin } from '../../_player.js';
@@ -16,16 +17,17 @@ export async function POST({ locals, cookies, request, url }) {
     if (!userId) return json({ error: 'not_a_member' }, { status: 403 });
     const body = await readJson(request);
     const code = /** @type {Record<string, unknown>} */ (body)?.code;
+    const ai = gulliver(locals, env.AI, env);
     try {
         const day = /** @type {Record<string, unknown>} */ (body)?.date;
         return json(
-            await rewriteSiege(locals.db, env.AI, {
+            await rewriteSiege(locals.db, ai, {
                 userId,
                 code,
                 day: typeof day === 'string' && day ? day : undefined
             })
         );
     } catch (error) {
-        return fail(error, 'siege rewrite');
+        return fail(error, 'siege rewrite', ai);
     }
 }

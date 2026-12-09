@@ -20,6 +20,7 @@
 
 import { isLang } from '#lib/oulipo/engine.js';
 import { responseText } from './oulipo-sappho.js';
+import { oneWrites } from './once.js';
 
 export const PROMPT_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
 
@@ -287,18 +288,29 @@ export async function ensurePrompt(db, ai, locale, day) {
         return { id: String(existing.id), prompt_text: String(existing.prompt_text) };
     }
     if (!ai) throw new PromptError('no_engine', 'no model to write the prompt');
-    const promptText = await writePrompt(ai, locale);
-    const id = crypto.randomUUID();
-    try {
-        await db
-            .prepare('INSERT INTO daily_prompts (id, locale, prompt_date, prompt_text, model) VALUES (?, ?, ?, ?, ?)')
-            .bind(id, locale, day, promptText, PROMPT_MODEL)
-            .run();
-    } catch (error) {
-        // Two players asked at once: the prompt that won the race is the day's.
-        const winner = await readPrompt(db, day, locale);
-        if (winner) return { id: String(winner.id), prompt_text: String(winner.prompt_text) };
-        throw error;
-    }
-    return { id, prompt_text: promptText };
+
+    // Whoever asks first writes the day's prompt; anyone who arrives meanwhile
+    // waits for that writing instead of ordering another (once.js).
+    return oneWrites(db, `prompt:${day}:${locale}`, {
+        isDone: async () => {
+            const row = await readPrompt(db, day, locale);
+            return row ? { id: String(row.id), prompt_text: String(row.prompt_text) } : null;
+        },
+        write: async () => {
+            const promptText = await writePrompt(ai, locale);
+            const id = crypto.randomUUID();
+            try {
+                await db
+                    .prepare('INSERT INTO daily_prompts (id, locale, prompt_date, prompt_text, model) VALUES (?, ?, ?, ?, ?)')
+                    .bind(id, locale, day, promptText, PROMPT_MODEL)
+                    .run();
+            } catch (error) {
+                // Another writing got there first: the prompt that won is the day's.
+                const winner = await readPrompt(db, day, locale);
+                if (winner) return { id: String(winner.id), prompt_text: String(winner.prompt_text) };
+                throw error;
+            }
+            return { id, prompt_text: promptText };
+        }
+    });
 }

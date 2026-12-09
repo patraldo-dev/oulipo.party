@@ -8,7 +8,7 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"build": {
-		"command": "node node_modules/vite/bin/vite.js build"
+		"command": "node node_modules/vite/bin/vite.js build && node scripts/with-scheduled.mjs"
 	},
 	"name": "oulipo-party",
 	"main": ".svelte-kit/cloudflare/_worker.js",
@@ -32,11 +32,18 @@
 	"ai": {
 		"binding": "AI"
 	},
+	// The site's day turns at midnight in Mexico City (src/lib/server/day.js),
+	// which is 06:00 UTC all year. A few minutes after that the Worker asks
+	// itself to write the new day's pages (scripts/with-scheduled.mjs).
+	"triggers": { "crons": ["7 6 * * *"] },
 	// Transactional mail (sign-up verification, password reset) goes through
 	// Cloudflare's Email Sending from this domain. No key: the binding is it.
 	"send_email": [{ "name": "EMAIL" }],
 	"vars": {
 		"BETTER_AUTH_URL": "https://oulipo.party",
+		// What Gulliver may write in a day, in Workers AI Neurons
+		// (src/lib/server/budget.js): about 5 cents past the day's free allowance.
+		"AI_DAILY_CEILING": "15000",
 		"EMAIL_FROM": "oulipo.party <noreply@oulipo.party>",
 		// A provider is offered only when its id and its secret are both set
 		// (the secrets are set apart, see the note above). Google and Discord
@@ -66,9 +73,11 @@
 			"ai": {
 				"binding": "AI"
 			},
+			"triggers": { "crons": ["7 6 * * *"] },
 			"send_email": [{ "name": "EMAIL" }],
 			"vars": {
 				"BETTER_AUTH_URL": "https://staging.oulipo.party",
+				"AI_DAILY_CEILING": "15000",
 				"EMAIL_FROM": "oulipo.party (staging) <staging@oulipo.party>",
 				"GOOGLE_CLIENT_ID": "186062141805-lf9fif4ktut2f4go8d0s3sbl5u64gcfu.apps.googleusercontent.com",
 				"GITHUB_CLIENT_ID": "Ov23liTQGQ6p1K2KnSyF",

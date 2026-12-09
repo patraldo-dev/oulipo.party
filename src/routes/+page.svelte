@@ -14,6 +14,7 @@
     import SmugglePiece from '#lib/components/SmugglePiece.svelte';
     import { post } from '#lib/api.js';
     import { IMPORT_TYPES, readPieceFile } from '#lib/import-text.js';
+    import { archOfInk } from '#lib/oulipo/arch.js';
     import {
         SMUGGLE,
         checkSubmission,
@@ -43,6 +44,7 @@
 
     /** @type {Record<string, string>} */
     const ERROR_KEYS = {
+        ai_ceiling: 'ai.resting',
         story_missing: 'smuggle.too_short',
         story_too_short: 'smuggle.too_short',
         story_too_long: 'smuggle.too_long',
@@ -74,6 +76,12 @@
                 ? fill($t('hub.sneak_waiting'), { n: data.sneak.waiting })
                 : data.sneak && data.sneak.open > 0
                   ? fill($t('hub.sneak_open'), { n: data.sneak.open })
+                  : '',
+        vanish:
+            data.vanish && data.vanish.cleared >= data.vanish.total
+                ? $t('hub.vanish_done')
+                : data.vanish && data.vanish.cleared > 0
+                  ? fill($t('hub.vanish_progress'), { n: data.vanish.cleared, total: data.vanish.total })
                   : ''
     });
 
@@ -82,25 +90,39 @@
     /**
      * How much ink the arch carries along its length, measured from the last
      * mark of the stimulus to the card: a spark where it leaves the text, a
-     * faint trail across the lines, and a full stroke in the open.
-     * @type {{ at: number, opacity: number }[]}
+     * faint trail across the lines, and a full stroke in the open. A bow has
+     * no open margin to run in: it crosses the lines all the way, and a trail
+     * as faint as that would vanish before it had shown its curve. So its
+     * trail keeps ink in proportion to how much of the shape is the bow.
+     * @param {number} bow
+     * @returns {{ at: number, opacity: number }[]}
      */
-    const INK_FADE = [
-        { at: 0, opacity: 0.6 },
-        { at: 0.06, opacity: 0.12 },
-        { at: 0.4, opacity: 0.08 },
-        { at: 0.9, opacity: 0.9 },
-        { at: 1, opacity: 0.94 }
-    ];
+    function inkFade(bow) {
+        return [
+            { at: 0, opacity: 0.6 },
+            { at: 0.06, opacity: 0.12 + 0.18 * bow },
+            { at: 0.4, opacity: 0.08 + 0.34 * bow },
+            { at: 0.9, opacity: 0.9 },
+            { at: 1, opacity: 0.94 }
+        ];
+    }
     /** The same fade for the ink and for its light. @type {{ id: string, tone: string }[]} */
     const GRADS = [
         { id: 'smuggle-ink', tone: 'grad-ink' },
         { id: 'smuggle-glow', tone: 'grad-glow' }
     ];
     /**
-     * The arch of ink, once the stimulus has finished inking: where it goes,
-     * in the page's own measures. Null when none is drawn.
-     * @type {{ d: string, w: number, h: number, from: [number, number], to: [number, number] } | null}
+     * The arch of ink, once the stimulus has finished inking: where it goes
+     * and how much ink it carries, in the page's own measures. Null when
+     * none is drawn.
+     * @type {{
+     *   d: string,
+     *   w: number,
+     *   h: number,
+     *   from: [number, number],
+     *   to: [number, number],
+     *   fade: { at: number, opacity: number }[]
+     * } | null}
      */
     let swoosh = $state(null);
     /** True once the ink has landed in the page's own card. */
@@ -109,7 +131,9 @@
     /**
      * The stimulus's last mark sends an arch of ink up into the card of the
      * game being played: out of the text, over the open margin under the
-     * cards, and into the card from below.
+     * cards, and into the card from below — or, from a mark almost under the
+     * card, one bow out into the open and back up into it. The shape is
+     * worked out in `archOfInk`; this only measures the page.
      */
     function inkLanded() {
         const card = stage?.querySelector('.quiet-game.active');
@@ -122,24 +146,18 @@
         const h = box.height;
         const sx = from.right - box.left + 2;
         const sy = from.top - box.top + from.height * 0.6;
-        const ex = to.left - box.left + to.width * 0.68;
-        const ey = to.bottom - box.top - 1;
-        const rise = sy - ey;
-        // Two strokes of one arch. Out of the text toward the open side and up
-        // to the margin just under the cards (a faint trail: it crosses the
-        // lines), then left along that margin and, in a quarter turn, up into
-        // the card from below.
-        const r = Math.min(34, Math.max(14, rise * 0.12));
-        const ax = ex + r;
-        const ay = ey + r;
-        const lead = Math.max(10, (w - 24 - sx) * 0.4);
-        const k = 0.5523;
-        /** @param {number} value */
-        const n = (value) => value.toFixed(1);
-        const d =
-            `M ${n(sx)} ${n(sy)} C ${n(sx + lead)} ${n(sy - rise * 0.62)}, ${n(ax + (sx - ax) * 0.5)} ${n(ay)}, ${n(ax)} ${n(ay)} ` +
-            `C ${n(ax + r - k * r)} ${n(ay)}, ${n(ex)} ${n(ey + k * r)}, ${n(ex)} ${n(ey)}`;
-        swoosh = { d, w, h, from: [sx, sy], to: [ex, ey] };
+        const arch = archOfInk({
+            mark: [sx, sy],
+            card: { left: to.left - box.left, width: to.width, bottom: to.bottom - box.top },
+            stageWidth: w,
+            // How much of the window lies free to each side of the mark, short
+            // of a 24 px margin: a bow opens into it.
+            room: {
+                left: box.left + sx - 24,
+                right: document.documentElement.clientWidth - (box.left + sx) - 24
+            }
+        });
+        swoosh = { d: arch.d, w, h, from: [sx, sy], to: arch.lands, fade: inkFade(arch.bow) };
         landed = false;
     }
 
@@ -421,7 +439,7 @@
                         x2={swoosh.to[0]}
                         y2={swoosh.to[1]}
                     >
-                        {#each INK_FADE as stop (stop.at)}
+                        {#each swoosh.fade as stop (stop.at)}
                             <stop offset={stop.at} stop-color="currentColor" stop-opacity={stop.opacity} />
                         {/each}
                     </linearGradient>

@@ -429,3 +429,25 @@ export interface SneakBoardRow {
     caught: number;
     rooms: number;
 }
+
+// ── Vanish ─────────────────────────────────────────────────────────────
+
+/** One cleared Vanish lipogram step (1, 2, or 3) for a day and language. */
+export interface VanishEntryView {
+    id: string;
+    date: string;
+    locale: Lang;
+    step: number;
+    letter: string;
+    story: string;
+    wordCount: number;
+}
+
+/** One member's standing on today's Vanish board. */
+export interface VanishBoardRow {
+    id: string;
+    mine: boolean;
+    name: string;
+    steps: number;
+    totalWords: number;
+}

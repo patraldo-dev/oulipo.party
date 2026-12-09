@@ -44,6 +44,7 @@
 
     /** What the server's error codes mean to a player. @type {Record<string, string>} */
     const ERROR_KEYS = {
+        ai_ceiling: 'ai.resting',
         story_missing: 'duel.too_short',
         story_too_short: 'duel.too_short',
         story_too_long: 'duel.too_long',

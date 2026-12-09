@@ -10,6 +10,7 @@
     import { fill, t } from '#lib/i18n/index.js';
     import { DUEL } from '#lib/oulipo/duel-rules.js';
     import { SMUGGLE } from '#lib/oulipo/smuggle-rules.js';
+    import { VANISH } from '#lib/oulipo/vanish-rules.js';
 
     let pinned = $state(false);
     let hovered = $state(false);
@@ -26,6 +27,7 @@
         if (path.startsWith('/duel')) return 'duel';
         if (path.startsWith('/siege')) return 'siege';
         if (path.startsWith('/sneakle')) return 'sneak';
+        if (path.startsWith('/vanish')) return 'vanish';
         return 'smuggle';
     });
 
@@ -112,6 +114,8 @@
                         {$t('siege.how_title')}
                     {:else if mode === 'sneak'}
                         {$t('sneak.how_title')}
+                    {:else if mode === 'vanish'}
+                        {$t('vanish.how_title')}
                     {:else}
                         {$t('smuggle.how_title')}
                     {/if}
@@ -143,6 +147,14 @@
                     <li><span class="step s3">3</span><p>{$t('sneak.rule_3')}</p></li>
                 </ol>
                 <p class="help-note">{$t('sneak.rule_note')}</p>
+            {:else if mode === 'vanish'}
+                <p class="help-lead">{$t('vanish.tagline')}</p>
+                <ol class="steps">
+                    <li><span class="step s1">1</span><p>{$t('vanish.rule_1')}</p></li>
+                    <li><span class="step s2">2</span><p>{fill($t('vanish.rule_2'), { min: VANISH.minWords, max: VANISH.maxWords })}</p></li>
+                    <li><span class="step s3">3</span><p>{$t('vanish.rule_3')}</p></li>
+                </ol>
+                <p class="help-note">{$t('vanish.rule_note')}</p>
             {:else}
                 <p class="help-lead">{$t('smuggle.tagline')}</p>
                 <ol class="steps">
