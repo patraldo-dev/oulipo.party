@@ -1,5 +1,6 @@
 {
   "site.description": "Un juego diario para quienes escriben: ata a Gulliver, palabra por palabra.",
+  "site.image_alt": "Una página de oulipo.party, con sus juegos Smuggle, Sneakle, Vanish, Duel y Siege.",
   "nav.signin": "Iniciar sesión",
   "nav.signup": "Crear una cuenta",
   "nav.account": "Cuenta",

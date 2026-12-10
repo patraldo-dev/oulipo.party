@@ -1,5 +1,6 @@
 <script>
     import '../app.css';
+    import { page } from '$app/state';
     import { setLocale, t } from '#lib/i18n/index.js';
     import HelpPopover from '#lib/components/HelpPopover.svelte';
     /** @type {{ data: import('./$types').LayoutData, children?: import('svelte').Snippet }} */
@@ -34,12 +35,31 @@
         document.documentElement.setAttribute('data-theme', next);
         document.cookie = `theme=${next}; path=/; max-age=31536000; samesite=lax`;
     }
+
+    // What a link to a game's page shows where it is shared: a still of that
+    // page's first screen, in the language the page is read in (static/og,
+    // made from the site by scripts/og-cards.mjs).
+    /** @type {Record<string, string>} */
+    const CARDS = { '/': 'smuggle', '/sneakle': 'sneakle', '/vanish': 'vanish', '/duel': 'duel', '/siege': 'siege' };
+    /** @type {Record<string, string>} */
+    const PLACES = { en: 'en_US', es: 'es_MX', fr: 'fr_CA' };
+    const card = $derived(CARDS[page.route.id ?? ''] ?? null);
 </script>
 
 <svelte:head>
     <meta name="description" content={$t('site.description')} />
     <meta property="og:site_name" content="oulipo.party" />
+    <meta property="og:type" content="website" />
     <meta property="og:description" content={$t('site.description')} />
+    <meta property="og:locale" content={PLACES[data.locale]} />
+    {#if card}
+        <meta property="og:image" content="{page.url.origin}/og/{card}-{data.locale}.png" />
+        <meta property="og:image:type" content="image/png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content={$t('site.image_alt')} />
+        <meta name="twitter:card" content="summary_large_image" />
+    {/if}
     <meta name="theme-color" content="#ffffff" />
 </svelte:head>
 
