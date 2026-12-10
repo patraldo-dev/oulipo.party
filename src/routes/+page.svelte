@@ -1,16 +1,17 @@
 <!-- src/routes/+page.svelte
-     Writing-first landing page powered by Smuggle: today's stimulus inks onto
-     the page in large editorial serif ending in an ellipsis, five target words
-     sit quietly below it and light up green live as you weave them into an
-     open paper-like editor, and Gulliver reads your finished piece blind to
-     spot which words were planted. Duel and Siege sit calmly in a
-     secondary shelf below the canvas. -->
+     Writing-first landing page powered by Smuggle: the game's name is written
+     by hand above the page while today's stimulus inks onto it in large
+     editorial serif ending in an ellipsis, five target words sit quietly below
+     it and light up green live as you weave them into an open paper-like
+     editor, and Gulliver reads your finished piece blind to spot which words
+     were planted. The other games sit as cards across the top of the page. -->
 <script>
     import { onMount, tick } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
     import GameCards from '#lib/components/GameCards.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import InkText from '#lib/components/InkText.svelte';
+    import InkHand from '#lib/components/InkHand.svelte';
     import SmugglePiece from '#lib/components/SmugglePiece.svelte';
     import { post } from '#lib/api.js';
     import { IMPORT_TYPES, readPieceFile } from '#lib/import-text.js';
@@ -112,9 +113,9 @@
         { id: 'smuggle-glow', tone: 'grad-glow' }
     ];
     /**
-     * The arch of ink, once the stimulus has finished inking: where it goes
-     * and how much ink it carries, in the page's own measures. Null when
-     * none is drawn.
+     * The arch of ink, once the name is written and the stimulus has finished
+     * inking: where it goes and how much ink it carries, in the page's own
+     * measures. Null when none is drawn.
      * @type {{
      *   d: string,
      *   w: number,
@@ -127,25 +128,29 @@
     let swoosh = $state(null);
     /** True once the ink has landed in the page's own card. */
     let landed = $state(false);
+    /** True once the game's name has been written on this visit to the page. */
+    let nameSeen = $state(false);
 
     /**
-     * The stimulus's last mark sends an arch of ink up into the card of the
-     * game being played: out of the text, over the open margin under the
-     * cards, and into the card from below — or, from a mark almost under the
-     * card, one bow out into the open and back up into it. The shape is
-     * worked out in `archOfInk`; this only measures the page.
+     * Once the game's name is written and the stimulus has finished inking,
+     * the ink leaves the last stroke of the name and goes up into the card
+     * of the game being played: along under the cards and into the card from
+     * below. It never crosses the prompt. The shape is worked out in
+     * `archOfInk`; this only measures the page.
      */
     function inkLanded() {
         const card = stage?.querySelector('.quiet-game.active');
-        const tail = stage?.querySelector('.paper-prompt .ink-text .tail');
-        if (!stage || !card || !tail) return;
+        const hand = stage?.querySelector('.paper-hand .hand');
+        if (!stage || !card || !hand) return;
         const box = stage.getBoundingClientRect();
-        const from = tail.getBoundingClientRect();
+        const from = hand.getBoundingClientRect();
         const to = card.getBoundingClientRect();
         const w = box.width;
         const h = box.height;
-        const sx = from.right - box.left + 2;
-        const sy = from.top - box.top + from.height * 0.6;
+        // The end of the last stroke: just inside the right edge of the
+        // written name, at the height of its small letters.
+        const sx = from.right - box.left - from.width * 0.04;
+        const sy = from.top - box.top + from.height * 0.58;
         const arch = archOfInk({
             mark: [sx, sy],
             card: { left: to.left - box.left, width: to.width, bottom: to.bottom - box.top },
@@ -159,6 +164,13 @@
         });
         swoosh = { d: arch.d, w, h, from: [sx, sy], to: arch.lands, fade: inkFade(arch.bow) };
         landed = false;
+    }
+
+    // The name has been written on this visit to the page: the writing stage
+    // then shows it as it stands instead of writing it a second time.
+    function nameWritten() {
+        nameSeen = true;
+        inkLanded();
     }
 
     // The arch draws itself once, lands, and fades.
@@ -452,6 +464,8 @@
     {#if entry}
         <!-- ── Reveal stage: today's Smuggle is scored ── -->
         <section class="smuggle-reveal">
+            <InkHand text="Smuggle" tag="p" write={false} />
+
             <p class="paper-date">{formatDay(entry.date)}</p>
 
             <header class="reveal-hero">
@@ -549,8 +563,10 @@
             </section>
         </section>
     {:else if !day}
-        <!-- ── First visitor of a fresh day: Gulliver sets the page ── -->
+        <!-- ── First visitor of a fresh day: the name is written while Gulliver sets the page ── -->
         <section class="paper-stage paper-loading">
+            <InkHand text="Smuggle" onwritten={nameWritten} />
+
             <p class="paper-date">{formatDay(initial.today)}</p>
             {#if busy === 'prepare'}
                 <p class="paper-waiting"><span class="dot" aria-hidden="true"></span>{$t('smuggle.preparing')}</p>
@@ -570,13 +586,16 @@
             ondragleave={() => (dragging = false)}
             ondrop={onDrop}
         >
+            <!-- The page's name is written while the opening line inks in beneath it. -->
+            <InkHand text="Smuggle" write={!nameSeen} />
+
             <p class="paper-date">{formatDay(day.date)}</p>
 
             <!-- Clicking the opening line puts the pen straight onto the page below. -->
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-            <h1 class="paper-prompt" onclick={() => editor?.focus()}>
+            <p class="paper-prompt" onclick={() => editor?.focus()}>
                 <InkText text={leadPrompt(day.prompt)} step={18} trailingEllipsis ondone={inkLanded} />
-            </h1>
+            </p>
 
             <div class="smuggle-bar">
                 <p class="smuggle-cue">{$t('smuggle.cue')}</p>

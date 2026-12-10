@@ -1,6 +1,4 @@
-// Tests for the arch of ink on the front page (arch.js): where it leaves the
-// text and where it lands, and the two shapes it takes — the arch for a mark
-// far from its landing, the bow for a mark almost under it.
+// Tests for the arch of ink on the front page (arch.js): where it leaves the,// written name and where it lands, and the two shapes it takes — the arch for a,// name's end far from its landing, the bow for one almost under it.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -147,9 +145,9 @@ describe('arch of ink: the bow', () => {
     });
 });
 
-describe('arch of ink: the arch, as it was before the bow', () => {
-    /** The page's own drawing before the bow existed, for a mark far from its landing. */
-    function before(sx, sy, card, w) {
+describe('arch of ink: the arch', () => {
+    /** The arch written out in full, for a mark far from its landing. */
+    function archInFull(sx, sy, card, w) {
         const ey = card.bottom - 1;
         const rise = sy - ey;
         const k = 0.5523;
@@ -164,7 +162,7 @@ describe('arch of ink: the arch, as it was before the bow', () => {
         const ax = ex + side * r;
         const ay = ey + r;
         const lead = Math.max(10, (w - 24 - sx) * 0.4);
-        const out = side === 1 ? lead : Math.min(lead, 24);
+        const out = side === 1 ? Math.min(lead, Math.max(24, rise * 1.2)) : Math.min(lead, 24);
         const handle = Math.max(12, Math.abs(sx - ax) * 0.5);
         /** @param {number} value */
         const n = (value) => value.toFixed(1);
@@ -174,7 +172,7 @@ describe('arch of ink: the arch, as it was before the bow', () => {
         );
     }
 
-    it('draws a mark far from its landing exactly as before, and keeps the bow out of it', () => {
+    it('is the same shape for every mark far from its landing, with no bow in it', () => {
         for (const page of [DESKTOP, PHONE]) {
             for (let x = 10; x < page.stageWidth; x += 9) {
                 for (const y of [130, 240, 420]) {
@@ -182,9 +180,20 @@ describe('arch of ink: the arch, as it was before the bow', () => {
                     const travel = Math.abs(x - arch.lands[0]);
                     if (travel / (y - page.card.bottom + 1) < 0.4) continue;
                     assert.equal(arch.bow, 0);
-                    assert.equal(arch.d, before(x, y, page.card, page.stageWidth));
+                    assert.equal(arch.d, archInFull(x, y, page.card, page.stageWidth));
                 }
             }
+        }
+    });
+
+    it('sweeps out from a mark close under the cards no further than it rises', () => {
+        // A name written just under the row: its end lies a short way below the card and to the right of the landing.
+        for (const rise of [30, 45, 60, 90, 140]) {
+            const mark = /** @type {[number, number]} */ ([DESKTOP.card.left + DESKTOP.card.width + 30 + rise, DESKTOP.card.bottom + rise]);
+            const arch = archOfInk({ mark, ...DESKTOP });
+            const n = /** @type {number[]} */ (numbers(arch.d));
+            assert.ok(Math.sign(n[0] - arch.lands[0]) === 1, `a mark to the right of the landing, ${rise}px under the card`);
+            assert.ok(n[2] - n[0] <= Math.max(24, (rise + 1) * 1.2) + 0.1, `${rise}px under the card it sweeps out ${(n[2] - n[0]).toFixed(1)}px`);
         }
     });
 

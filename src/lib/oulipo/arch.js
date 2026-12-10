@@ -1,18 +1,19 @@
 // src/lib/oulipo/arch.js
-// The arch of ink on the front page: the path the ink takes from the last mark
-// of the stimulus up into the card of the game being played. Pure geometry, so
-// that the page only measures and draws, and the shape can be tried on its own.
+// The arch of ink on the front page: the path the ink takes from the last
+// stroke of the game's written name up into that game's card. Pure geometry,
+// so that the page only measures and draws, and the shape can be tried on its
+// own.
 //
-// When the mark is far from where the ink lands, the arch is two strokes: out
-// of the text toward the open side and up to the margin just under the cards
-// (a faint trail: it crosses the lines), then along that margin and, in a
-// quarter turn, up into the card from below. A mark almost under the landing
-// has no room for that sweep, and a straight line through the text reads as a
-// rule rather than a stroke: there the ink bows outward instead, opening
-// toward the mark's side of the landing, and rises into the card in one
-// curve. Between the two, the turn into the card is as much of its quarter
-// circle as the arch has left, and the stroke arrives at it along the line
-// the turn starts in, so that the ink never has a kink.
+// The name is written just under the row of cards, so the climb is short. When
+// the name's end lies well to one side of where the ink lands, the arch is two
+// strokes: up out of the letter toward the open side, then along under the
+// cards and, in a quarter turn, up into the card from below. A name whose end
+// lies almost under the landing has no room for that, and a straight line
+// reads as a rule rather than a stroke: there the ink bows outward instead,
+// opening toward the mark's side of the landing, and rises into the card in
+// one curve. Between the two, the turn into the card is as much of its quarter
+// circle as the arch has left, and the stroke arrives at it along the line the
+// turn starts in, so that the ink never has a kink.
 
 /** @typedef {{ left: number, width: number, bottom: number }} Card */
 
@@ -37,8 +38,9 @@ function climb(value, from, to) {
  *   stageWidth: number,
  *   room: { left: number, right: number }
  * }} place
- *   `mark` is just right of the last mark of the stimulus, at 60% of its
- *   height; `card` is the page's own game's card; both are counted from the
+ *   `mark` is the end of the last stroke of the written name, just inside its
+ *   right edge at the height of its small letters; `card` is the page's own
+ *   game's card; both are counted from the
  *   top left corner of the stage, and the card is the box it is drawn in (the
  *   page's own card is a little larger than the others). `room` is how much of
  *   the window lies free to each side of the mark, short of a 24 px margin.
@@ -68,10 +70,12 @@ export function archOfInk({ mark, card, stageWidth, room }) {
     const bow = 1 - climb(travel / Math.max(1, rise), 0.18, 0.4);
 
     // The arch. Out of the mark toward the open side when the ink travels
-    // left, and mostly straight up when it travels right.
+    // left, and mostly straight up when it travels right — and never further
+    // than the climb allows: a mark close under the cards does not sweep out
+    // further than it rises.
     const r = Math.min(34, Math.max(12, rise * 0.12), Math.max(9, travel - 16));
     const lead = Math.max(10, (stageWidth - 24 - sx) * 0.4);
-    const out = side === 1 ? lead : Math.min(lead, 24);
+    const out = side === 1 ? Math.min(lead, Math.max(24, rise * 1.2)) : Math.min(lead, 24);
     const handle = Math.max(12, Math.abs(sx - (ex + side * r)) * 0.5);
 
     // The bow. It opens toward the mark's side of the landing — about a fifth
