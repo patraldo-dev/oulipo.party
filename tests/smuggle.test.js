@@ -347,7 +347,7 @@ describe('smuggle server flow', () => {
         assert.equal(await claimAnonymousSmuggle(db, guest2, 'existing'), 0);
         assert.equal((await readSmuggleEntry(db, 'existing', '2026-12-03', 'en'))?.id, eliEntry.id);
 
-        // Exhaust the remaining IP slots (2 already used on ipHash, limit is 6) → 7th attempt returns terse 429 detective_failed.
+        // Exhaust the remaining slots of the address (2 already used on ipHash) → the attempt past the limit returns terse 429 detective_failed.
         for (let i = 3; i <= SMUGGLE.anonDailyIpLimit; i++) {
             await submitSmuggle(db, fakeAi([JSON.stringify({ guesses: ['compass'] }), 'Fell for compass.']), {
                 userId: `anon:${i}0000000-0000-4000-8000-000000000000`,

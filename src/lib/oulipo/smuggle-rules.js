@@ -18,7 +18,13 @@ export const SMUGGLE = Object.freeze({
     maxWords: 150,
     maxChars: 1500,
     boardSize: 20,
-    anonDailyIpLimit: 6
+    /**
+     * A guest's rounds a day from one address. Six were meant for one person
+     * who has not signed in; a table where everyone shares one address — a
+     * shop's, a café's — is one address. It is half Basta's because a round
+     * here asks more of the day's writing (2026-12-12).
+     */
+    anonDailyIpLimit: 30
 });
 
 /** Bland filler words we prefer not to deal when richer candidates exist. */
