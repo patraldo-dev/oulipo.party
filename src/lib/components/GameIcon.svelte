@@ -4,7 +4,7 @@
      * simple glyph drawn as geometry, so it stays crisp from a phone up to
      * the hero. Decorative unless a label is given: the heading beside it
      * says what it is.
-     * @type {{ icon: 'duel' | 'siege' | 'sneak' | 'smuggle' | 'vanish' | 'prompt' | 'write' | 'send' | 'score' | 'sappho' | 'board' | 'coin', size?: number, label?: string }}
+     * @type {{ icon: 'duel' | 'siege' | 'sneak' | 'smuggle' | 'vanish' | 'basta' | 'prompt' | 'write' | 'send' | 'score' | 'sappho' | 'board' | 'coin', size?: number, label?: string }}
      */
     let { icon, size = 40, label = '' } = $props();
 
@@ -20,6 +20,8 @@
         smuggle: ['#b5e0d5', '#121212'],
         /** Vanish: a banned letter struck clean through. Spelling Bee butter-gold. */
         vanish: ['#f7da21', '#121212'],
+        /** Basta: a sheet of ruled lines with its letter standing on it. Warm apricot. */
+        basta: ['#f5c182', '#121212'],
         /** Today's prompt: Spelling Bee butter-gold. */
         prompt: ['#f7da21', '#121212'],
         /** Your piece: Strands seafoam-mint. */
@@ -99,6 +101,19 @@
             />
             <path d="M13 51 L51 13" stroke={background} stroke-width="9.5" stroke-linecap="round" />
             <path d="M13 51 L51 13" stroke="currentColor" stroke-width="4.8" stroke-linecap="round" />
+        {:else if icon === 'basta'}
+            <!-- The paper sheet of a Basta round: its letter in the corner, the lines of the categories beside it. -->
+            <rect x="9" y="7" width="46" height="50" rx="8" fill="currentColor" />
+            <path
+                d="M19 17 V35 M19 17 H25 A4.5 4.5 0 0 1 25 26 H19 M19 26 H27 A4.5 4.5 0 0 1 27 35 H19"
+                stroke={background}
+                stroke-width="3.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+            />
+            <rect x="34" y="17.7" width="13" height="4" rx="2" fill={background} />
+            <rect x="34" y="25.7" width="10" height="4" rx="2" fill={background} />
+            <rect x="17.5" y="43" width="29.5" height="4" rx="2" fill={background} />
         {:else if icon === 'prompt'}
             <path d="M32 9 C34.6 25 39 29.4 55 32 C39 34.6 34.6 39 32 55 C29.4 39 25 34.6 9 32 C25 29.4 29.4 25 32 9 Z" fill="currentColor" />
         {:else if icon === 'write'}

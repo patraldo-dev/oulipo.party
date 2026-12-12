@@ -9,6 +9,15 @@
 export const SAPPHO_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
 
 /**
+ * The model Gulliver writes with where he has to think before he answers
+ * (the proofreader's, under the name it has here): a sheet of Basta where a
+ * letter may not appear or must come last. Asked quickly, SAPPHO_MODEL
+ * makes a word up to end with a letter and does not notice the one it was
+ * told to leave out; this one looks for words that already do as asked.
+ */
+export const THINKING_MODEL = '@cf/openai/gpt-oss-120b';
+
+/**
  * Gulliver's voice: everything but one sentence, then that sentence — how
  * long the piece should be. The daily length is the one he has always been
  * given; the round asks for a piece short enough to rewrite between passes.

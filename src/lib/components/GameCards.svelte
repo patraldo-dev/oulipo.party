@@ -1,8 +1,8 @@
 <!-- src/lib/components/GameCards.svelte
      The games as a row of cards, across the top of every page, in one standing
      order that never changes: Smuggle, the Sneakle it is practice for, Vanish,
-     then the two still being worked on, Duel and Siege. The page's own game
-     stays where it stands in that order, a little larger than the others and
+     then the three still being worked on, Duel, Siege and Basta. The page's own
+     game stays where it stands in that order, a little larger than the others and
      breathing a soft light of its colour, as the card a carousel has stopped
      at. A game still being worked on sits quieter in the row and is marked
      Beta, and can be played all the same.
@@ -18,7 +18,7 @@
     import { t } from '#lib/i18n/index.js';
     import GameIcon from './GameIcon.svelte';
 
-    /** @typedef {'smuggle' | 'sneak' | 'vanish' | 'duel' | 'siege'} Game */
+    /** @typedef {'smuggle' | 'sneak' | 'vanish' | 'duel' | 'siege' | 'basta'} Game */
 
     /**
      * `active` is the game whose page this is. `status` holds, for each game,
@@ -40,11 +40,12 @@
         { id: 'sneak', href: '/sneakle', title: 'hub.sneak_title', short: 'hub.sneak_short' },
         { id: 'vanish', href: '/vanish', title: 'hub.vanish_title', short: 'hub.vanish_short' },
         { id: 'duel', href: '/duel', title: 'duel.title', short: 'hub.duel_short' },
-        { id: 'siege', href: '/siege', title: 'hub.siege_title', short: 'hub.siege_short' }
+        { id: 'siege', href: '/siege', title: 'hub.siege_title', short: 'hub.siege_short' },
+        { id: 'basta', href: '/basta', title: 'hub.basta_title', short: 'hub.basta_short' }
     ]);
 
     /** The games still being worked on: quieter in the row, marked so, and playable. */
-    const BETA = new Set(/** @type {Game[]} */ (['duel', 'siege']));
+    const BETA = new Set(/** @type {Game[]} */ (['duel', 'siege', 'basta']));
 
     /**
      * Put a row too long to show all its cards at once in the place it rests:

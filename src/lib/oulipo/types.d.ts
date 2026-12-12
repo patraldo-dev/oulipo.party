@@ -451,3 +451,47 @@ export interface VanishBoardRow {
     steps: number;
     totalWords: number;
 }
+
+// ── Basta ──────────────────────────────────────────────────────────────
+
+/** One line of a closed Basta sheet: the answer, the verdict on it, and its points. */
+export interface BastaRowView {
+    id: string;
+    word: string;
+    /** Set by code where the answer was left blank, does not begin with the letter (or, in Al revés, end with it), holds a letter the variant forbids, is not the five letters Literario asks, or repeats another line of the sheet. */
+    fault: '' | 'blank' | 'not_letter' | 'not_end' | 'forbidden' | 'not_five' | 'repeated';
+    valid: boolean;
+    /** Why Gulliver did not let it stand; empty where it stands, and where code settled it. */
+    why: string;
+    /** How many others at the table wrote the same answer. */
+    others: number;
+    points: number;
+    /** What Gulliver wrote in this category; empty where he left it blank. */
+    gulliver: string;
+}
+
+/** A round of Basta closed on a day, in one language. */
+export interface BastaEntryView {
+    id: string;
+    date: string;
+    locale: Lang;
+    letter: string;
+    seconds: number;
+    score: number;
+    rows: BastaRowView[];
+    /** How many sat at the table besides the player: Gulliver, and up to seven who closed a round before. */
+    table: number;
+    /** The variant played: `classico`, or one of the second wall. */
+    variant: string;
+    /** The letter a round of this variant may not hold (Sin E); empty where any may. */
+    forbidden: string;
+}
+
+/** One member's standing on today's Basta board. */
+export interface BastaBoardRow {
+    id: string;
+    mine: boolean;
+    name: string;
+    score: number;
+    seconds: number;
+}

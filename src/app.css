@@ -39,6 +39,7 @@
   --sneak: #7b57a8;
   --smuggle: #3d8369;
   --vanish: #b38f00;
+  --basta: #b0661a;
   --hit: #3d8369;
   --miss: #c9524a;
   --spark: #f7da21;
@@ -78,6 +79,7 @@ html[data-theme='dark'] {
   --sneak: #cbb2e8;
   --smuggle: #89cbb9;
   --vanish: #f5d842;
+  --basta: #f5c182;
   --signature: #f3f3f0;
   --contrast-bg: #f3f3f0;
   --contrast-text: #121212;
@@ -2176,6 +2178,11 @@ html[data-theme='dark'] .smuggle-standing b.ahead {
   background: var(--bee-soft);
   border-color: rgba(179, 143, 0, 0.32);
 }
+/* Basta is still being worked on, so its card keeps the quiet ground of the
+   Beta games and takes its own colour only in its light. */
+.quiet-game.basta {
+  --tint: var(--basta);
+}
 html[data-theme='dark'] .quiet-game.smuggle {
   border-color: rgba(137, 203, 185, 0.3);
 }
@@ -2774,5 +2781,460 @@ html[data-theme='dark'] .slip-hit {
     width: 2.9rem;
     height: 2.9rem;
     font-size: 1.65rem;
+  }
+}
+
+/* ── Basta: the paper game of categories, once a day ───────────────────── */
+
+.basta-head {
+  align-items: center;
+  margin-bottom: 1.25rem;
+}
+.basta-date {
+  margin: 0 0 0.25rem;
+}
+.basta-stage {
+  margin-bottom: 1.75rem;
+  /* Once a round starts, the sheet is brought to the top of the screen where
+     it does not fit whole (it does not under the wall): with a little air
+     over the letter, not flush against the edge. */
+  scroll-margin-top: 0.75rem;
+}
+
+/* The day's letter on its tile of apricot, and what is happening under it. */
+.basta-banner {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.95rem;
+}
+.basta-tile {
+  width: 3.4rem;
+  height: 3.4rem;
+  border-radius: 13px;
+  background: #f5c182;
+  color: #121212;
+  font-family: var(--font-display);
+  font-size: 1.95rem;
+  font-weight: 900;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.12);
+}
+.basta-banner-text h2 {
+  margin: 0 0 0.2rem;
+  font-family: var(--font-heading);
+  font-size: clamp(1.18rem, 2.5vw, 1.4rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.basta-rule-line {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text-dim);
+  line-height: 1.45;
+}
+/* The clock, read from the deadline and not counted, in figures that stand still. */
+.basta-clock {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.basta-clock.low {
+  color: var(--miss);
+}
+
+/* The sheet: five ruled lines, a number, the category, and the answer. */
+.basta-sheet {
+  margin: 0 0 1.1rem;
+  padding: 0.3rem 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.basta-line {
+  display: grid;
+  grid-template-columns: 1.4rem minmax(6.25rem, 11rem) minmax(0, 1fr);
+  grid-template-areas:
+    'n category input'
+    'n category hint';
+  column-gap: 0.7rem;
+  row-gap: 0.12rem;
+  align-items: center;
+  padding: 0.5rem 0.35rem;
+  border-bottom: 1px dashed var(--border);
+}
+.basta-line:last-of-type {
+  border-bottom: none;
+}
+.basta-letter {
+  grid-area: n;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.basta-category {
+  grid-area: category;
+  font-family: var(--font-heading);
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.game-page input.basta-input {
+  grid-area: input;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0.52rem 0.72rem;
+  border-radius: 9px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-reading);
+  font-size: 1.12rem;
+  line-height: 1.3;
+  outline: none;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
+}
+.game-page input.basta-input:focus-visible {
+  outline: none;
+  border-color: var(--basta);
+  background: color-mix(in srgb, var(--basta) 8%, var(--surface));
+}
+.game-page input.basta-input:disabled {
+  background: var(--surface-raised);
+  color: var(--text-dim);
+  border-color: transparent;
+}
+/* An answer that breaks a rule the code can see is said so while it is typed. */
+.game-page input.basta-input.off {
+  border-color: var(--miss);
+}
+.basta-hint {
+  grid-area: hint;
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--miss);
+}
+.basta-stop {
+  width: 100%;
+  margin: 0.5rem 0 0.15rem;
+  padding: 0.8rem 1.2rem;
+  font-size: 1.15rem;
+}
+.basta-waiting {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--text-dim);
+}
+
+/* The closed round: what stood, what Gulliver and the table wrote, the points. */
+.basta-result {
+  margin-bottom: 1.5rem;
+}
+.basta-result-head {
+  display: flex;
+  align-items: center;
+  gap: 0.95rem;
+  margin-bottom: 1rem;
+}
+.basta-score {
+  margin: 0 0 0.15rem;
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.basta-meta {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-dim);
+}
+.basta-lines {
+  list-style: none;
+  margin: 0 0 1.15rem;
+  padding: 0.25rem 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.basta-lines li {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 8.5rem) minmax(0, 1fr) auto;
+  column-gap: 0.75rem;
+  row-gap: 0.22rem;
+  align-items: baseline;
+  padding: 0.62rem 0.2rem;
+  border-bottom: 1px dashed var(--border);
+}
+.basta-lines li:last-child {
+  border-bottom: none;
+}
+.basta-line-category {
+  font-family: var(--font-heading);
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+.basta-line-word {
+  font-family: var(--font-reading);
+  font-size: 1.14rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.basta-lines li.basta-fails .basta-line-word {
+  color: var(--text-muted);
+}
+.basta-line-said,
+.basta-line-table {
+  grid-column: 2;
+  font-size: 0.86rem;
+  color: var(--text-dim);
+}
+.basta-line-said {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.55rem;
+  align-items: baseline;
+}
+.basta-line-table {
+  color: var(--text-muted);
+}
+.basta-chip {
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+}
+.basta-chip.stands {
+  background: var(--mint-soft);
+  color: var(--hit);
+  border: 1px solid rgba(61, 131, 105, 0.3);
+}
+.basta-chip.fails {
+  background: var(--coral-soft);
+  color: var(--miss);
+  border: 1px solid rgba(199, 79, 71, 0.3);
+}
+.basta-line-points {
+  grid-column: 3;
+  grid-row: 1 / span 3;
+  align-self: center;
+  font-family: var(--font-heading);
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.basta-line-points.alone {
+  color: var(--hit);
+}
+
+/* ── The second wall: the variants as tiles ─────────────────────────────
+   Sisters of the cards in the row above (their border, their radius, and
+   Basta's colour where one is lit), with no heading over them. They wrap
+   onto as many lines as they need instead of scrolling, so every one of
+   them shows on a phone. */
+.basta-wall {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 1.5rem;
+}
+.basta-variant {
+  --tint: var(--basta);
+  display: grid;
+  gap: 0.16rem;
+  flex: 1 1 9.5rem;
+  max-width: 12rem;
+  min-width: 0;
+  padding: 0.55rem 0.8rem;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: inherit;
+  text-decoration: none;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    transform 0.15s;
+}
+.basta-variant strong {
+  font-family: var(--font-heading);
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.basta-variant small {
+  font-size: 0.75rem;
+  line-height: 1.24;
+  color: var(--text-muted);
+}
+a.basta-variant:hover,
+a.basta-variant:focus-visible {
+  border-color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 12%, var(--surface));
+  transform: translateY(-1px);
+}
+.basta-variant:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+/* The page's own variant: lit as the page's own card is, and still. */
+.basta-variant.active {
+  border-color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 15%, var(--surface));
+  cursor: default;
+}
+/* A variant already played today says its points. */
+.basta-variant.done:not(.active) {
+  border-color: color-mix(in srgb, var(--hit) 45%, var(--border));
+}
+.basta-variant.done small {
+  font-weight: 700;
+  color: var(--hit);
+}
+/* Still to come: greyed, and it opens nothing. */
+.basta-variant.soon {
+  opacity: 0.6;
+}
+
+/* While the clock runs in a variant, its rule stands where the letter's name
+   was (the tile says the letter). */
+.basta-banner-text .basta-rule-title {
+  font-size: clamp(0.98rem, 2.2vw, 1.08rem);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+/* The name of the variant over the closed round. */
+.basta-variant-name {
+  margin: 0 0 0.1rem;
+  font-family: var(--font-heading);
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--basta);
+}
+
+@media (max-width: 560px) {
+  .basta-tile {
+    width: 2.9rem;
+    height: 2.9rem;
+    font-size: 1.65rem;
+  }
+  /* The category stands over the answer, and the points keep the right edge. */
+  .basta-line {
+    grid-template-columns: 1.3rem minmax(0, 1fr);
+    grid-template-areas:
+      'n category'
+      'n input'
+      'n hint';
+    padding: 0.5rem 0.15rem;
+  }
+  .basta-category {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--text-dim);
+  }
+  /* A box tall enough for a thumb. */
+  .game-page input.basta-input {
+    min-height: 2.9rem;
+  }
+  /* While the clock runs the category stands beside the answer, and the five
+     lines fit between the top of the screen and a phone's keyboard: the letter
+     and the clock stay in view until the round closes. */
+  .basta-stage.live .basta-line {
+    grid-template-columns: 1.3rem minmax(4.6rem, 6.1rem) minmax(0, 1fr);
+    grid-template-areas:
+      'n category input'
+      'n category hint';
+    column-gap: 0.5rem;
+    align-items: center;
+    padding: 0.34rem 0.15rem;
+  }
+  .basta-stage.live .basta-category {
+    font-size: 0.78rem;
+    line-height: 1.2;
+  }
+  /* The closed round, a line under another, with the points keeping the right edge. */
+  .basta-lines li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'category points'
+      'word points'
+      'said points'
+      'table points';
+    row-gap: 0.2rem;
+    align-items: start;
+    padding: 0.7rem 0.1rem;
+  }
+  .basta-line-category,
+  .basta-line-word,
+  .basta-line-said,
+  .basta-line-table,
+  .basta-line-points {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .basta-line-category {
+    grid-area: category;
+  }
+  .basta-line-word {
+    grid-area: word;
+  }
+  .basta-line-said {
+    grid-area: said;
+  }
+  .basta-line-table {
+    grid-area: table;
+  }
+  .basta-line-points {
+    align-self: start;
+    padding-top: 0.1rem;
+  }
+  /* The wall on a phone: three tiles on a line, each its name, and a line
+     only where there is news (its points, or that it is still to come). */
+  .basta-wall {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.45rem;
+    margin-bottom: 1.25rem;
+  }
+  .basta-variant {
+    /* Room for a line of news, so that the rows of the wall are of one height. */
+    min-height: 3.2rem;
+    align-content: center;
+    padding: 0.5rem 0.6rem;
+    border-radius: 12px;
+  }
+  .basta-variant strong {
+    font-size: 0.84rem;
+    line-height: 1.15;
+  }
+  .basta-variant small {
+    font-size: 0.7rem;
+  }
+  .basta-variant small.idle {
+    display: none;
+  }
+  .basta-banner-text .basta-rule-title {
+    font-size: 0.98rem;
+  }
+  .basta-variant-name {
+    font-size: 0.74rem;
   }
 }

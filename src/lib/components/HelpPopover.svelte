@@ -2,12 +2,13 @@
      The ? button in the upper menu bar. Opens an emerging floating card with
      the rules and gameplay for whichever game the reader is currently on
      (Smuggle on /, Duel on /duel, Siege on /siege, the room game on
-     /sneakle). Supports both
+     /sneakle, Basta and each of its variants under /basta). Supports both
      gentle mouse hover on desktop and click-to-pin everywhere, with Escape
      and outside-click dismissal. -->
 <script>
     import { page } from '$app/state';
     import { fill, t } from '#lib/i18n/index.js';
+    import { BASTA, keyOf, namedVariant, secondsOf } from '#lib/oulipo/basta-rules.js';
     import { DUEL } from '#lib/oulipo/duel-rules.js';
     import { SMUGGLE } from '#lib/oulipo/smuggle-rules.js';
     import { VANISH } from '#lib/oulipo/vanish-rules.js';
@@ -28,8 +29,11 @@
         if (path.startsWith('/siege')) return 'siege';
         if (path.startsWith('/sneakle')) return 'sneak';
         if (path.startsWith('/vanish')) return 'vanish';
+        if (path.startsWith('/basta')) return 'basta';
         return 'smuggle';
     });
+    /** The variant of Basta whose page this is: /basta/sin-e is Sin E, and /basta the classic. Null on every other page. */
+    const bastaVariant = $derived(mode === 'basta' ? namedVariant(page.url.pathname.slice('/basta/'.length)) : null);
 
     function clearTimer() {
         if (hideTimer !== undefined) {
@@ -116,6 +120,10 @@
                         {$t('sneak.how_title')}
                     {:else if mode === 'vanish'}
                         {$t('vanish.how_title')}
+                    {:else if mode === 'basta'}
+                        {bastaVariant && bastaVariant.id !== 'classico'
+                            ? fill($t('basta.how_variant'), { variant: $t(bastaVariant.name) })
+                            : $t('basta.how_title')}
                     {:else}
                         {$t('smuggle.how_title')}
                     {/if}
@@ -155,6 +163,21 @@
                     <li><span class="step s3">3</span><p>{$t('vanish.rule_3')}</p></li>
                 </ol>
                 <p class="help-note">{$t('vanish.rule_note')}</p>
+            {:else if mode === 'basta'}
+                <p class="help-lead">{bastaVariant && bastaVariant.id !== 'classico' ? $t(bastaVariant.short ?? '') : $t('basta.tagline')}</p>
+                <ol class="steps">
+                    <li>
+                        <span class="step s1">1</span>
+                        <p>
+                            {bastaVariant && bastaVariant.id !== 'classico'
+                                ? fill($t(`basta.how_${keyOf(bastaVariant.id)}`), { seconds: secondsOf(bastaVariant) })
+                                : fill($t('basta.rule_1'), { seconds: BASTA.seconds })}
+                        </p>
+                    </li>
+                    <li><span class="step s2">2</span><p>{$t('basta.rule_2')}</p></li>
+                    <li><span class="step s3">3</span><p>{$t('basta.rule_3')}</p></li>
+                </ol>
+                <p class="help-note">{$t(bastaVariant && (bastaVariant.rule === 'end' || bastaVariant.rule === 'noLetter') ? `basta.rule_note_${keyOf(bastaVariant.id)}` : 'basta.rule_note')}</p>
             {:else}
                 <p class="help-lead">{$t('smuggle.tagline')}</p>
                 <ol class="steps">

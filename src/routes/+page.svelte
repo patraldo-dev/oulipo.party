@@ -83,7 +83,8 @@
                 ? $t('hub.vanish_done')
                 : data.vanish && data.vanish.cleared > 0
                   ? fill($t('hub.vanish_progress'), { n: data.vanish.cleared, total: data.vanish.total })
-                  : ''
+                  : '',
+        basta: data.basta ? fill($t('hub.basta_done'), { played: data.basta.played, total: data.basta.total }) : ''
     });
 
     /** The page, over which the arch of ink is drawn. @type {HTMLElement | null} */

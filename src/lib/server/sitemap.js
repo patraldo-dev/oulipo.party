@@ -5,6 +5,8 @@
 // Deliberately left out: the account and sign-in routes (/sign-in, /sign-up,
 // /account, /reset-password), private room codes, and ?lang= addresses — every
 // page follows the language cookie, so one address is enough.
+import { LIVE_VARIANTS } from '#lib/oulipo/basta-rules.js';
+
 
 const ORIGIN = 'https://oulipo.party';
 
@@ -15,6 +17,13 @@ export const SITEMAP_PAGES = Object.freeze([
     { path: '/vanish', changefreq: 'daily', priority: '0.9' },
     { path: '/duel', changefreq: 'daily', priority: '0.7' },
     { path: '/siege', changefreq: 'daily', priority: '0.7' },
+    { path: '/basta', changefreq: 'daily', priority: '0.7' },
+    // The variants of Basta’s second wall, in the order they stand on it.
+    ...LIVE_VARIANTS.filter((one) => one.path && one.path !== '/basta').map(({ path }) => ({
+        path: /** @type {string} */ (path),
+        changefreq: 'daily',
+        priority: '0.6'
+    })),
     { path: '/privacy', changefreq: 'monthly', priority: '0.3' },
     { path: '/terms', changefreq: 'monthly', priority: '0.3' }
 ]);

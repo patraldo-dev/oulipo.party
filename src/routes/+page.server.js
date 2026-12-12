@@ -5,6 +5,8 @@
 // anonymous guest's completed entry, claims any anonymous entry onto a member
 // account right after sign-in/sign-up, and loads today's board + compact
 // Duel/Siege/Sneakle status summaries for the quiet secondary shelf below.
+import { LIVE_VARIANTS } from '#lib/oulipo/basta-rules.js';
+import { bastaDayStatus } from '#lib/server/basta.js';
 import { readGuestId } from '#lib/server/guest.js';
 import { duelDay, readDayDuel } from '#lib/server/oulipo-duel.js';
 import { siegeStatus } from '#lib/server/siege.js';
@@ -40,6 +42,8 @@ export async function load({ locals, cookies }) {
     let sneak = null;
     /** @type {{ cleared: number, total: number } | null} */
     let vanish = null;
+    /** How many of Basta’s variants were closed today, of how many are played. @type {{ played: number, total: number } | null} */
+    let basta = null;
 
     try {
         const guestId = readGuestId(cookies);
@@ -61,5 +65,17 @@ export async function load({ locals, cookies }) {
         console.error('[home] load failed:', error instanceof Error ? error.message : error);
     }
 
-    return { ...base, smuggle, entry, board, duel, siege, sneak, vanish };
+    // Apart from the rest: the front door must open even if this game's table is not there yet.
+    try {
+        const bastaId = locals.user ? locals.user.id : readGuestId(cookies);
+        if (bastaId) {
+            const closed = await bastaDayStatus(locals.db, bastaId, day, locals.locale);
+            const played = LIVE_VARIANTS.filter((one) => closed[one.id]).length;
+            if (played > 0) basta = { played, total: LIVE_VARIANTS.length };
+        }
+    } catch (error) {
+        console.error('[home] Basta status failed:', error instanceof Error ? error.message : error);
+    }
+
+    return { ...base, smuggle, entry, board, duel, siege, sneak, vanish, basta };
 }

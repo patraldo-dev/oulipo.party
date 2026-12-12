@@ -32,7 +32,8 @@ const GAMES = [
     ['sneakle', '/sneakle', false],
     ['vanish', '/vanish', false],
     ['duel', '/duel', false],
-    ['siege', '/siege', false]
+    ['siege', '/siege', false],
+    ['basta', '/basta', false]
 ];
 const LANGUAGES = ['en', 'es', 'fr'];
 /** What a picture leaves out: the day's date everywhere; on the front page everything under the opening line, which the frame would cut. */

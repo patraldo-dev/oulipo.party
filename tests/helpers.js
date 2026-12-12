@@ -39,6 +39,8 @@ export class SqliteD1 {
         this.db.exec(sql('migrations/0012_sneak.sql'));
         this.db.exec(sql('migrations/0013_operations.sql'));
         this.db.exec(sql('migrations/0014_vanish.sql'));
+        this.db.exec(sql('migrations/0015_basta.sql'));
+        this.db.exec(sql('migrations/0016_basta_variants.sql'));
     }
 
     prepare(query) {
@@ -98,7 +100,8 @@ export function fakeAi(script = [], { proof = [], sniff = [] } = {}) {
                 if (answer instanceof Error) throw answer;
                 return answer;
             }
-            if (model === PROOF_MODEL) {
+            // The proofreader's call, by its shape: the text it reads comes as the visitor's message. (Gulliver's Basta sheet of Sin E and Al revés asks the same model, and is answered from the script.)
+            if (model === PROOF_MODEL && input?.messages?.at(-1)?.role === 'user') {
                 const proofed = proofs.length ? proofs.shift() : input.messages.at(-1).content;
                 if (proofed instanceof Error) throw proofed;
                 if (proofed !== null && typeof proofed === 'object') return proofed;
