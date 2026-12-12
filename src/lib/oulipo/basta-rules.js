@@ -20,7 +20,13 @@ export const BASTA = Object.freeze({
     /** The table a round is scored against: Gulliver and the last players to close a round. */
     tableSize: 8,
     boardSize: 20,
-    anonDailyIpLimit: 12,
+    /**
+     * A guest's rounds a day from one address, counted across every variant.
+     * Twelve let two people try every variant and no more, and a table where
+     * everyone shares one address — a shop's, a café's — is one address
+     * (2026-12-12).
+     */
+    anonDailyIpLimit: 60,
     /** The most characters an answer may have. */
     maxChars: 40,
     /** The paper game's points: alone at the table, shared with one, shared with more. */
