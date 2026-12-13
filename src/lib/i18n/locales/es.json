@@ -536,6 +536,8 @@
   "hub.basta_title": "Basta",
   "hub.basta_short": "Una letra y un minuto",
   "hub.basta_done": "{played}/{total} hoy",
+  "carousel.back": "Retroceder",
+  "carousel.forward": "Avanzar",
   "basta.v_classico": "Clásico",
   "basta.v_relampago": "Relámpago",
   "basta.v_sin_e": "Sin E",

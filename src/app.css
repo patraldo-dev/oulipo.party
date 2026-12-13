@@ -2078,8 +2078,9 @@ html[data-theme='dark'] .smuggle-standing b.ahead {
 /* ── The games, across the top of every page (GameCards.svelte) ────────
    The cards stand in one order on every page. The page's own game stays
    where it stands, a little larger than the others, breathing a soft light of
-   its colour. A row too long to fit scrolls sideways and is a carousel: the
-   page's own game is kept in the middle of what is seen (GameCards.svelte). */
+   its colour. Too many to show at once, they are a carousel (below): the row
+   rests at its start, with the page's own game seen whole, and never with a
+   blank before its first card or after its last. */
 
 .other-games {
   margin: 0 0 2.25rem;
@@ -2099,46 +2100,114 @@ html[data-theme='dark'] .smuggle-standing b.ahead {
    on a game's own page, so the first card keeps its left margin from page to
    page. */
 @media (min-width: 561px) {
-  .front-stage .other-row {
+  .front-stage .other-games {
     margin-inline: -2rem;
   }
 }
-/* One column per game (the row says how many), none narrower than a card can
-   be read in: past that the row scrolls instead of squeezing. Always padded by
-   0.75rem with a matching negative margin so an enlarged active card and its
-   breathing glow at either end are never clipped, and toggling `.carries`
-   never changes the box's width. */
-.other-row {
-  display: grid;
-  grid-template-columns: repeat(var(--cards, 5), minmax(8.25rem, 1fr));
-  align-items: center;
-  gap: 0.7rem;
-  padding: 0.75rem;
-  margin: -0.75rem;
+/* ── The carousel (Carousel.svelte) ──────────────────────────────────────
+   A strip too long to show at once. The track is the window the strip moves
+   in: padded by 0.75rem, with a matching negative margin, so that an enlarged
+   lit thing and its breathing glow at either end are never clipped. Around it
+   the carousel keeps a lead at each end, and widens by its own leads, so that
+   the things in the strip stand as wide as the page's column and the arrows
+   stand beside it, over nothing. Where the page has no margin to spare, the
+   carousel stops short of the window's edge (8px kept for a scrollbar). */
+.carousel {
+  --lead: 3rem;
+  --bleed: max(calc((100% - 100vw) / 2 + 8px), calc(-1 * var(--lead)));
+  position: relative;
+  margin-inline: var(--bleed);
+  padding-inline: var(--lead);
 }
-/* The row is not shown until the script the page carries right after it has
-   put it where it rests (a moment, while the page is being read), so that a
-   phone is never first drawn with the row at its beginning, to move a beat
-   later. A browser without scripts shows the row as it is. */
-.other-row:not(.placed) {
-  visibility: hidden;
-}
-/* Too long to fit, so a carousel: it scrolls, and the row puts room before its
-   first card and after its last so that even the first and last can sit in the
-   middle as well. */
-.other-row.carries {
-  grid-template-columns: var(--lead, 0px) repeat(var(--cards, 5), 8.25rem) var(--lead, 0px);
+.carousel-track {
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
+  padding: 0.75rem;
+  margin: -0.75rem;
+  /* Over the air at either end a thing cut by the window's edge fades out,
+     instead of being sliced; a lit thing's light fades with it. */
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 0.75rem, #000 calc(100% - 0.75rem), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 0.75rem, #000 calc(100% - 0.75rem), transparent);
 }
-.other-row.carries::-webkit-scrollbar {
+.carousel-track::-webkit-scrollbar {
   display: none;
 }
-.other-row.carries::before,
-.other-row.carries::after {
+/* The strip is not shown until the script the page carries right after it has
+   put it where it rests (a moment, while the page is being read), so that a
+   phone is never first drawn with the strip at its beginning, to move a beat
+   later. A browser without scripts shows the strip as it is. */
+.carousel-track:not(.placed) {
+  visibility: hidden;
+}
+/* The arrows: one at each end, in its lead, as wide as a finger needs and
+   drawn as a small round mark. Faint where the strip has nothing more to show
+   that way. */
+.carousel-arrow {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.15s;
+}
+.carousel-arrow::before {
   content: '';
-  width: var(--lead, 0px);
+  position: absolute;
+  inset: 0.4rem;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  box-shadow: 0 1px 4px rgba(20, 20, 18, 0.08);
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.carousel-arrow svg {
+  position: relative;
+}
+.carousel-arrow.back {
+  left: 0;
+}
+.carousel-arrow.forward {
+  right: 0;
+}
+.carousel-arrow:disabled {
+  color: var(--border);
+  cursor: default;
+}
+.carousel-arrow:not(:disabled):hover,
+.carousel-arrow:not(:disabled):focus-visible {
+  color: var(--text);
+}
+.carousel-arrow:not(:disabled):hover::before,
+.carousel-arrow:not(:disabled):focus-visible::before {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+.carousel-arrow:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* One column per game (the row says how many), each as wide as a card can be
+   read in (a name and its Beta mark on one line): the row is as long as its
+   cards, and the carousel's track moves along it. */
+.other-row {
+  display: grid;
+  grid-template-columns: repeat(var(--cards, 5), 8.25rem);
+  align-items: center;
+  gap: 0.7rem;
+  width: max-content;
 }
 .quiet-game {
   --tint: var(--duel);
@@ -2353,9 +2422,9 @@ html[data-theme='dark'] .quiet-game.vanish {
   .board-card {
     padding: 1.25rem 1.15rem;
   }
-  /* Four cards on one line: each stands its icon over its name, and the row
-     scrolls sideways. The fourth shows only its edge, which says so. The
-     box is widened by its own padding, so the first card's light is not cut. */
+  /* Cards on one line, each standing its icon over its name. The carousel's
+     lead is narrower here, for a finger: the third card shows only its edge,
+     which says so. */
   .other-games {
     margin-bottom: 1.5rem;
     padding-bottom: 0.9rem;
@@ -2363,22 +2432,21 @@ html[data-theme='dark'] .quiet-game.vanish {
   .game-page .other-games {
     margin-bottom: 1.5rem;
   }
-  .other-row,
-  .other-row.carries {
+  .carousel {
+    --lead: 2.25rem;
+  }
+  .other-row {
     grid-template-columns: none;
     grid-auto-flow: column;
     grid-auto-columns: max-content;
-  }
-  .other-row {
     gap: 0.7rem;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    padding: 0.75rem;
-    margin: -0.75rem;
-    scrollbar-width: none;
   }
-  .other-row::-webkit-scrollbar {
-    display: none;
+  .carousel-arrow {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+  .carousel-arrow::before {
+    inset: 0.3rem;
   }
   .quiet-game.active {
     --grow: 1.12;
@@ -3047,21 +3115,22 @@ html[data-theme='dark'] .slip-hit {
 
 /* ── The second wall: the variants as tiles ─────────────────────────────
    Sisters of the cards in the row above (their border, their radius, and
-   Basta's colour where one is lit), with no heading over them. They wrap
-   onto as many lines as they need instead of scrolling, so every one of
-   them shows on a phone. */
+   Basta's colour where one is lit), with no heading over them. They stand on
+   one line, as a carousel, like the cards themselves. */
+.basta-carousel {
+  margin-bottom: 1.5rem;
+}
 .basta-wall {
   display: flex;
-  flex-wrap: wrap;
   gap: 0.5rem;
-  margin: 0 0 1.5rem;
+  width: max-content;
 }
 .basta-variant {
   --tint: var(--basta);
   display: grid;
   gap: 0.16rem;
-  flex: 1 1 9.5rem;
-  max-width: 12rem;
+  flex: none;
+  width: 9.5rem;
   min-width: 0;
   padding: 0.55rem 0.8rem;
   border-radius: 14px;
@@ -3206,16 +3275,17 @@ a.basta-variant:focus-visible {
     align-self: start;
     padding-top: 0.1rem;
   }
-  /* The wall on a phone: three tiles on a line, each its name, and a line
-     only where there is news (its points, or that it is still to come). */
-  .basta-wall {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.45rem;
+  /* The wall on a phone: narrower tiles on one line, each its name, and a
+     line only where there is news (its points, or that it is still to come). */
+  .basta-carousel {
     margin-bottom: 1.25rem;
   }
+  .basta-wall {
+    gap: 0.45rem;
+  }
   .basta-variant {
-    /* Room for a line of news, so that the rows of the wall are of one height. */
+    width: 6.4rem;
+    /* Room for a line of news, so that the tiles are of one height. */
     min-height: 3.2rem;
     align-content: center;
     padding: 0.5rem 0.6rem;
