@@ -803,6 +803,23 @@ export async function readEarlier(db, userId, code, date) {
 }
 
 /**
+ * Whether the player is in the room a code names, read only and counting
+ * nothing: a share asks this before it asks for the room's result, since a
+ * look at a room counts against whoever is not in it.
+ * @param {Db} db @param {string} userId @param {unknown} code
+ * @returns {Promise<boolean>}
+ */
+export async function isPlayersRoom(db, userId, code) {
+    try {
+        await memberRoom(db, userId, code);
+        return true;
+    } catch (error) {
+        if (error instanceof DuelError) return false;
+        throw error;
+    }
+}
+
+/**
  * For the landing page: of the member's rooms with a round under way today,
  * how many count the member in, and how many of those have someone already
  * locked and waiting for them.

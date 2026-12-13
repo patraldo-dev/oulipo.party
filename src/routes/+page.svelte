@@ -12,6 +12,7 @@
     import GameIcon from '#lib/components/GameIcon.svelte';
     import InkText from '#lib/components/InkText.svelte';
     import InkHand from '#lib/components/InkHand.svelte';
+    import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import SmugglePiece from '#lib/components/SmugglePiece.svelte';
     import { post } from '#lib/api.js';
     import { IMPORT_TYPES, readPieceFile } from '#lib/import-text.js';
@@ -516,6 +517,7 @@
                 <div class="reveal-actions">
                     <button class="btn-primary small" type="button" onclick={shareResult}>{$t('smuggle.share_result')}</button>
                     <button class="btn-secondary small" type="button" onclick={sharePiece}>{$t('smuggle.share_piece')}</button>
+                    <ShareDiscord game="smuggle" />
                     <span class="reveal-meta">{fill($t('duel.words'), { n: entry.wordCount })}</span>
                     {#if notice}
                         <span class="inline-notice" class:news={noticeIsNews} aria-live="polite">{noticeText(notice)}</span>

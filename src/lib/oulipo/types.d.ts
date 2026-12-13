@@ -618,3 +618,29 @@ export interface BastaRoomRow {
     /** The variant of the room's latest round; empty where there is none. */
     variant: string;
 }
+
+// ── Shared to Discord ──────────────────────────────────────────────────
+
+/** A result of today as it goes to the site's Discord channel: the site's own lines over one player's numbers. */
+export interface ShareCard {
+    /** The game as the server names it; `sneak`, `siege` and `basta-room` are rooms. */
+    game: 'smuggle' | 'vanish' | 'duel' | 'basta' | 'sneak' | 'siege' | 'basta-room';
+    /** The game's day the result belongs to. */
+    day: string;
+    locale: Lang;
+    /** What names the result inside its game: the day and the language alone (and the variant, for Basta), the round's id in a room. */
+    roundKey: string;
+    /** The sharer as the card names them: their display name, or a guest's label. Empty when nothing is left of a name. */
+    author: string;
+    title: string;
+    description: string;
+    /** Short lines under the description: a number under its name. */
+    fields: { name: string; value: string }[];
+    /** The stripe along the card's side, in the game's colour. */
+    color: number;
+    /** Where the card's title leads: the game's page. */
+    url: string;
+    /** The picture of that page the site keeps for links; empty where there is none. */
+    image: string;
+    footer: string;
+}

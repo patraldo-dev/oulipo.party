@@ -1,0 +1,284 @@
+// src/lib/server/share.js
+// A result of today, shared to the site's Discord channel (discord.js).
+//
+// The page that asks sends a game's name and what tells which result — never
+// a word of the card. The result is read again here from the game's own
+// tables, for whoever asks and nobody else, and the card is made of the
+// site's lines over their numbers. So a card carries what a result is and can
+// carry nothing else: not a piece, not the day's words (who reads the channel
+// may still play today clean), not a room's code or link, and in a room
+// nobody's line but the sharer's own.
+//
+// A result is posted once, however many times its page is reloaded; an
+// address may give a few cards in a day; the channel is given a bounded
+// number in a day. When Discord does not take a card, none of that is spent.
+/** @typedef {import('#lib/oulipo/types.js').Db} Db */
+/** @typedef {import('#lib/oulipo/types.js').Lang} Lang */
+/** @typedef {import('#lib/oulipo/types.js').ShareCard} ShareCard */
+/** A line of the site in the player's language, its holes filled. @typedef {(key: string, values?: Record<string, string | number>) => string} Say */
+
+import { isLang } from '#lib/oulipo/engine.js';
+import { VARIANTS, fullSheet } from '#lib/oulipo/basta-rules.js';
+import { SMUGGLE } from '#lib/oulipo/smuggle-rules.js';
+import { VANISH } from '#lib/oulipo/vanish-rules.js';
+import { readBastaEntry } from './basta.js';
+import { readRoom } from './basta-room.js';
+import { cleanName, postCard, SHARE } from './discord.js';
+import { getToday } from './day.js';
+import { DuelError, readDayDuel } from './oulipo-duel.js';
+import { guestLabel, overAddressLimit } from './guest.js';
+import { GAMES, memberRoom } from './rooms.js';
+import { readSneak } from './sneak.js';
+import { isPlayersRoom, readSiege } from './siege.js';
+import { readSmuggleEntry } from './smuggle.js';
+import { readVanishEntries } from './vanish.js';
+
+/** The games with a result to share, as a page names them: `sneak`, `siege` and `basta-room` are rooms. */
+export const SHARED_GAMES = Object.freeze(['smuggle', 'vanish', 'duel', 'basta', 'sneak', 'siege', 'basta-room']);
+
+/**
+ * Each game: the stripe of its card, in the game's colour; the page its
+ * title leads to; and the picture of that page the site keeps for links
+ * (static/og/).
+ */
+const GAME = Object.freeze({
+    smuggle: { stripe: 0xb5e0d5, page: '/', picture: 'smuggle' },
+    vanish: { stripe: 0xf7da21, page: '/vanish', picture: 'vanish' },
+    duel: { stripe: 0x9ec2ff, page: '/duel', picture: 'duel' },
+    basta: { stripe: 0xb0661a, page: '/basta', picture: 'basta' },
+    'basta-room': { stripe: 0xb0661a, page: '/basta', picture: 'basta' },
+    sneak: { stripe: 0xcbb2e8, page: '/sneakle', picture: 'sneakle' },
+    siege: { stripe: 0xf0a198, page: '/siege', picture: 'siege' }
+});
+
+/** What one game makes of a result before it is a card. @typedef {{ key: string, title: string, lines: string[], fields: { name: string, value: string }[], withFriends?: true }} Made */
+/** @typedef {{ userId: string, day: string, locale: Lang, variant: string, code: string, say: Say }} Read */
+
+/** A number with its sign, the way the games show one. @param {number} n */
+const signed = (n) => (n > 0 ? `+${n}` : String(n));
+
+/**
+ * A room's card, or null for a player who is not in the room the code names
+ * (and for a code that names no room): reading a room counts a look against
+ * whoever is not in it, so that is asked first and never for them.
+ * @template T
+ * @param {() => Promise<T>} make
+ * @returns {Promise<T | null>}
+ */
+async function inRoom(make) {
+    try {
+        return await make();
+    } catch (error) {
+        if (error instanceof DuelError) return null;
+        throw error;
+    }
+}
+
+/** A small line of a card: a number under its name, signed or plain as the page shows it. @param {Say} say @param {string} label @param {number} n @param {boolean} [withSign] */
+const field = (say, label, n, withSign = true) => ({ name: say(label), value: withSign ? signed(n) : String(n) });
+
+/** Smuggle: how many of the five got past Gulliver, and how long the piece was. Never which. @param {Db} db @param {Read} one @returns {Promise<Made | null>} */
+async function smuggleCard(db, { userId, day, locale, say }) {
+    const entry = await readSmuggleEntry(db, userId, day, locale);
+    if (!entry) return null;
+    return {
+        key: `${day}:${locale}`,
+        title: say('smuggle.title'),
+        lines: [say('smuggle.share_score', { n: entry.smuggled, total: SMUGGLE.wordCount }), say('duel.words', { n: entry.wordCount })],
+        fields: []
+    };
+}
+
+/** Vanish: the steps cleared today and the words they took. @param {Db} db @param {Read} one @returns {Promise<Made | null>} */
+async function vanishCard(db, { userId, day, locale, say }) {
+    const entries = await readVanishEntries(db, userId, day, locale);
+    if (entries.length === 0) return null;
+    const words = entries.reduce((sum, one) => sum + one.wordCount, 0);
+    const all = entries.length >= VANISH.steps;
+    return {
+        key: `${day}:${locale}`,
+        title: say('hub.vanish_title'),
+        lines: [
+            ...(all ? [say('vanish.all_cleared_title', { n: entries.length, total: VANISH.steps })] : []),
+            say('vanish.share_score', { n: entries.length, total: VANISH.steps, words })
+        ],
+        fields: []
+    };
+}
+
+/** Duel: how the day's duel stands, as its own share line tells it. @param {Db} db @param {Read} one @returns {Promise<Made | null>} */
+async function duelCard(db, { userId, day, say }) {
+    const duel = await readDayDuel(db, userId, day);
+    if (duel.rounds === 0) return null;
+    const won = duel.decided && duel.winner === 'you';
+    const lost = duel.decided && duel.winner === 'him';
+    return {
+        key: day,
+        title: say('duel.title'),
+        lines: [say(won ? 'duel.verdict_you' : lost ? 'duel.verdict_him' : 'hub.duel_ongoing', { mine: duel.mine, his: duel.his })],
+        fields: []
+    };
+}
+
+/** Basta: the letter of the sheet and its points, in the variant played. @param {Db} db @param {Read} one @returns {Promise<Made | null>} */
+async function bastaCard(db, { userId, day, locale, variant, say }) {
+    const one = VARIANTS.find((it) => it.id === variant) ?? VARIANTS[0];
+    if (!one?.path) return null;
+    const entry = await readBastaEntry(db, userId, day, locale, one.id);
+    if (!entry) return null;
+    const name = say('hub.basta_title');
+    return {
+        key: `${day}:${locale}:${one.id}`,
+        title: one.id === VARIANTS[0].id ? name : `${name} · ${say(one.name)}`,
+        lines: [say('basta.share_score', { letter: entry.letter, score: entry.score, total: fullSheet(one) })],
+        fields: []
+    };
+}
+
+/** Sneakle: the sharer's own line of the room's latest round, and their place. Nobody else's. @param {Db} db @param {Read} one @returns {Promise<Made | null>} */
+async function sneakCard(db, { userId, day, code, say }) {
+    await memberRoom(db, userId, code, GAMES.sneak);
+    const view = (await readSneak(db, userId, code, day))?.view;
+    const result = view?.status === 'resolved' ? view.result : null;
+    const mine = result?.mine ?? null;
+    if (!view || !result || !mine || view.roundDate !== day) return null;
+    const rank = result.table.find((row) => row.mine)?.rank ?? 0;
+    return {
+        key: view.roundId,
+        title: `${say('hub.sneak_title')} · ${say('sneak.round', { no: view.roundNo })}`,
+        lines: [say('sneak.resolved', { n: result.players }), say('sneak.your_place', { rank, total: result.players })],
+        fields: [field(say, 'duel.score', mine.score), field(say, 'sneak.result_smuggled', mine.smuggled), field(say, 'sneak.result_caught', mine.caught)],
+        withFriends: true
+    };
+}
+
+/** Siege: the sharer's own numbers of today's round in the room, and their place. @param {Db} db @param {Read} one @returns {Promise<Made | null>} */
+async function siegeCard(db, { userId, day, code, say }) {
+    if (!(await isPlayersRoom(db, userId, code))) return null;
+    const view = (await readSiege(db, userId, code, day))?.view;
+    const result = view?.status === 'resolved' ? view.result : null;
+    const mine = result?.mine ?? null;
+    if (!view || !result || !mine) return null;
+    const rank = result.table.find((row) => row.mine)?.rank ?? 0;
+    return {
+        key: `${view.code}:${day}`,
+        title: say('hub.siege_title'),
+        lines: [say('siege.resolved', { union: result.unionSize }), say('siege.your_place', { rank, total: result.players })],
+        fields: [field(say, 'duel.score', mine.score), field(say, 'duel.hits', mine.hits, false), field(say, 'duel.misses', mine.misses, false), field(say, 'siege.bonus', mine.bonus)],
+        withFriends: true
+    };
+}
+
+/** Basta in a room: the sharer's own points of the round just scored, and their place. @param {Db} db @param {Read} one @returns {Promise<Made | null>} */
+async function bastaRoomCard(db, { userId, day, code, say }) {
+    await memberRoom(db, userId, code, GAMES.basta);
+    const view = (await readRoom(db, userId, code, day))?.view;
+    const round = view?.status === 'scored' ? view.round : null;
+    const table = round?.table ?? null;
+    const mine = round?.mine ?? null;
+    if (!round || !table || !mine || round.day !== day) return null;
+    const one = VARIANTS.find((it) => it.id === round.variant) ?? null;
+    const place = table.standings.findIndex((row) => row.mine) + 1;
+    return {
+        key: round.id,
+        title: `${say('hub.basta_title')}${one ? ` · ${say(one.name)}` : ''} · ${say('sneak.round', { no: round.no })}`,
+        lines: [
+            say('basta.share_score', { letter: round.letter, score: mine.score, total: one ? fullSheet(one) : 0 }),
+            say('siege.your_place', { rank: place, total: table.standings.length })
+        ],
+        fields: [],
+        withFriends: true
+    };
+}
+
+/** @typedef {Record<string, (db: Db, one: Read) => Promise<Made | null>>} Readers */
+const READERS = /** @type {Readers} */ ({ smuggle: smuggleCard, vanish: vanishCard, duel: duelCard, basta: bastaCard, sneak: sneakCard, siege: siegeCard, 'basta-room': bastaRoomCard });
+
+/**
+ * The card a player's own result of today makes, or null when they have none
+ * finished to share: nothing played today, a round still under way, a room
+ * they are not in.
+ * @param {Db} db
+ * @param {{ userId: string, name?: string, locale: string, game: string, variant?: string, code?: string, origin: string, say: Say, day?: string }} input
+ * @returns {Promise<ShareCard | null>}
+ */
+export async function resultCard(db, { userId, name = '', locale, game, variant = '', code = '', origin, say, day = getToday() }) {
+    const one = /** @type {Record<string, { stripe: number, page: string, picture: string }>} */ (GAME)[game];
+    const read = READERS[game];
+    if (!one || !read || typeof say !== 'function') return null;
+    const lang = /** @type {Lang} */ (isLang(locale) ? locale : 'en');
+    const made = await inRoom(() => read(db, { userId, day, locale: lang, variant, code, say }));
+    if (!made) return null;
+    return {
+        game: /** @type {ShareCard['game']} */ (game),
+        day,
+        locale: lang,
+        roundKey: made.key,
+        // A member goes by the name they chose, a guest by the label a room gives them; neither is anything typed here.
+        author: cleanName(name) || guestLabel(userId, lang) || '',
+        title: made.title,
+        description: made.lines.join('\n'),
+        fields: made.fields,
+        color: one.stripe,
+        url: `${origin}${one.page}`,
+        image: `${origin}/og/${one.picture}-${lang}.png`,
+        footer: say(made.withFriends ? 'share.card_with_friends' : 'share.card_play')
+    };
+}
+
+/** Cards the channel has been given, or promised, on a day. @param {Db} db @param {string} day */
+const cardsOfTheDay = async (db, day) =>
+    Number((await db.prepare('SELECT COUNT(*) AS n FROM discord_shares WHERE day = ?').bind(day).first())?.n ?? 0);
+
+/** Cards an address has given the channel on a day. @param {Db} db @param {string} key @param {string} day */
+const cardsOfAddress = async (db, key, day) =>
+    Number((await db.prepare('SELECT hits FROM smuggle_guest_limits WHERE ip_hash = ? AND limit_date = ?').bind(key, day).first())?.hits ?? 0);
+
+/**
+ * One player shares one result: it is set down as shared, the day's limits
+ * are kept, and the card is posted. When Discord does not take it, nothing is
+ * spent and the result may be shared again.
+ * @param {Db} db
+ * @param {Parameters<typeof resultCard>[1] & { addressKey?: string | null }} input
+ * @param {{ webhook: string, quiet?: { until: number }, fetch?: typeof globalThis.fetch, now?: number }} options
+ * @returns {Promise<{ ok: true, card: ShareCard } | { ok: false, error: 'nothing' | 'shared' | 'limit' | 'busy' | 'unavailable', status: number }>}
+ */
+export async function shareResult(db, input, { webhook, quiet = { until: 0 }, fetch, now = Date.now() }) {
+    const card = await resultCard(db, input);
+    if (!card) return { ok: false, error: 'nothing', status: 400 };
+    const mine = () => db.prepare('SELECT 1 AS yes FROM discord_shares WHERE user_id = ? AND game = ? AND round_key = ?').bind(input.userId, card.game, card.roundKey).first();
+
+    // Set down first that this result is being shared: whoever asks for it again finds it there.
+    try {
+        await db
+            .prepare('INSERT INTO discord_shares (id, user_id, game, round_key, day, locale) VALUES (?, ?, ?, ?, ?, ?)')
+            .bind(crypto.randomUUID(), input.userId, card.game, card.roundKey, card.day, card.locale)
+            .run();
+    } catch (error) {
+        // Another ask got there first — a page that asked twice, or was reloaded — when the row is there; anything else is a real fault.
+        if (await mine()) return { ok: false, error: 'shared', status: 409 };
+        throw error;
+    }
+    const unsay = () => db.prepare('DELETE FROM discord_shares WHERE user_id = ? AND game = ? AND round_key = ?').bind(input.userId, card.game, card.roundKey).run();
+
+    if ((await cardsOfTheDay(db, card.day)) > SHARE.perDay || (input.addressKey && (await cardsOfAddress(db, input.addressKey, card.day)) >= SHARE.perAddress)) {
+        await unsay();
+        return { ok: false, error: 'limit', status: 429 };
+    }
+    if (quiet.until > now) {
+        await unsay();
+        return { ok: false, error: 'unavailable', status: 503 };
+    }
+
+    const sent = await postCard(card, { webhook, fetch });
+    if (!sent.ok) {
+        await unsay();
+        if (sent.gone) {
+            quiet.until = now + SHARE.quietMs;
+            console.error('[share] Discord would not take a card with this webhook: nothing more will be sent to it for ten minutes.');
+        }
+        return { ok: false, error: sent.gone ? 'unavailable' : 'busy', status: 503 };
+    }
+    if (input.addressKey) await overAddressLimit(db, input.addressKey, card.day, SHARE.perAddress);
+    return { ok: true, card };
+}

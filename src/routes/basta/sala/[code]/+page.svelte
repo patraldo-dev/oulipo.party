@@ -19,6 +19,7 @@
     import GameIcon from '#lib/components/GameIcon.svelte';
     import RoomMembers from '#lib/components/RoomMembers.svelte';
     import BastaSheet from '#lib/components/BastaSheet.svelte';
+    import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import { BASTA, BASTA_ROOM, LIVE_VARIANTS, keyOf, linesOf, namedVariant } from '#lib/oulipo/basta-rules.js';
     import { SNEAK } from '#lib/oulipo/sneak-rules.js';
     import { post } from '#lib/api.js';
@@ -632,6 +633,11 @@
                 {#if !round.gulliver}
                     <p class="note">{$t('basta.room_no_sheet')}</p>
                 {/if}
+                {#if round.mine}
+                    <div class="room-share">
+                        <ShareDiscord game="basta-room" code={CODE} />
+                    </div>
+                {/if}
             </section>
 
             <!-- ── Every sheet, this player's first: what was written, what stood, who else wrote it ── -->
@@ -855,5 +861,8 @@
     /* A centred card that holds the rules keeps them left-aligned inside. */
     .howto.left {
         text-align: left;
+    }
+    .room-share {
+        margin-top: 0.85rem;
     }
 </style>

@@ -24,6 +24,7 @@
     import GameIcon from '#lib/components/GameIcon.svelte';
     import BastaSheet from '#lib/components/BastaSheet.svelte';
     import BastaVariants from '#lib/components/BastaVariants.svelte';
+    import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import { post } from '#lib/api.js';
     import { BASTA, LIVE_VARIANTS, fullSheet, keyOf, linesOf, namedVariant } from '#lib/oulipo/basta-rules.js';
 
@@ -364,6 +365,7 @@
 
             <div class="reveal-actions">
                 <button type="button" class="btn-primary" onclick={shareResult}>{$t('smuggle.share_result')}</button>
+                <ShareDiscord game="basta" variant={variant.id} small={false} />
             </div>
         </section>
     {:else}

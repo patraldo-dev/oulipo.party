@@ -13,6 +13,7 @@
     import RoomMembers from '#lib/components/RoomMembers.svelte';
     import ReadablePiece from '#lib/components/ReadablePiece.svelte';
     import SneakPiece from '#lib/components/SneakPiece.svelte';
+    import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import { countWords } from '#lib/oulipo/engine.js';
     import { SMUGGLE, checkSubmission, keysOverlap, smuggleKeys, smuggleSegments } from '#lib/oulipo/smuggle-rules.js';
     import { SNEAK, normalizeCode } from '#lib/oulipo/sneak-rules.js';
@@ -731,6 +732,7 @@
                                 total: view.result.players
                             })}
                         </p>
+                        <ShareDiscord game="sneak" code={CODE} />
                     {/if}
                 </section>
 

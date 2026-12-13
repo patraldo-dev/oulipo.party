@@ -10,6 +10,8 @@ declare global {
 			GOOGLE_CLIENT_SECRET?: string;
 			GITHUB_CLIENT_SECRET?: string;
 			DISCORD_CLIENT_SECRET?: string;
+			/** The webhook of the site's Discord channel. "Share to Discord" is offered only where it is set. */
+			DISCORD_SHARE_WEBHOOK?: string;
 		}
 	}
 }

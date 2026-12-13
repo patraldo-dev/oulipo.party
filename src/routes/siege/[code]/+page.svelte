@@ -536,7 +536,7 @@
                     <p class="lead">{$t('siege.late')}</p>
                 </section>
             {/if}
-            <SiegeResult result={view.result} {pass} working={busy === 'rewrite'} onask={() => rewrite()} />
+            <SiegeResult result={view.result} {pass} working={busy === 'rewrite'} onask={() => rewrite()} code={CODE} />
         {/if}
 
         {#if !data.signedIn && (stage === 'waiting' || stage === 'resolved' || stage === 'late')}

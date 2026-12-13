@@ -9,6 +9,7 @@
     import { fill, t } from '#lib/i18n/index.js';
     import GameCards from '#lib/components/GameCards.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
+    import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import { post } from '#lib/api.js';
     import { IMPORT_TYPES, readPieceFile } from '#lib/import-text.js';
     import { VANISH, checkVanish } from '#lib/oulipo/vanish-rules.js';
@@ -429,6 +430,7 @@
                 <button type="button" class="btn-secondary" onclick={sharePiece}>
                     {$t('smuggle.share_piece')}
                 </button>
+                <ShareDiscord game="vanish" small={false} />
             </div>
         </section>
     {:else}
@@ -565,6 +567,7 @@
                         <button type="button" class="btn-secondary small" onclick={shareResult}>
                             {$t('smuggle.share_result')}
                         </button>
+                        <ShareDiscord game="vanish" />
                     {/if}
                     <button
                         type="button"

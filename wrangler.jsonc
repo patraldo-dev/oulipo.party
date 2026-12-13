@@ -2,9 +2,11 @@
 //
 // Production is the top level. Staging repeats everything, because a wrangler
 // environment replaces bindings and variables wholesale instead of adding to
-// them. Secrets live on each Worker, not here: BETTER_AUTH_SECRET and the
-// OAuth client secrets (GOOGLE_CLIENT_SECRET, GITHUB_CLIENT_SECRET,
-// DISCORD_CLIENT_SECRET), set with `wrangler secret put NAME [--env staging]`.
+// them. Secrets live on each Worker, not here: BETTER_AUTH_SECRET, the OAuth
+// client secrets (GOOGLE_CLIENT_SECRET, GITHUB_CLIENT_SECRET,
+// DISCORD_CLIENT_SECRET) and DISCORD_SHARE_WEBHOOK (the webhook of the site's
+// Discord channel, which "Share to Discord" posts with), set with
+// `wrangler secret put NAME [--env staging]`.
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"build": {

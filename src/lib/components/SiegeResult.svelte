@@ -8,19 +8,23 @@
     import GameIcon from '#lib/components/GameIcon.svelte';
     import MarkedPiece from '#lib/components/MarkedPiece.svelte';
     import RewriteCard from '#lib/components/RewriteCard.svelte';
+    import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import { SIEGE } from '#lib/oulipo/siege-rules.js';
 
     /**
      * `late`: the player never locked in this round, so there is nothing of
      * theirs to show. `pass` and `working` say where her rewrite stands.
+     * `code` is given by the room, and not by an earlier day's page: only a
+     * result of today is offered to Discord.
      * @type {{
      *   result: NonNullable<import('#lib/oulipo/types.js').SiegeView['result']>,
      *   pass: number,
      *   working: boolean,
-     *   onask: () => void
+     *   onask: () => void,
+     *   code?: string
      * }}
      */
-    let { result, pass, working, onask } = $props();
+    let { result, pass, working, onask, code = '' } = $props();
 
     const mine = $derived(result.mine);
     /** The player's own place in the table. */
@@ -71,6 +75,7 @@
             <p class="caption">{$t('siege.bonus_none')}</p>
         {/if}
         <p class="caption">{fill($t('siege.your_place'), { rank: place, total: result.players })}</p>
+        {#if code}<ShareDiscord game="siege" {code} />{/if}
 
         <h3><GameIcon icon="send" size={30} />{$t('duel.your_words')}</h3>
         <div class="chips">

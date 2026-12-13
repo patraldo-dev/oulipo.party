@@ -16,6 +16,7 @@
     import MarkedPiece from '#lib/components/MarkedPiece.svelte';
     import ExchangeStrip from '#lib/components/ExchangeStrip.svelte';
     import RewriteCard from '#lib/components/RewriteCard.svelte';
+    import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import WordPicker from '#lib/components/WordPicker.svelte';
     import WritingSpace from '#lib/components/WritingSpace.svelte';
     import { DUEL, SIDE_BET, takesExchange } from '#lib/oulipo/duel-rules.js';
@@ -596,6 +597,7 @@
             {/if}
             <div class="row">
                 <button class="btn-secondary small" type="button" onclick={share}>{$t('duel.share')}</button>
+                <ShareDiscord game="duel" />
                 {#if duel.decided}
                     <span class="note">{$t('duel.decided')}</span>
                 {:else}
