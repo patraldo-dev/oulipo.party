@@ -518,6 +518,7 @@
                     <button class="btn-primary small" type="button" onclick={shareResult}>{$t('smuggle.share_result')}</button>
                     <button class="btn-secondary small" type="button" onclick={sharePiece}>{$t('smuggle.share_piece')}</button>
                     <ShareDiscord game="smuggle" />
+                    <ShareDiscord game="smuggle" kind="piece" />
                     <span class="reveal-meta">{fill($t('duel.words'), { n: entry.wordCount })}</span>
                     {#if notice}
                         <span class="inline-notice" class:news={noticeIsNews} aria-live="polite">{noticeText(notice)}</span>

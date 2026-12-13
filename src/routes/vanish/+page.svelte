@@ -431,6 +431,7 @@
                     {$t('smuggle.share_piece')}
                 </button>
                 <ShareDiscord game="vanish" small={false} />
+                <ShareDiscord game="vanish" kind="piece" step={viewedEntry.step} small={false} />
             </div>
         </section>
     {:else}

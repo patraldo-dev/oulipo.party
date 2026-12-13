@@ -3310,3 +3310,14 @@ a.basta-variant:focus-visible {
     font-size: 0.74rem;
   }
 }
+
+/* Row holding the Discord result and piece buttons inside room result cards. */
+.discord-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.6rem;
+}
+.discord-actions:empty {
+  display: none;
+}

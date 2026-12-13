@@ -75,7 +75,12 @@
             <p class="caption">{$t('siege.bonus_none')}</p>
         {/if}
         <p class="caption">{fill($t('siege.your_place'), { rank: place, total: result.players })}</p>
-        {#if code}<ShareDiscord game="siege" {code} />{/if}
+        {#if code}
+            <div class="discord-actions">
+                <ShareDiscord game="siege" {code} />
+                <ShareDiscord game="siege" kind="piece" {code} />
+            </div>
+        {/if}
 
         <h3><GameIcon icon="send" size={30} />{$t('duel.your_words')}</h3>
         <div class="chips">

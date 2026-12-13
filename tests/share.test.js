@@ -13,10 +13,10 @@ import { pickFiveWords } from '../src/lib/oulipo/smuggle-rules.js';
 import { dailyLetters, findSlips } from '../src/lib/oulipo/vanish-rules.js';
 import { submitBasta } from '../src/lib/server/basta.js';
 import { closeSheet, createRoom as openBastaRoom, joinRoom as joinBastaRoom, openRound, stateOf as bastaState } from '../src/lib/server/basta-room.js';
-import { SHARE, cardMessage, cleanName, webhookAddress } from '../src/lib/server/discord.js';
+import { SHARE, cardMessage, cleanName, cleanProse, webhookAddress } from '../src/lib/server/discord.js';
 import { lockDuel, prepareDuel } from '../src/lib/server/oulipo-duel.js';
 import { createRoom, guessSneak, joinRoom, lockSneak, prepareSneak } from '../src/lib/server/sneak.js';
-import { SHARED_GAMES, resultCard, shareResult } from '../src/lib/server/share.js';
+import { PIECE_GAMES, SHARED_GAMES, resultCard, shareResult } from '../src/lib/server/share.js';
 import { createRoom as openSiegeRoom, joinRoom as joinSiegeRoom, lockSiege, prepareSiege, stateOf as siegeState } from '../src/lib/server/siege.js';
 import { submitSmuggle } from '../src/lib/server/smuggle.js';
 import { submitVanish } from '../src/lib/server/vanish.js';
@@ -535,5 +535,124 @@ describe('posting a result', () => {
         // The while over, it is asked again.
         await share(db, { userId: 'bo', game: 'smuggle' }, { fetch: gone.post, quiet, now: now + SHARE.quietMs + 1 });
         assert.equal(gone.posted.length, 2);
+    });
+});
+
+describe('posting a member’s piece to Discord', () => {
+    it('cleanProse renders ordinary prose cleanly and disarms Discord links, spoilers, headings and mentions', () => {
+        assert.equal(cleanProse('  Café en «Guadalajara» — sin prisa.\r\n\r\n\r\nOtra línea.  '), 'Café en «Guadalajara» — sin prisa.\n\nOtra línea.');
+        const tricky = cleanProse('# Titulo\n[click](https://evil.example) <@12345> ||secret|| **bold** `code`\u202e\x00');
+        assert.equal(tricky.includes('https://'), false, 'raw URL protocol broken');
+        assert.equal(tricky.includes('https: //evil.example'), true);
+        assert.equal(tricky.includes('\\[click\\]'), true, 'masked link escaped');
+        assert.equal(tricky.includes('\\<@12345\\>'), true, 'mention tag escaped');
+        assert.equal(tricky.includes('\\|\\|secret\\|\\|'), true, 'spoiler escaped');
+        assert.equal(tricky.startsWith('\\# Titulo'), true, 'heading escaped');
+        assert.equal(/[\u0000\u202e]/.test(tricky), false, 'control and bidi chars stripped');
+        assert.equal(cleanProse('a'.repeat(3000)).length, 2000);
+    });
+
+    it('only the five prose games offer pieces (not Basta)', async () => {
+        assert.deepEqual([...PIECE_GAMES], ['smuggle', 'vanish', 'duel', 'sneak', 'siege']);
+        const db = new SqliteD1();
+        addUser(db, 'ana');
+        const letter = addBastaDay(db);
+        const answers = Object.fromEntries(CATEGORIES.map((one) => [one.id, `${letter}albatross`]));
+        await submitBasta(db, fakeAi([allStand(5)]), { userId: 'ana', locale: 'en', day: DAY, answers, seconds: 12 });
+        assert.equal(await resultCard(db, { userId: 'ana', name: 'Ana', locale: 'en', game: 'basta', kind: 'piece', variant: 'classico', origin: ORIGIN, say: speaker('en'), day: DAY }), null);
+        const room = await bastaRoom();
+        assert.equal(await resultCard(room.db, { userId: 'ana', name: 'Ana', locale: 'en', game: 'basta-room', kind: 'piece', code: room.code, origin: ORIGIN, say: speaker('en'), day: DAY }), null);
+    });
+
+    it('guests cannot post pieces (401 sign_in_required), while their results still share fine', async () => {
+        const db = new SqliteD1();
+        await smuggled(db, GUEST);
+        const standIn = discord();
+        const refused = await share(db, { userId: GUEST, game: 'smuggle', kind: 'piece', signedIn: false }, { fetch: standIn.post });
+        assert.deepEqual(refused, { ok: false, error: 'sign_in_required', status: 401 });
+        assert.equal(standIn.posted.length, 0);
+        assert.equal(db.rows('SELECT COUNT(*) AS n FROM discord_shares')[0].n, 0);
+        // The same guest can still share their result.
+        const allowed = await share(db, { userId: GUEST, game: 'smuggle', kind: 'result', signedIn: false }, { fetch: standIn.post });
+        assert.equal(allowed.ok, true);
+        assert.equal(standIn.posted.length, 1);
+    });
+
+    it('Smuggle piece: includes opening line, story and score, omits OG image, and shares independently of the result', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'ana');
+        await smuggled(db, 'ana');
+        const standIn = discord();
+        const resCard = await share(db, { userId: 'ana', name: 'Ana', game: 'smuggle', kind: 'result', signedIn: true }, { fetch: standIn.post });
+        const pieceCard = await share(db, { userId: 'ana', name: 'Ana', game: 'smuggle', kind: 'piece', signedIn: true }, { fetch: standIn.post });
+        assert.equal(resCard.ok, true);
+        assert.equal(pieceCard.ok, true);
+        assert.equal(standIn.posted.length, 2);
+        const embed = message(standIn, 1).embeds[0];
+        assert.equal(embed.title, 'Smuggle');
+        assert.equal(embed.author.name, 'Ana');
+        assert.equal(embed.image, undefined, 'piece cards focus on the writing, no OG screenshot');
+        assert.match(embed.description, /window/);
+        assert.match(embed.description, /5\/5 smuggled past Gulliver/);
+        // Asking for the same piece again is 409 shared.
+        assert.deepEqual(await share(db, { userId: 'ana', name: 'Ana', game: 'smuggle', kind: 'piece', signedIn: true }, { fetch: standIn.post }), { ok: false, error: 'shared', status: 409 });
+    });
+
+    it('Vanish piece: posts each cleared step once and independently', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'ana');
+        const [first, second] = dailyLetters(DAY, 'en');
+        const s1 = without(first, 44);
+        const s2 = without(second, 46);
+        await submitVanish(db, { userId: 'ana', locale: 'en', step: 1, story: s1, day: DAY });
+        await submitVanish(db, { userId: 'ana', locale: 'en', step: 2, story: s2, day: DAY });
+        const standIn = discord();
+        const p1 = await share(db, { userId: 'ana', name: 'Ana', game: 'vanish', kind: 'piece', step: 1, signedIn: true }, { fetch: standIn.post });
+        const p2 = await share(db, { userId: 'ana', name: 'Ana', game: 'vanish', kind: 'piece', step: 2, signedIn: true }, { fetch: standIn.post });
+        assert.equal(p1.ok, true);
+        assert.equal(p2.ok, true);
+        assert.equal(standIn.posted.length, 2);
+        assert.match(message(standIn, 0).embeds[0].description, new RegExp(`Step 1 — no ${first}`));
+        assert.equal(message(standIn, 0).embeds[0].description.includes(s1.slice(0, 30)), true);
+        assert.match(message(standIn, 1).embeds[0].description, new RegExp(`Step 2 — no ${second}`));
+        assert.equal(message(standIn, 1).embeds[0].description.includes(s2.slice(0, 30)), true);
+        assert.deepEqual(await share(db, { userId: 'ana', name: 'Ana', game: 'vanish', kind: 'piece', step: 1, signedIn: true }, { fetch: standIn.post }), { ok: false, error: 'shared', status: 409 });
+    });
+
+    it('Duel, Sneakle and Siege pieces carry only the member’s own prose and never another player’s piece or room code', async () => {
+        // Duel
+        const duelDb = new SqliteD1();
+        addUser(duelDb, 'ana', { name: 'Ana' });
+        addPrompt(duelDb, DAY, 'en', 'The prompt of the day');
+        await prepareDuel(duelDb, fakeAi(['Write about a door left open on the last night of winter.', SCENES.en.draft]), 'ana', 'en', DAY);
+        await lockDuel(duelDb, fakeAi(), { userId: 'ana', locale: 'en', day: DAY, story: SCENES.en.story, ropes: analyze(SCENES.en.story, 'en').types.map((type) => type.key) });
+        const dCard = await resultCard(duelDb, { userId: 'ana', name: 'Ana', locale: 'en', game: 'duel', kind: 'piece', origin: ORIGIN, say: speaker('en'), day: DAY });
+        assert.ok(dCard);
+        assert.equal(dCard.image, '');
+        assert.equal(dCard.description.includes(SCENES.en.story.slice(0, 40)), true);
+        assert.equal(dCard.description.includes(SCENES.en.draft.slice(0, 30)), false, 'Gulliver draft must not appear');
+
+        // Sneakle
+        const sneak = await sneakRoom();
+        const snCard = await resultCard(sneak.db, { userId: 'ana', name: 'ANA', locale: 'en', game: 'sneak', kind: 'piece', code: sneak.code, origin: ORIGIN, say: speaker('en'), day: DAY });
+        assert.ok(snCard);
+        assert.equal(snCard.image, '');
+        assert.equal(snCard.fields.length, 3);
+        const snJson = JSON.stringify(cardMessage(snCard));
+        assert.equal(snJson.includes(sneak.code), false);
+        assert.equal(snJson.includes('BO'), false);
+        assert.match(snCard.description, /Your place in the room: [12] of 2\.$/);
+
+        // Siege
+        const siege = await siegeRoom();
+        const sgCard = await resultCard(siege.db, { userId: 'ana', name: 'ANA', locale: 'en', game: 'siege', kind: 'piece', code: siege.code, origin: ORIGIN, say: speaker('en'), day: DAY });
+        assert.ok(sgCard);
+        assert.equal(sgCard.image, '');
+        assert.equal(sgCard.description.includes(SCENES.en.story.slice(0, 40)), true);
+        assert.equal(sgCard.fields.map((f) => f.name).join(), 'Score,Hits,Misses,Bonus');
+        const sgJson = JSON.stringify(cardMessage(sgCard));
+        assert.equal(sgJson.includes(siege.code), false);
+        assert.equal(sgJson.includes('BO'), false);
+        assert.equal(sgJson.includes(SCENES.en.draft.slice(0, 30)), false, 'Gulliver draft must not appear');
     });
 });

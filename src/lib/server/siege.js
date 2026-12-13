@@ -820,6 +820,24 @@ export async function isPlayersRoom(db, userId, code) {
 }
 
 /**
+ * A member's own locked piece for today's resolved round in a room, read only:
+ * used when the member chooses to post their piece to Discord.
+ * @param {Db} db @param {string} userId @param {unknown} code @param {string} [day]
+ * @returns {Promise<string | null>}
+ */
+export async function readSiegeStory(db, userId, code, day = today()) {
+    const room = await memberRoom(db, userId, code);
+    const round = await roundOf(db, room.id, day);
+    if (!round || round.status !== 'resolved') return null;
+    const row = await db
+        .prepare('SELECT story FROM siege_entries WHERE round_id = ? AND user_id = ? AND locked_at IS NOT NULL')
+        .bind(round.id, userId)
+        .first();
+    const story = String(row?.story ?? '').trim();
+    return story || null;
+}
+
+/**
  * For the landing page: of the member's rooms with a round under way today,
  * how many count the member in, and how many of those have someone already
  * locked and waiting for them.

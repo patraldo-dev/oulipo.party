@@ -598,6 +598,7 @@
             <div class="row">
                 <button class="btn-secondary small" type="button" onclick={share}>{$t('duel.share')}</button>
                 <ShareDiscord game="duel" />
+                <ShareDiscord game="duel" kind="piece" resetKey={round.id} />
                 {#if duel.decided}
                     <span class="note">{$t('duel.decided')}</span>
                 {:else}

@@ -5,9 +5,9 @@
 // (DISCORD_SHARE_WEBHOOK): whoever holds it may post in that channel, so it
 // is never printed, never sent to a page, and used only whole.
 //
-// What goes is a card and nothing else. Its words are the site's own lines
-// over a player's numbers, never a word a player typed, so nothing posted can
-// say more than a result does.
+// What goes is a card: either the site's own lines over a player's numbers
+// (open to everyone), or — when a signed-in member chooses to post their
+// piece — their story cleaned so Discord renders it as plain reading text.
 
 /** What goes to a channel: the site's lines over one player's numbers. @typedef {import('#lib/oulipo/types.js').ShareCard} ShareCard */
 
@@ -61,6 +61,26 @@ export function cleanName(name) {
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 32)
+        .trim();
+}
+
+/**
+ * A member's piece as a Discord embed may show it: readable prose, with
+ * nothing by which Discord could make a masked link, a clickable URL, a
+ * heading, a spoiler or a mention tag.
+ * @param {unknown} text
+ * @returns {string}
+ */
+export function cleanProse(text) {
+    return String(text ?? '')
+        .replace(/\r\n?/g, '\n')
+        .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+        .slice(0, 2000)
+        .replace(/(https?:)\/\//gi, '$1 //')
+        .replace(/([\\`*_~|[\]<>])/g, '\\$1')
+        .replace(/^(\s*)(#+)(?=\s)/gm, '$1\\$2')
         .trim();
 }
 

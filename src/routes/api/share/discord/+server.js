@@ -1,13 +1,14 @@
-// POST /api/share/discord { game, variant?, code? } — post the player's own
-// result of today to the site's Discord channel, once. The page names the game
-// and the result; every word of the card is made on the server (share.js).
+// POST /api/share/discord { game, kind?, variant?, code?, step? } — post the
+// player's own result of today (everyone) or piece (signed-in members only) to
+// the site's Discord channel, once. Every word of the card is made on the
+// server (share.js).
 import { json } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
 import { speaker } from '#lib/i18n/say.js';
 import { webhookAddress } from '#lib/server/discord.js';
 import { getToday } from '#lib/server/day.js';
 import { clientIp, dailyIpHash } from '#lib/server/guest.js';
-import { SHARED_GAMES, shareResult } from '#lib/server/share.js';
+import { SHARE_KINDS, SHARED_GAMES, shareResult } from '#lib/server/share.js';
 import { rejectCrossOrigin, resolvePlayer } from '../../_player.js';
 import { fail, readJson } from '../../_respond.js';
 
@@ -25,7 +26,12 @@ export async function POST(event) {
 
     const body = await readJson(event.request);
     const game = SHARED_GAMES.includes(/** @type {string} */ (body?.game)) ? /** @type {string} */ (body?.game) : '';
-    if (!game) return json({ error: 'nothing_to_share' }, { status: 400 });
+    const rawKind = body?.kind === undefined ? 'result' : body?.kind;
+    const kind = SHARE_KINDS.includes(/** @type {'result' | 'piece'} */ (rawKind)) ? /** @type {'result' | 'piece'} */ (rawKind) : '';
+    if (!game || !kind) return json({ error: 'nothing_to_share' }, { status: 400 });
+
+    // Free-form writing goes to the shared channel only from a signed-in member.
+    if (kind === 'piece' && !event.locals.user) return json({ error: 'sign_in_required' }, { status: 401 });
 
     const player = resolvePlayer(event);
     // The day's count of cards is kept by address for everybody, signed in or not.
@@ -37,10 +43,13 @@ export async function POST(event) {
             {
                 userId: player.userId,
                 name: event.locals.user?.name ?? '',
+                signedIn: Boolean(event.locals.user),
                 locale: event.locals.locale,
                 game,
+                kind,
                 variant: typeof body.variant === 'string' ? body.variant : '',
                 code: typeof body.code === 'string' ? body.code : '',
+                step: Number.isInteger(body.step) ? body.step : 0,
                 // The card's links and picture are the site's own, as the page's share buttons name them.
                 origin: event.url.origin,
                 addressKey,

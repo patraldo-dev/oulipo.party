@@ -732,7 +732,10 @@
                                 total: view.result.players
                             })}
                         </p>
-                        <ShareDiscord game="sneak" code={CODE} />
+                        <div class="discord-actions">
+                            <ShareDiscord game="sneak" code={CODE} resetKey={view.roundId} />
+                            <ShareDiscord game="sneak" kind="piece" code={CODE} resetKey={view.roundId} />
+                        </div>
                     {/if}
                 </section>
 

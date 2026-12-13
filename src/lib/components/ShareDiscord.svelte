@@ -1,42 +1,63 @@
 <!-- src/lib/components/ShareDiscord.svelte
-     "Share to Discord": the player's own result of today, posted once to the
-     site's channel by the server (api/share/discord). The page names the game
-     and which result; every word of the card is the server's. Drawn only on a
-     Worker that holds the channel's webhook: a site with no channel never
-     shows a button that cannot work. -->
+     "Share to Discord" (result, open to everyone) or "Post piece to Discord"
+     (signed-in members only): posted once to the site's channel by the server
+     (api/share/discord). The page names the game and which round; every word
+     of the card is assembled on the server. Drawn only on a Worker that holds
+     the channel's webhook. -->
 <script>
     import { page } from '$app/state';
     import { t } from '#lib/i18n/index.js';
     import { post } from '#lib/api.js';
 
     /**
-     * `game` is the game as the server names it. What tells which result: the
-     * variant for Basta, the room's code for the rooms. `small` matches the
-     * size of the buttons beside it (full-size in Vanish and Basta's reveal).
-     * @type {{ game: string, variant?: string, code?: string, small?: boolean }}
+     * `game` is the game as the server names it. `kind` chooses between the
+     * score card ('result', everyone) and the writing card ('piece', signed-in
+     * members only). `step` picks one cleared step of Vanish; `resetKey` clears
+     * the button when the page moves to another round.
+     * @type {{ game: string, kind?: 'result' | 'piece', variant?: string, code?: string, step?: number, resetKey?: string | number, small?: boolean }}
      */
-    let { game, variant = '', code = '', small = true } = $props();
+    let { game, kind = 'result', variant = '', code = '', step = 0, resetKey = '', small = true } = $props();
 
-    const on = $derived(Boolean(page.data.discordShare));
+    const piece = $derived(kind === 'piece');
+    const on = $derived(Boolean(page.data.discordShare) && (!piece || Boolean(page.data.signedIn)));
+    const target = $derived(`${game}|${kind}|${variant}|${code}|${step}|${resetKey}`);
 
     /** '' while nothing is going, 'busy' while the card goes, 'done' once it is in the channel. */
     let stage = $state('');
     /** Key of the line said beside the button; '' when there is none. */
     let notice = $state('');
 
-    /** What the server's refusals are called here; anything else is Discord not answering. @type {Record<string, string>} */
-    const SAID = { shared: 'share.discord_already', limit: 'share.discord_limit', nothing: 'share.discord_nothing' };
+    $effect(() => {
+        void target;
+        stage = '';
+        notice = '';
+    });
+
+    const idleKey = $derived(piece ? 'share.discord_piece' : 'share.discord');
+    const doneKey = $derived(piece ? 'share.discord_piece_done' : 'share.discord_done');
+    const alreadyKey = $derived(piece ? 'share.discord_piece_already' : 'share.discord_already');
+    const quiet = $derived(notice === 'share.discord_already' || notice === 'share.discord_piece_already');
 
     async function share() {
         if (stage !== '') return;
         stage = 'busy';
         notice = '';
-        const { ok, payload } = await post('/api/share/discord', { game, variant: variant || undefined, code: code || undefined });
+        const { ok, payload } = await post('/api/share/discord', {
+            game,
+            kind: piece ? 'piece' : undefined,
+            variant: variant || undefined,
+            code: code || undefined,
+            step: step || undefined
+        });
         if (ok) {
             stage = 'done';
         } else {
             stage = '';
-            notice = SAID[payload?.error] ?? 'share.discord_busy';
+            const reason = payload?.error;
+            if (reason === 'shared') notice = alreadyKey;
+            else if (reason === 'limit') notice = 'share.discord_limit';
+            else if (reason === 'nothing') notice = 'share.discord_nothing';
+            else notice = 'share.discord_busy';
         }
     }
 </script>
@@ -44,10 +65,10 @@
 {#if on}
     <div class="share-discord" class:has-notice={Boolean(notice)}>
         <button class="btn-secondary" class:small type="button" onclick={share} disabled={stage !== ''}>
-            {stage === 'done' ? $t('share.discord_done') : stage === 'busy' ? '…' : $t('share.discord')}
+            {stage === 'done' ? $t(doneKey) : stage === 'busy' ? '…' : $t(idleKey)}
         </button>
         <!-- Always there, so that what comes into it is heard; takes no width while empty. -->
-        <span class="inline-notice" class:quiet={notice === 'share.discord_already'} aria-live="polite">{notice ? $t(notice) : ''}</span>
+        <span class="inline-notice" class:quiet aria-live="polite">{notice ? $t(notice) : ''}</span>
     </div>
 {/if}
 
