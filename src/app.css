@@ -2869,10 +2869,12 @@ html[data-theme='dark'] .slip-hit {
   scroll-margin-top: 0.75rem;
 }
 
-/* The day's letter on its tile of apricot, and what is happening under it. */
+/* The day's letter on its tile of apricot, and what is happening under it.
+   The tile keeps to the line of its name, whatever follows it: centred on
+   the whole, it moved down whenever a rule made the text a line longer. */
 .basta-banner {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 1rem;
   margin-bottom: 0.95rem;
 }
