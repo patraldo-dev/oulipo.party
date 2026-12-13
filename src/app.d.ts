@@ -18,6 +18,10 @@ declare global {
 			} | null;
 			session: Session | null;
 		}
+		/** What the Cloudflare adapter hands a route: the Worker's own context, which keeps a writing going after the answer has gone out. */
+		interface Platform {
+			context: ExecutionContext;
+		}
 		/** What a page hands the next one through the browser's history. */
 		interface PageState {
 			/** Set by a room when the member has just left it, so the door can say so. */

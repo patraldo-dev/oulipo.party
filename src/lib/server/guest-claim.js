@@ -123,8 +123,9 @@ async function claimAnonymousSiege(db, guestId, memberId) {
 }
 
 /**
- * Move a guest's Sneakle rooms, entries and picks onto `memberId`. If the
- * member is already in the same room or round, keep the round's integrity
+ * Move a guest's rooms onto `memberId` — Sneakle's and Basta's, which share
+ * the tables — with the Sneakle entries and picks, and the Basta sheets. If
+ * the member is already in the same room or round, keep the round's integrity
  * intact, as for the Siege.
  * @param {Db} db
  * @param {string} guestId
@@ -196,6 +197,16 @@ async function claimAnonymousSneak(db, guestId, memberId) {
                 .run();
         } catch {
             // The member already sent picks for the same piece; the round stays as it was scored.
+        }
+    }
+
+    // The sheets a guest closed in the rooms of Basta, which are rooms of the same tables.
+    const { results: sheets } = await db.prepare('SELECT id FROM basta_room_sheets WHERE user_id = ?').bind(guestId).all();
+    for (const row of sheets ?? []) {
+        try {
+            await db.prepare('UPDATE basta_room_sheets SET user_id = ? WHERE id = ? AND user_id = ?').bind(memberId, String(row.id), guestId).run();
+        } catch {
+            // The member already has a sheet in this round; the table stays as it was made.
         }
     }
 }

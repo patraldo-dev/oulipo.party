@@ -77,6 +77,37 @@ function tidySheet(sheet, letter, variant, forbidden) {
 }
 
 /**
+ * Have Gulliver write the sheet of `letter` in a variant. He writes it once;
+ * if some of it does not follow the rule, he writes it once more, and the
+ * better of the two is kept. What follows the variant's rule, cleaned; null
+ * when nothing does. A call he does not answer is given up at once.
+ * @param {Engine} ai
+ * @param {Lang} locale
+ * @param {string} letter
+ * @param {Variant} one
+ * @param {string} forbidden
+ * @returns {Promise<{ [line: string]: string } | null>}
+ */
+export async function writeGulliverSheet(ai, locale, letter, one, forbidden) {
+    /** @type {{ [line: string]: string } | null} */
+    let sheet = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+        let written;
+        try {
+            written = await gulliverPlays(ai, locale, letter, one.id, forbidden);
+        } catch (error) {
+            throw new DuelError(503, 'sheet_failed', error instanceof Error ? error.message : String(error));
+        }
+        const kept = tidySheet(written, letter, one, forbidden);
+        if (kept && Object.values(kept).every(Boolean)) return kept;
+        if (!sheet || (kept && Object.values(kept).filter(Boolean).length > Object.values(sheet).filter(Boolean).length)) {
+            sheet = kept;
+        }
+    }
+    return sheet;
+}
+
+/**
  * Read the day's sheet for `(day, locale, variant)`, or have Gulliver write it
  * once. Whoever asks first writes it and anyone who arrives meanwhile waits for
  * that writing instead of ordering another (once.js); the unique index would
@@ -101,25 +132,7 @@ export async function ensureBastaDay(db, ai, day, locale, variant = 'classico') 
     return oneWrites(db, `basta:${day}:${locale}:${one.id}`, {
         isDone: () => readBastaDay(db, day, locale, one.id),
         write: async () => {
-            // He writes his sheet once; if some of it does not follow the rule, he writes it once more.
-            /** @type {{ [line: string]: string } | null} */
-            let sheet = null;
-            for (let attempt = 0; attempt < 2; attempt++) {
-                let written;
-                try {
-                    written = await gulliverPlays(ai, locale, letter, one.id, forbidden);
-                } catch (error) {
-                    throw new DuelError(503, 'sheet_failed', error instanceof Error ? error.message : String(error));
-                }
-                const kept = tidySheet(written, letter, one, forbidden);
-                if (kept && Object.values(kept).every(Boolean)) {
-                    sheet = kept;
-                    break;
-                }
-                if (!sheet || (kept && Object.values(kept).filter(Boolean).length > Object.values(sheet).filter(Boolean).length)) {
-                    sheet = kept;
-                }
-            }
+            const sheet = await writeGulliverSheet(ai, locale, letter, one, forbidden);
             if (!sheet) throw new DuelError(503, 'sheet_failed', 'nothing in the sheet follows the rule');
 
             const id = crypto.randomUUID();

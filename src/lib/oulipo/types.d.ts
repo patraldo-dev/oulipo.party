@@ -527,3 +527,94 @@ export interface BastaBoardRow {
     seconds: number;
 }
 
+// ── Basta in a room ────────────────────────────────────────────────────
+
+/** One line of a sheet scored in a room: what was written, what it got, and who else wrote it. */
+export interface BastaRoomLine extends BastaRowView {
+    /** The key of the text that names the line (`basta.cat_*`). */
+    label: string;
+    /** Who else at the table wrote the same answer, Gulliver among them. */
+    also: string[];
+}
+
+/** One sheet of a round in a room, as it is read once the round is scored. */
+export interface BastaRoomSheet {
+    userId: string;
+    name: string;
+    mine: boolean;
+    /** The sheet reached the server before the clock's grace was over. */
+    closed: boolean;
+    /** Gulliver was asked as often as he is asked, and could not read it: what code could not settle does not stand. */
+    unread: boolean;
+    score: number;
+    rows: BastaRoomLine[];
+}
+
+/** The table of a round in a room, once it is made. */
+export interface BastaRoomTable {
+    standings: { userId: string; name: string; mine: boolean; score: number; gulliver: boolean; unread: boolean }[];
+    /** Every sheet, this player's first. */
+    sheets: BastaRoomSheet[];
+    /** Gulliver's own sheet, scored as any other. Null when he wrote none this round. */
+    gulliver: { score: number; rows: BastaRoomLine[] } | null;
+}
+
+/** The room's latest round, as one player sees it. */
+export interface BastaRoomRound {
+    id: string;
+    no: number;
+    day: string;
+    variant: string;
+    /** Told from just before the start, and never sooner: empty until then. */
+    letter: string;
+    forbidden: string;
+    seconds: number;
+    /** When the clock starts and ends for the whole table, in milliseconds from the epoch, by the server's clock. */
+    startsAt: number;
+    endsAt: number;
+    /** This player had the room open when the round opened, and has a sheet in it. */
+    inRound: boolean;
+    /** This player's sheet: what they closed, and its lines once the round is scored. */
+    mine: ({ answers: Record<string, string>; seconds: number } & BastaRoomSheet) | null;
+    /** Who has a sheet in the round, and whether it is closed. Never a word before the table. */
+    players: { userId: string; name: string; mine: boolean; closed: boolean }[];
+    /** Gulliver's sheet, with the table and never before it. */
+    gulliver: Record<string, string> | null;
+    table: BastaRoomTable | null;
+}
+
+/** A room of Basta, as one player sees it. */
+export interface BastaRoomView {
+    code: string;
+    locale: Lang;
+    date: string;
+    /** `idle` when the room has no round to show; then where its latest round stands. */
+    status: 'idle' | 'countdown' | 'playing' | 'judging' | 'scored';
+    /** The server's clock when the view was made, in milliseconds from the epoch, to read the round's times by. */
+    now: number;
+    round: BastaRoomRound | null;
+    /** Everyone in the room now, in the order they entered it. */
+    members: { userId: string; name: string; host: boolean; mine: boolean; here: boolean; playing: boolean }[];
+    /** This player runs the room: they may take a player out of it, and hand it on. */
+    host: boolean;
+    /** Whoever runs the room has not been seen for a while, so this player may take it. */
+    canTakeHost: boolean;
+    /** A round may be opened now: the last one is over, and another player has the room open. */
+    canOpen: boolean;
+    /** Why not, when `canOpen` is false: nobody else has the room open, or the day's rounds are spent. */
+    nextWhy: '' | 'alone' | 'limit';
+    /** The room's standings for the day, over its scored rounds: most points first. Gulliver is one of the players (`userId: 'gulliver'`). */
+    tally: { userId: string; name: string; mine: boolean; score: number; rounds: number }[];
+    /** The rounds before the latest one, today, that were scored. */
+    earlier: { no: number; variant: string; letter: string; score: number | null }[];
+}
+
+/** One Basta room a player belongs to, for the door. */
+export interface BastaRoomRow {
+    code: string;
+    locale: Lang;
+    members: number;
+    status: 'idle' | 'countdown' | 'playing' | 'judging' | 'scored';
+    /** The variant of the room's latest round; empty where there is none. */
+    variant: string;
+}

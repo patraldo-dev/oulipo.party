@@ -35,6 +35,32 @@ export const BASTA = Object.freeze({
     wordLength: 5
 });
 
+/**
+ * A round of Basta in a room: one letter for the whole table, which nobody is
+ * told until one clock starts for everybody, and the sheets scored against
+ * each other (and Gulliver's).
+ */
+export const BASTA_ROOM = Object.freeze({
+    /** Rounds a room may play in a day. */
+    roundsPerDay: 16,
+    /** How long the table counts down before the letter appears. */
+    countdownSeconds: 5,
+    /**
+     * How long before the start the letter leaves the server. Every page asks
+     * for it this early and shows it at the start, so the road to each one
+     * gives nobody an advantage.
+     */
+    leadMs: 1200,
+    /** How often a page asks while its player writes: for nothing but to learn of being taken out. */
+    writingPollMs: 10000,
+    /** How recently a player's page must have asked after the room for them to be counted into a round that opens. */
+    openSeconds: 60,
+    /** How long a sheet may take to arrive once the clock has stopped. */
+    graceSeconds: 10,
+    /** How often Gulliver is asked to read a sheet before it stands as unread. */
+    judgeTries: 3
+});
+
 /** The five categories of the classic, in the order they stand on the sheet. `label` names the line said in each language. */
 export const CATEGORIES = Object.freeze(
     [
@@ -229,6 +255,40 @@ export function dailyLetter(day, locale, variant = 'classico') {
     return shuffled(alphabet, seed)[seat];
 }
 
+/** A whole number from 0 to `n - 1`, as the runtime draws them. @param {number} n */
+function drawnBelow(n) {
+    return crypto.getRandomValues(new Uint32Array(1))[0] % n;
+}
+
+/**
+ * The letter of a round in a room: one of `alphabet`, and none of `avoid`
+ * while any other is left. A room does not give the day's letter, which a
+ * player who already played alone may have ready, nor one it gave earlier
+ * that day; Al revés has seven letters in Spanish, and a long evening comes
+ * back on its own letters.
+ * @param {readonly string[]} alphabet
+ * @param {readonly string[]} [avoid]
+ * @returns {string}
+ */
+export function roomLetter(alphabet, avoid = []) {
+    const free = alphabet.filter((letter) => !avoid.includes(letter));
+    const pool = free.length > 0 ? free : [...alphabet];
+    return pool[drawnBelow(pool.length)] ?? '';
+}
+
+/**
+ * The letter a variant forbids in a round of `letter`, or '' when it forbids
+ * none. Sin E forbids E, and A when the round's letter is E.
+ * @param {string} variant
+ * @param {string} letter
+ * @returns {string}
+ */
+export function forbiddenFor(variant, letter) {
+    const one = variantOf(variant);
+    if (one?.rule !== 'noLetter' || !one.forbids) return '';
+    return String(letter ?? '').toLowerCase() === one.forbids ? 'a' : one.forbids;
+}
+
 /**
  * The letter a variant forbids on `(day, locale)`, or '' when it forbids
  * none. Sin E forbids E, and A on the day its own letter is E.
@@ -240,7 +300,7 @@ export function dailyLetter(day, locale, variant = 'classico') {
 export function forbiddenLetter(day, locale, variant = 'classico') {
     const one = variantOf(variant);
     if (one?.rule !== 'noLetter' || !one.forbids) return '';
-    return dailyLetter(day, locale, one.id).toLowerCase() === one.forbids ? 'a' : one.forbids;
+    return forbiddenFor(variant, dailyLetter(day, locale, one.id));
 }
 
 /**

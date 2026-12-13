@@ -690,8 +690,10 @@ describe('basta: the day of Gulliver', () => {
         await assert.rejects(ensureBastaDay(db, null, '2026-12-15', 'en'), (/** @type {{ code: string }} */ error) => error.code === 'no_engine');
     });
 
-    it('hands his sheet to nobody before a round closes: the only way in is the one that closes a round', () => {
-        assert.deepEqual(readdirSync(new URL('../src/routes/api/basta', import.meta.url)).sort(), ['submit']);
+    it('hands his sheet of the day to nobody before a round closes: the only way in is the one that closes a round', () => {
+        // The room has its ways in, and its own sheet of his, shown with its table (tests/basta-room.test.js).
+        assert.deepEqual(readdirSync(new URL('../src/routes/api/basta', import.meta.url)).sort(), ['room', 'submit']);
+        assert.deepEqual(readdirSync(new URL('../src/routes/api/basta/room', import.meta.url)).sort(), ['close', 'host', 'join', 'kick', 'leave', 'open', 'start', 'state']);
     });
 });
 

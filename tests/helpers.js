@@ -43,6 +43,7 @@ export class SqliteD1 {
         this.db.exec(sql('migrations/0016_basta_variants.sql'));
         this.db.exec(sql('migrations/0017_sneak_rounds.sql'));
         this.db.exec(sql('migrations/0018_basta_rooms.sql'));
+        this.db.exec(sql('migrations/0019_basta_room_his_verdicts.sql'));
     }
 
     prepare(query) {

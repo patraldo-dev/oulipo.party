@@ -9,6 +9,10 @@
      stands, and it is scored against the table of that variant: himself, and
      the last players to close a round of it.
 
+     The sheet itself — its lines, what the code says of an answer while
+     it is typed, and «¡Basta!» — is BastaSheet.svelte, which a room's round
+     writes on too; under the round a card points to the door of the rooms.
+
      The page (/basta/[[variante]]) begins this round again for every
      variant, language and day: the loader's answer is read once, below, and a
      round that went on living from one variant to the next went on showing
@@ -18,9 +22,10 @@
     import { fill, t } from '#lib/i18n/index.js';
     import GameCards from '#lib/components/GameCards.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
+    import BastaSheet from '#lib/components/BastaSheet.svelte';
     import BastaVariants from '#lib/components/BastaVariants.svelte';
     import { post } from '#lib/api.js';
-    import { BASTA, LIVE_VARIANTS, checkSheet, fullSheet, keyOf, letterCount, linesOf, namedVariant } from '#lib/oulipo/basta-rules.js';
+    import { BASTA, LIVE_VARIANTS, fullSheet, keyOf, linesOf, namedVariant } from '#lib/oulipo/basta-rules.js';
 
     /** @typedef {import('#lib/oulipo/types.js').BastaEntryView} BastaEntryView */
     /** @typedef {import('#lib/oulipo/types.js').BastaBoardRow} BastaBoardRow */
@@ -75,20 +80,6 @@
         day_ended: 'basta.day_ended'
     };
 
-    /** What is said under an answer that breaks a rule the code can see, by the fault. */
-    const HINTS = /** @type {Record<string, string>} */ ({
-        not_letter: 'basta.fault_not_letter',
-        not_end: 'basta.fault_not_end',
-        forbidden: 'basta.fault_forbidden',
-        not_five: 'basta.fault_not_five',
-        repeated: 'basta.fault_repeated'
-    });
-
-    /** A sheet with nothing on it yet. */
-    function blank() {
-        return /** @type {Record<string, string>} */ (Object.fromEntries(SHEET.map(({ id }) => [id, ''])));
-    }
-
     let entry = $state(initial.entry);
     let board = $state(initial.board);
     /** What was closed today in each variant, for the wall. */
@@ -103,8 +94,10 @@
      */
     let stage = $state(initial.entry ? 'done' : 'ready');
 
-    /** @type {Record<string, string>} */
-    let answers = $state(blank());
+    /** The sheet as it was closed, to send it again should Gulliver fail to read it. */
+    let written = $state(/** @type {Record<string, string>} */ ({}));
+    /** The sheet on the page, to put the cursor on its first line when the clock starts. @type {BastaSheet | undefined} */
+    let sheet = $state();
     /** Whole seconds left, for the eye. */
     let left = $state(initial.seconds);
     /** When the round ends, counted from the epoch. The clock is read from it rather than counted, so a tab left in the background gives back no time. */
@@ -115,8 +108,6 @@
     let ticker;
     let notice = $state('');
     let noticeIsNews = $state(false);
-    /** The answer boxes, in the order of the sheet. @type {(HTMLInputElement | null)[]} */
-    let inputs = $state([]);
     /** The sheet with its letter and its clock, to bring to the top of the screen when a round starts. @type {HTMLElement | undefined} */
     let stageEl = $state();
 
@@ -131,22 +122,6 @@
 
     /** What the variant asks of every answer, with the day's letter in it. The classic says it in its lines and in its help. */
     const ruleLine = $derived(classic ? '' : fill($t(`basta.rule_${keyOf(variant.id)}`), { letter: initial.letter, forbidden: HELD }));
-
-    /** The sheet as the code reads it while it is typed: which rule each answer breaks, if any. */
-    const live = $derived.by(() => (stage === 'playing' ? checkSheet(answers, initial.letter, variant.id, initial.forbidden) : []));
-
-    /**
-     * What is said under an answer while it is typed, when the code can see
-     * that it breaks a rule. A word of fewer than five letters may still be
-     * growing: it is called short once it is past five.
-     * @param {string} word
-     * @param {string} fault
-     */
-    function hintOf(word, fault) {
-        if (!word.trim() || fault === '' || fault === 'blank') return '';
-        if (fault === 'not_five' && letterCount(word) <= BASTA.wordLength) return '';
-        return fill($t(HINTS[fault] ?? 'basta.fault_not_letter'), { letter: fault === 'forbidden' ? HELD : initial.letter });
-    }
 
     /** Human-readable date for the quiet paper eyebrow. @param {string} iso */
     function formatDay(iso) {
@@ -166,11 +141,10 @@
         if (stage !== 'playing') return;
         const remaining = deadline - Date.now();
         left = Math.max(0, Math.ceil(remaining / 1000));
-        if (remaining <= 0) void close();
+        if (remaining <= 0) sheet?.shut();
     }
 
     function start() {
-        answers = blank();
         taken = 0;
         notice = '';
         noticeIsNews = false;
@@ -179,20 +153,20 @@
         stage = 'playing';
         window.clearInterval(ticker);
         ticker = window.setInterval(readClock, 200);
+        void sheet?.begin();
         tick().then(() => {
-            inputs[0]?.focus({ preventScroll: true });
             // Where the sheet does not fit on one screen — a phone, with its keyboard — the letter and the clock go to the top of it.
             const box = stageEl?.getBoundingClientRect();
             if (box && (box.top < 0 || box.bottom > window.innerHeight)) stageEl?.scrollIntoView({ block: 'start' });
         });
     }
 
-    /** Send the closed sheet to Gulliver. */
-    async function send() {
+    /** Send the closed sheet to Gulliver. @param {Record<string, string>} sent */
+    async function send(sent) {
         stage = 'judging';
         notice = '';
         noticeIsNews = false;
-        const { ok, payload } = await post('/api/basta/submit', { answers, seconds: taken, day: initial.today, variant: variant.id });
+        const { ok, payload } = await post('/api/basta/submit', { answers: sent, seconds: taken, day: initial.today, variant: variant.id });
         if (ok && payload?.entry) {
             entry = /** @type {BastaEntryView} */ (payload.entry);
             board = Array.isArray(payload.board) ? /** @type {BastaBoardRow[]} */ (payload.board) : board;
@@ -213,50 +187,32 @@
         notice = ERROR_KEYS[error] ?? 'basta.referee_failed';
     }
 
-    /** Stop the clock and send what was written. A sheet with nothing on it does not count as a round. */
-    async function close() {
+    /**
+     * Stop the clock and send what was written. A sheet with nothing on it
+     * does not count as a round.
+     * @param {Record<string, string>} sent
+     */
+    async function close(sent) {
         if (stage !== 'playing') return;
         window.clearInterval(ticker);
         ticker = undefined;
         const used = Math.round((Date.now() - (deadline - initial.seconds * 1000)) / 1000);
         // A round takes at least a second on the page, however fast the sheet was filled.
         taken = Math.max(1, Math.min(initial.seconds, used));
-        if (!Object.values(answers).some((word) => word.trim())) {
+        if (!Object.values(sent).some((word) => word.trim())) {
             stage = 'ready';
             notice = 'basta.blank_sheet';
             noticeIsNews = false;
             return;
         }
-        await send();
+        written = sent;
+        await send(sent);
     }
 
     /** Send the same sheet again, after Gulliver could not read it. */
     function retry() {
         if (stage !== 'closed') return;
-        void send();
-    }
-
-    /** @param {SubmitEvent} event */
-    function onSubmit(event) {
-        event.preventDefault();
-        void close();
-    }
-
-    /**
-     * Enter moves to the next empty line; from the last one, or when every
-     * line has an answer, it closes the round as the button does.
-     * @param {KeyboardEvent} event
-     * @param {number} index
-     */
-    function onKeydown(event, index) {
-        if (event.key !== 'Enter') return;
-        const next = SHEET.findIndex((line, i) => i > index && !answers[line.id].trim());
-        const target = next === -1 ? index + 1 : next;
-        if (target > LAST) return;
-        event.preventDefault();
-        const box = inputs[target];
-        box?.focus();
-        box?.select();
+        void send(written);
     }
 
     /** Spoiler-free share line: the variant, the letter, the score, and a square a line. */
@@ -437,39 +393,7 @@
                 </div>
             </div>
 
-            <form class="basta-sheet" onsubmit={onSubmit}>
-                {#each SHEET as line, index (line.id)}
-                    {@const word = answers[line.id] ?? ''}
-                    {@const hint = hintOf(word, live[index]?.fault ?? '')}
-                    <label class="basta-line" class:off={hint !== ''}>
-                        <span class="basta-letter" aria-hidden="true">{index + 1}</span>
-                        <span class="basta-category">{$t(line.label)}</span>
-                        <input
-                            bind:this={inputs[index]}
-                            bind:value={answers[line.id]}
-                            type="text"
-                            class="basta-input"
-                            class:off={hint !== ''}
-                            placeholder={variant.rule === 'end' ? `…${initial.letter}` : `${initial.letter}…`}
-                            maxlength={BASTA.maxChars}
-                            autocomplete="off"
-                            autocorrect="off"
-                            autocapitalize="off"
-                            spellcheck="false"
-                            enterkeyhint={index === LAST ? 'done' : 'next'}
-                            disabled={stage !== 'playing'}
-                            aria-label={$t(line.label)}
-                            onkeydown={(event) => onKeydown(event, index)}
-                        />
-                        {#if hint}
-                            <small class="basta-hint">{hint}</small>
-                        {/if}
-                    </label>
-                {/each}
-                {#if stage === 'playing'}
-                    <button type="submit" class="btn-primary basta-stop">{$t('basta.stop')}</button>
-                {/if}
-            </form>
+            <BastaSheet bind:this={sheet} {variant} letter={initial.letter} forbidden={initial.forbidden} disabled={stage !== 'playing'} onclose={close} />
 
             {#if stage === 'ready'}
                 <button type="button" class="btn-primary" onclick={start}>{$t('basta.start')}</button>
@@ -480,6 +404,15 @@
             {/if}
         </section>
     {/if}
+
+    <!-- The same game at a table: a room entered with a code, one letter for all (/basta/sala). -->
+    <section class="glass-surface card basta-with-friends">
+        <h2><GameIcon icon="send" size={32} />{$t('basta.with_friends')}</h2>
+        <p class="note">{$t('basta.with_friends_body')}</p>
+        <div class="reveal-actions">
+            <a class="btn-secondary" href="/basta/sala">{$t('sneak.start_title')}</a>
+        </div>
+    </section>
 
     {#if entry && !data.signedIn}
         <div class="guest-nudge" role="region" aria-label={$t('nav.signup')}>
