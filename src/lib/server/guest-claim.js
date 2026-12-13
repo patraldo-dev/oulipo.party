@@ -132,6 +132,8 @@ async function claimAnonymousSiege(db, guestId, memberId) {
  */
 async function claimAnonymousSneak(db, guestId, memberId) {
     await db.prepare('UPDATE sneak_rooms SET created_by = ? WHERE created_by = ?').bind(memberId, guestId).run();
+    // The room goes with whoever ran it.
+    await db.prepare('UPDATE sneak_rooms SET host_id = ? WHERE host_id = ?').bind(memberId, guestId).run();
 
     const { results: memberships } = await db
         .prepare('SELECT room_id FROM sneak_members WHERE user_id = ?')

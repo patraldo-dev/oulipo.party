@@ -30,6 +30,20 @@ export const SNEAK = Object.freeze({
      * without them. Asking after the room counts as being there.
      */
     staleWaitMinutes: 120,
+    /**
+     * Rounds a room may play in a day. The first is on the day's Smuggle page;
+     * each one after it has a page written for it, which is why the day has an
+     * end.
+     */
+    roundsPerDay: 12,
+    /**
+     * How long a player's page may stay quiet before the room counts them
+     * gone: no longer at the table to open another round, and no longer
+     * holding the room if they held it.
+     */
+    awayMinutes: 5,
+    /** How often a page asks after the room once its round is over, to learn of the next. */
+    idlePollMs: 10000,
     /** Words dealt to each player. */
     wordsPerPlayer: SMUGGLE.wordCount,
     /** Points to a writer for every reader one of their words gets past. */

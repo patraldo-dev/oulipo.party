@@ -1,14 +1,16 @@
 <!-- src/routes/sneakle/[code]/+page.svelte
-     A room. Whoever is counted in for today is dealt five words of their own,
-     writes a piece hiding them and locks. When all have locked, each reads the
-     others' pieces and picks five words in each; when all have read, the room
-     shows what got past whom. -->
+     A room. Whoever runs it may take a player out, and hand it on. Its rounds
+     come one after another: whoever is counted in is dealt five words of their
+     own, writes a piece hiding them and locks. When all have locked, each
+     reads the others' pieces and picks five words in each; when all have read,
+     the room shows what got past whom, and another round may be opened. -->
 <script>
     import { onMount } from 'svelte';
     import { goto } from '$app/navigation';
     import { fill, t } from '#lib/i18n/index.js';
     import GameCards from '#lib/components/GameCards.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
+    import RoomMembers from '#lib/components/RoomMembers.svelte';
     import ReadablePiece from '#lib/components/ReadablePiece.svelte';
     import SneakPiece from '#lib/components/SneakPiece.svelte';
     import { countWords } from '#lib/oulipo/engine.js';
@@ -18,9 +20,10 @@
     import { savedPiece } from '#lib/piece.js';
 
     /** @typedef {import('#lib/oulipo/types.js').SneakView} SneakView */
+    /** @typedef {import('#lib/oulipo/types.js').SneakMember} SneakMember */
     /** @typedef {import('#lib/oulipo/types.js').Lang} Lang */
-    /** @typedef {'error' | 'noRoom' | 'join' | 'preparing' | 'write' | 'out' | 'waiting' | 'read' | 'readDone' | 'lateWait' | 'resolved' | 'lateRead' | 'lapsed'} Stage */
-    /** @typedef {'' | 'open' | 'join' | 'prepare' | 'lock' | 'guess'} Busy */
+    /** @typedef {'error' | 'noRoom' | 'removed' | 'join' | 'preparing' | 'write' | 'out' | 'waiting' | 'read' | 'readDone' | 'lateWait' | 'resolved' | 'lateRead' | 'lapsed'} Stage */
+    /** @typedef {'' | 'open' | 'join' | 'prepare' | 'lock' | 'guess' | 'next'} Busy */
 
     let { data } = $props();
 
@@ -64,24 +67,37 @@
         too_many_attempts: 'siege.too_many_attempts',
         too_many_rooms: 'siege.too_many_rooms',
         not_a_member: 'siege.not_a_member',
+        not_host: 'sneak.not_host',
+        no_member: 'sneak.no_member',
+        host_here: 'sneak.host_here',
+        already_host: 'sneak.you_run',
+        round_open: 'sneak.next_open',
+        nobody_here: 'sneak.next_alone',
+        too_many_rounds: 'sneak.next_limit',
         draft_failed: 'duel.prepare_failed',
         prompt_failed: 'duel.prepare_failed',
         no_engine: 'duel.prepare_failed'
     };
 
-    /** Where this player's piece is kept in their own browser. */
-    const PIECE_KEY = `oulipo.party:piece:sneakle:${CODE}`;
+    /** Where the piece of a round is kept in the player's own browser, one round apart from the next. @param {string} roundId */
+    const pieceKey = (roundId) => `oulipo.party:piece:sneakle:${CODE}:${roundId}`;
 
+    /** True once the room has said this player is no longer in it: they left it elsewhere, or were taken out. */
+    let apart = $state(false);
     let view = $state(start.view);
     let failure = $state(start.error);
     let prompt = $state(start.view?.prompt ?? '');
     /** True once the five words are dealt and the stimulus is in hand. */
     let prepared = $state(false);
-    /** The piece: in the browser it starts as whatever was kept. */
-    let story = $state(savedPiece(PIECE_KEY));
+    /** The round the page shows. */
+    let roundShown = $state(start.view?.roundId ?? '');
+    /** The piece: in the browser it starts as whatever was kept, for this round. It starts so once. */
+    // svelte-ignore state_referenced_locally
+    let story = $state(savedPiece(pieceKey(roundShown)));
     let busy = $state(/** @type {Busy} */ (''));
-    /** i18n key of the last message shown. */
+    /** i18n key of the last message shown, and the player it names, if any. */
     let notice = $state('');
+    let who = $state('');
     /** What is picked in each piece, by the player whose piece it is. @type {Record<string, string[]>} */
     let picks = $state({});
     let pollTimer = $state(/** @type {number | undefined} */ (undefined));
@@ -90,11 +106,39 @@
 
     /** The room's language is the game's; the page's own words are the player's. */
     const lang = $derived(view?.locale ?? start.locale);
+
+    /** The room's list, as RoomMembers shows it: each with what they are doing in the round. */
+    const roster = $derived(
+        (view?.members ?? []).map((member) => ({
+            userId: member.userId,
+            name: member.name,
+            host: member.host,
+            mine: member.mine,
+            here: member.here,
+            locked: member.playing && member.locked,
+            done: member.playing && member.guessed,
+            state: !member.here
+                ? $t('sneak.away')
+                : member.playing
+                  ? view?.status === 'writing'
+                      ? $t(member.locked ? 'sneak.locked_in' : 'sneak.still_writing')
+                      : $t(member.guessed ? 'sneak.has_read' : 'sneak.reading')
+                  : member.out
+                    ? $t('sneak.not_playing')
+                    : ''
+        }))
+    );
     /** The piece against its five words: which are in, and whether it fits. */
     const check = $derived(checkSubmission(story, view?.words ?? [], lang));
+    /** Copies are quiet: they are not worth a line over a round being read or its result. */
     const news = new Set(['sneak.link_copied', 'sneak.code_copied']);
+    /** The round before this one is over, or going nowhere, and the page has something to say about opening another. */
+    const another = $derived(Boolean(view && (view.canNext || view.nextWhy)));
+    /** Whoever would run the room if this player left it. */
+    const afterMe = $derived(view?.members.find((one) => !one.mine) ?? null);
 
     const stage = $derived.by(() => {
+        if (apart) return /** @type {Stage} */ ('removed');
         if (failure) return /** @type {Stage} */ ('error');
         if (!view) return /** @type {Stage} */ (start.preview ? 'join' : 'noRoom');
         if (view.status === 'resolved') return view.you === 'late' ? /** @type {Stage} */ ('lateRead') : /** @type {Stage} */ ('resolved');
@@ -133,19 +177,41 @@
     /** A number with its sign, the way the games show one. @param {number} n */
     const signed = (n) => (n > 0 ? `+${n}` : String(n));
 
-    /** The words of a message, with its numbers filled in. @param {string} key */
+    /** The words of a message, with its numbers and names filled in. @param {string} key */
     function noticeText(key) {
-        return fill($t(key), { n: key === 'duel.too_short' ? SMUGGLE.minWords : key === 'siege.too_many_rooms' ? SNEAK.roomsPerMember : SMUGGLE.maxWords, code: CODE });
+        return fill($t(key), {
+            n: key === 'duel.too_short' ? SMUGGLE.minWords : key === 'siege.too_many_rooms' ? SNEAK.roomsPerMember : SMUGGLE.maxWords,
+            code: CODE,
+            name: who,
+            limit: SNEAK.roundsPerDay
+        });
     }
 
     /** Call one of the game's endpoints. @param {string} path @param {unknown} [body] */
     const call = (path, body) => post(`/api/sneak/${path}`, body);
 
-    /** Take the room as the server now gives it, and give it back as what it is.
+    /**
+     * Take the room as the server now gives it, and give it back as what it is.
+     * A round of another number starts from nothing: no pick, no piece and no
+     * dealing carries over from the one before.
      *  @param {any} payload */
     function take(payload) {
+        const round = String(payload?.roundId ?? '');
+        if (round !== roundShown) {
+            roundShown = round;
+            picks = {};
+            prepared = false;
+            story = savedPiece(pieceKey(round));
+            notice = '';
+        }
         view = payload;
         return /** @type {SneakView} */ (payload);
+    }
+
+    /** The room has said this player is no longer in it. */
+    function setApart() {
+        stopPolling();
+        apart = true;
     }
 
     /** @param {string} date */
@@ -156,9 +222,14 @@
         pollTimer = undefined;
     };
 
+    /** Ask again soon while the round is under way, and now and then once it is over. */
+    const askAgain = () => window.setTimeout(poll, underWay ? SNEAK.pollMs : SNEAK.idlePollMs);
+
     /**
-     * Ask how the room stands, and go on asking while the round is under way.
-     * A hidden tab does not ask; it starts again when it is shown.
+     * Ask how the room stands, and go on asking while the page is open: to
+     * learn of a piece locked, of a round opened, of who runs the room, and of
+     * having been taken out. A hidden tab does not ask; it starts again when
+     * it is shown.
      */
     async function poll() {
         pollTimer = undefined;
@@ -167,18 +238,23 @@
             try {
                 const { ok, payload } = await call('state', { code: CODE });
                 if (ok && payload?.code) {
-                    const next = take(payload);
-                    if (next.status !== 'writing' && next.status !== 'guessing') return;
-                }
+                    take(payload);
+                    await catchUp();
+                } else if (payload?.error === 'not_a_member') return setApart();
             } finally {
                 asking = false;
             }
         }
-        pollTimer = window.setTimeout(poll, SNEAK.pollMs);
+        pollTimer = askAgain();
     }
     const startPolling = () => {
         if (pollTimer === undefined) pollTimer = window.setTimeout(poll, SNEAK.pollMs);
     };
+
+    /** Carry the page to where the room is: dealt into a round it has no words for yet. */
+    async function catchUp() {
+        if (stage === 'preparing') await prepare();
+    }
 
     /** The page's first ask: it counts the player in, and carries the round as far as it will go. */
     async function refresh() {
@@ -186,13 +262,11 @@
         const { ok, payload } = await call('state', { code: CODE });
         busy = '';
         if (ok && payload?.code) {
-            const next = take(payload);
-            if (next.status === 'writing') {
-                if (next.you === 'writing' && !prepared) await prepare();
-                startPolling();
-            } else if (next.status === 'guessing') {
-                startPolling();
-            }
+            take(payload);
+            await catchUp();
+            startPolling();
+        } else if (payload?.error === 'not_a_member') {
+            setApart();
         } else if (payload?.error) {
             failure = ERROR_KEYS[payload.error] ?? 'duel.error';
         }
@@ -213,7 +287,7 @@
         }
     }
 
-    /** Enter the room, then be counted in for today. */
+    /** Enter the room, then be counted in for the round under way. */
     async function enter() {
         busy = 'join';
         notice = '';
@@ -221,7 +295,7 @@
         busy = '';
         if (ok && payload?.code) {
             take(payload);
-            await prepare();
+            await catchUp();
             startPolling();
         } else {
             notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
@@ -237,7 +311,7 @@
         if (ok && payload?.code) {
             take(payload);
             try {
-                localStorage.removeItem(PIECE_KEY);
+                localStorage.removeItem(pieceKey(roundShown));
             } catch {
                 // nothing was kept
             }
@@ -291,17 +365,66 @@
         busy = '';
         if (ok && payload?.code) {
             take(payload);
-            if (!prepared) await prepare();
+            await catchUp();
         } else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
     }
 
     async function leave() {
-        if (!window.confirm($t('siege.leave_confirm'))) return;
+        // Whoever runs the room says who will run it after them.
+        const ask = view?.host && afterMe ? fill($t('sneak.leave_run'), { name: afterMe.name }) : $t('siege.leave_confirm');
+        if (!window.confirm(ask)) return;
         busy = 'lock';
         const { ok, payload } = await call('leave', { code: CODE });
         busy = '';
         if (ok) goto('/sneakle', { state: { left: true } });
         else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+    }
+
+    /** Take a player out of the room, as whoever runs it may. Their piece, if locked, stays in the round. @param {{ userId: string, name: string }} member */
+    async function kickOne(member) {
+        if (!window.confirm(fill($t('sneak.kick_confirm'), { name: member.name }))) return;
+        busy = 'lock';
+        const { ok, payload } = await call('kick', { code: CODE, target: member.userId });
+        busy = '';
+        if (ok && payload?.code) take(payload);
+        else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+    }
+
+    /** Hand the room to another of its players. @param {{ userId: string, name: string }} member */
+    async function handTo(member) {
+        if (!window.confirm(fill($t('sneak.hand_confirm'), { name: member.name }))) return;
+        busy = 'lock';
+        const { ok, payload } = await call('host', { code: CODE, target: member.userId });
+        busy = '';
+        if (ok && payload?.code) {
+            take(payload);
+            who = member.name;
+            notice = 'sneak.handed';
+        } else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+    }
+
+    /** Take the room from whoever ran it and has not been seen for a while. */
+    async function takeOver() {
+        if (!window.confirm($t('sneak.take_confirm'))) return;
+        busy = 'lock';
+        const { ok, payload } = await call('host', { code: CODE });
+        busy = '';
+        if (ok && payload?.code) {
+            take(payload);
+            notice = 'sneak.taken';
+        } else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+    }
+
+    /** Open the room's next round, on a page of its own. */
+    async function openNext() {
+        busy = 'next';
+        notice = '';
+        const { ok, payload } = await call('next', { code: CODE });
+        busy = '';
+        if (ok && payload?.code) {
+            take(payload);
+            await catchUp();
+        } else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
     }
 
     async function copyCode() {
@@ -322,12 +445,14 @@
         }
     }
 
-    // Kept as it is written; nothing leaves the browser for it.
+    // Kept as it is written, under its round; nothing leaves the browser for it.
     $effect(() => {
+        if (!roundShown) return;
+        const key = pieceKey(roundShown);
         void story;
         try {
-            if (story) localStorage.setItem(PIECE_KEY, story);
-            else localStorage.removeItem(PIECE_KEY);
+            if (story) localStorage.setItem(key, story);
+            else localStorage.removeItem(key);
         } catch {
             // A browser that refuses storage keeps nothing; the rest works.
         }
@@ -360,13 +485,13 @@
         </div>
     </header>
 
-    {#if stage !== 'write' && stage !== 'read' && notice && !news.has(notice)}
+    {#if stage !== 'write' && notice && !news.has(notice)}
         <p class="notice" aria-live="assertive">{noticeText(notice)}</p>
     {/if}
 
-    {#if stage === 'noRoom' || stage === 'error'}
+    {#if stage === 'noRoom' || stage === 'error' || stage === 'removed'}
         <section class="glass-surface card center">
-            <p class="lead">{$t(stage === 'error' ? failure : 'sneak.no_room')}</p>
+            <p class="lead">{$t(stage === 'error' ? failure : stage === 'removed' ? 'sneak.removed' : 'sneak.no_room')}</p>
             <div class="row">
                 <a class="btn-secondary" href="/sneakle">{$t('sneak.join_title')}</a>
             </div>
@@ -405,7 +530,11 @@
         <section class="glass-surface card">
             <div class="room-head">
                 <div>
-                    <p class="eyebrow">{$t('sneak.today')}</p>
+                    {#if view.roundNo}
+                        <p class="eyebrow">
+                            {fill($t('sneak.round'), { no: view.roundNo })} · {view.roundDate === view.date ? $t('sneak.today') : dayName(view.roundDate)}
+                        </p>
+                    {/if}
                     <p class="code">{view.code}</p>
                 </div>
                 <div class="row actions">
@@ -415,6 +544,11 @@
                     <button class="btn-secondary small" type="button" onclick={copyLink} disabled={busy !== ''}>
                         {$t('siege.copy_link')}
                     </button>
+                    {#if view.canTakeHost}
+                        <button class="btn-secondary small" type="button" onclick={takeOver} disabled={busy !== ''}>
+                            {$t('sneak.take')}
+                        </button>
+                    {/if}
                     {#if canSitOut}
                         <button class="btn-secondary small" type="button" onclick={sitOut} disabled={busy !== ''}>
                             {$t('sneak.sit_out')}
@@ -430,24 +564,11 @@
             {#if view.locale !== start.locale}
                 <p class="note">{fill($t('sneak.room_language'), { lang: $t(`siege.lang.${view.locale}`) })}</p>
             {/if}
-            {#if view.players.length}
-                <ul class="players" aria-label={$t('sneak.players')}>
-                    {#each view.players as player (player.userId)}
-                        <li class:locked={player.locked} class:done={player.guessed} class:mine={player.mine}>
-                            <span class="pip" aria-hidden="true"></span>
-                            <span class="name">
-                                {player.name}
-                                {#if player.mine}<small> · {$t('duel.you')}</small>{/if}
-                            </span>
-                            <span class="state">
-                                {view.status === 'writing'
-                                    ? $t(player.locked ? 'sneak.locked_in' : 'sneak.still_writing')
-                                    : $t(player.guessed ? 'sneak.has_read' : 'sneak.reading')}
-                            </span>
-                        </li>
-                    {/each}
-                </ul>
+            {#if view.host}
+                <p class="note">{$t('sneak.you_run')}</p>
             {/if}
+            <!-- Everyone in the room, in the order they entered it; whoever runs it may act on any other (RoomMembers.svelte). -->
+            <RoomMembers members={roster} runs={view.host} {busy} onhand={handTo} onkick={kickOne} />
         </section>
 
         {#if stage === 'preparing'}
@@ -579,7 +700,6 @@
         {:else if stage === 'lapsed'}
             <section class="glass-surface card center">
                 <p class="lead">{$t('sneak.lapsed')}</p>
-                <p class="note">{$t('sneak.same_code')}</p>
             </section>
         {:else if view.result}
             {#if stage === 'lateRead'}
@@ -677,6 +797,22 @@
             {/if}
         {/if}
 
+        <!-- Once the round is over, or going nowhere, the room may play another. -->
+        {#if another}
+            <section class="glass-surface card center">
+                {#if view.canNext}
+                    <button class="btn-primary big" type="button" onclick={openNext} disabled={busy !== ''}>
+                        {busy === 'next' ? '…' : $t('sneak.next')}
+                    </button>
+                    <p class="note">{$t('sneak.next_hint')}</p>
+                {:else if view.nextWhy === 'alone'}
+                    <p class="note">{$t('sneak.next_alone')}</p>
+                {:else}
+                    <p class="note">{fill($t('sneak.next_limit'), { limit: SNEAK.roundsPerDay })}</p>
+                {/if}
+            </section>
+        {/if}
+
         {#if !data.signedIn && (stage === 'waiting' || stage === 'read' || stage === 'readDone' || stage === 'resolved')}
             <div class="guest-nudge" role="region" aria-label={$t('nav.signup')}>
                 <p>{$t('sneak.guest_nudge')}</p>
@@ -690,10 +826,10 @@
         {#if view.earlier.length}
             <section class="glass-surface card">
                 <h2><GameIcon icon="board" />{$t('sneak.earlier_title')}</h2>
-                <ol class="board">
-                    {#each view.earlier as one (one.date)}
+                <ol class="board earlier">
+                    {#each view.earlier as one (one.no)}
                         <li>
-                            <span class="name">{dayName(one.date)}</span>
+                            <span class="name">{fill($t('sneak.round'), { no: one.no })} · {dayName(one.date)}</span>
                             <span class="pts">
                                 {one.status === 'lapsed' ? '—' : one.score === null ? $t('sneak.did_not_play') : signed(one.score)}
                             </span>
@@ -734,46 +870,12 @@
         margin-top: 0;
     }
 
-    .players {
-        list-style: none;
-        margin: 1.1rem 0 0;
-        padding: 0;
-        display: grid;
-        gap: 0.3rem;
+    /* Rounds before this one: a name and a score, with no rank to make room for. */
+    .board.earlier li {
+        grid-template-columns: minmax(0, 1fr) auto;
     }
-    .players li {
-        display: grid;
-        grid-template-columns: auto 1fr auto;
-        align-items: center;
-        gap: 0.65rem;
-        padding: 0.45rem 0.7rem;
-        border-radius: 10px;
-        color: var(--text);
-        font-size: 0.97rem;
-    }
-    .players li.mine {
-        background: var(--accent-bg);
-        font-weight: 700;
-    }
-    .pip {
-        width: 0.7rem;
-        height: 0.7rem;
-        border-radius: 50%;
-        background: var(--text-muted);
-    }
-    .players li.locked .pip {
-        background: var(--hit);
-    }
-    .players li.done .pip {
-        background: var(--bee);
-    }
-    .state {
-        color: var(--text-dim);
-        font-size: 0.86rem;
-        font-weight: 600;
-    }
-    .players li.locked .state {
-        color: var(--hit);
+    .board.earlier .name {
+        white-space: nowrap;
     }
 
     /* A centred card that holds the rules keeps them left-aligned inside. */

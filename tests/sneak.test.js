@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 
 import { SMUGGLE, pickFiveWords } from '../src/lib/oulipo/smuggle-rules.js';
 import { SNEAK, dealWords, isCode, scoreSneak, sneakPool, sneakTable } from '../src/lib/oulipo/sneak-rules.js';
+import { PROMPT_MODEL, PROOF_MODEL } from '../src/lib/server/daily-prompt.js';
+import { SAPPHO_MODEL } from '../src/lib/server/sappho-persona.js';
 import { claimAnonymousWork } from '../src/lib/server/guest-claim.js';
 import { guestLabel } from '../src/lib/server/guest.js';
 import { DuelError } from '../src/lib/server/oulipo-duel.js';
@@ -14,9 +16,12 @@ import {
     getSneakBoard,
     guessSneak,
     joinRoom,
+    kickPlayer,
     leaveRoom,
     listRooms,
     lockSneak,
+    makeHost,
+    nextRound,
     prepareSneak,
     readSneak,
     sitOut,
@@ -94,6 +99,23 @@ const memberCount = async (db, code) =>
 
 /** Move a player's last look at the room two hours and five minutes back. */
 const awaySince = (db, id) => db.db.prepare("UPDATE sneak_entries SET updated_at = datetime('now', '-125 minutes') WHERE user_id = ?").run(id);
+
+/** A page a round may call its own: a stimulus, and a hidden piece whose words share none with the day's. */
+const PROMPT_TWO = 'A bakery opens before dawn in a town where the streets are still wet from the rain.';
+const PIECE_TWO =
+    'The baker slid a tray of rolls from the brick oven and dusted flour along the wooden counter. ' +
+    'Outside, a vegetable cart rattled over cobblestones while a tailor pinned ribbons to a velvet sleeve. ' +
+    'In the corner an accountant counted copper coins under a flickering candle, and a choir rehearsed beside the marble fountain. ' +
+    'Children chased a striped kitten between the arches of the aqueduct, past a barber sharpening razors, ' +
+    'until the bellringer mounted the turret and scattered pigeons into the dusk.';
+
+const kick = (db, id, code, target) => kickPlayer(db, { userId: id, code, target, day: DAY });
+const hand = (db, id, code, target) => makeHost(db, { userId: id, code, target, day: DAY });
+const next = (db, id, code, day = DAY) => nextRound(db, { userId: id, code, day });
+
+/** Move a player's last ask after the room some minutes back: their page has been quiet that long. */
+const goneSince = (db, id, minutes) =>
+    db.db.prepare("UPDATE sneak_members SET seen_at = datetime('now', ?) WHERE user_id = ?").run(`-${minutes} minutes`, id);
 
 test('hands are dealt five at a time, as unlike one another as the piece allows, and never change once dealt', () => {
     const pool = sneakPool(PIECE, PROMPT, 'en', SNEAK.maxPlayers);
@@ -425,9 +447,10 @@ test('a day that ends with fewer than two pieces lapses; the code is the same th
     assert.equal(view.status, 'writing', 'a new round for the new day');
     assert.equal(view.you, 'writing');
     assert.deepEqual(view.words, [], 'dealt anew');
-    assert.deepEqual(view.earlier, [{ date: DAY, status: 'lapsed', score: null }]);
+    assert.deepEqual(view.earlier, [{ no: 1, date: DAY, status: 'lapsed', score: null }]);
     // Nobody locked twice over, and yesterday never opens for reading.
     assert.equal(db.rows('SELECT status FROM sneak_rounds')[0].status, 'lapsed');
+    assert.equal(db.rows('SELECT round_no, own_page FROM sneak_rounds ORDER BY round_no')[1].round_no, 2, 'the new day’s round is the room’s second');
 });
 
 test('sitting out, coming back, and leaving', async () => {
@@ -439,6 +462,12 @@ test('sitting out, coming back, and leaving', async () => {
     assert.equal(view.you, 'out');
     assert.deepEqual(
         view.players.map((one) => one.name),
+        ['ANA']
+    );
+    // It lasts: the page goes on asking after the room, and asking does not count him back in.
+    assert.equal((await look(db, 'bo', code)).you, 'out');
+    assert.deepEqual(
+        (await look(db, 'ana', code)).players.map((one) => one.name),
         ['ANA']
     );
     view = await joinRoom(db, { userId: 'bo', code, day: DAY });
@@ -456,6 +485,7 @@ test('sitting out, coming back, and leaving', async () => {
     // the day, so its writer stays in the room until it is scored; they may come back and read.
     view = await sitOut(db, { userId: 'bo', code, day: DAY });
     assert.equal(view.you, 'out');
+    assert.equal((await look(db, 'bo', code)).you, 'out', 'and it lasts while reading too');
     assert.equal((await listRooms(db, 'bo', DAY))[0].canLeave, false);
     await refuses(leaveRoom(db, { userId: 'bo', code, day: DAY }), 409, 'already_locked');
     view = await joinRoom(db, { userId: 'bo', code, day: DAY });
@@ -599,10 +629,379 @@ test('guests play under a label, are capped by address, stay off the board, and 
     assert.deepEqual((await listRooms(db, GUEST_A, DAY)).map((one) => one.code), [], 'the guest holds it no longer');
     const mine = await look(db, 'member-sneak', code);
     assert.equal(mine.you, 'done');
+    assert.equal(mine.host, true, 'and the account runs the room the guest started');
     assert.deepEqual(mine.result?.mine, { smuggled: 4, caught: 5, score: 9 });
     assert.equal(mine.result?.pieces.find((one) => one.userId === 'member-sneak')?.name, 'Marta');
     assert.deepEqual(
         (await getSneakBoard(db, 'es', DAY, { userId: 'member-sneak' })).map((row) => [row.name, row.score, row.mine]),
         [['Marta', 9, true]]
+    );
+});
+
+test('whoever starts a room runs it, and whoever enters it does not', async () => {
+    const { db, code } = await room(['ana', 'bo', 'cleo']);
+    const view = await look(db, 'bo', code);
+    assert.equal(view.host, false);
+    assert.equal(view.canTakeHost, false, 'Ana is at the table');
+    // Everyone in the room, in the order they entered it.
+    assert.deepEqual(
+        view.members.map((one) => [one.name, one.host, one.mine, one.here, one.playing, one.locked]),
+        [
+            ['ANA', true, false, true, true, false],
+            ['BO', false, true, true, true, false],
+            ['CLEO', false, false, true, true, false]
+        ]
+    );
+    assert.equal((await look(db, 'ana', code)).host, true);
+    assert.equal(db.rows('SELECT host_id FROM sneak_rooms')[0].host_id, 'ana');
+    assert.equal(view.roundNo, 1);
+    assert.equal(view.roundDate, DAY);
+});
+
+test('whoever runs the room may take a player out at any moment, and the round goes on without them at once', async () => {
+    const { db, code } = await room();
+    const hands = await dealt(db, code, ['ana', 'bo', 'cleo']);
+    await lock(db, 'ana', code, hands.ana);
+    await lock(db, 'bo', code, hands.bo);
+    assert.equal((await look(db, 'ana', code)).status, 'writing', 'Cleo is still to lock');
+
+    // Not whoever likes: whoever runs the room, and nobody else in it but themselves.
+    await refuses(kick(db, 'bo', code, 'cleo'), 403, 'not_host');
+    await refuses(kick(db, 'ana', code, 'ana'), 400, 'bad_target');
+    await refuses(kick(db, 'ana', code, 'dave'), 404, 'no_member');
+    assert.equal((await memberCount(db, code)), 3);
+
+    // Cleo stopped writing without leaving. Out she goes, and the round opens for reading that moment.
+    let view = await kick(db, 'ana', code, 'cleo');
+    assert.equal(view.status, 'guessing');
+    assert.deepEqual(view.players.map((one) => one.name), ['ANA', 'BO']);
+    assert.deepEqual(view.members.map((one) => one.name), ['ANA', 'BO']);
+    assert.equal(db.rows('SELECT COUNT(*) AS n FROM sneak_entries WHERE user_id = ?', 'cleo')[0].n, 0, 'her words went with her');
+    await refuses(look(db, 'cleo', code), 403, 'not_a_member');
+    await refuses(kick(db, 'ana', code, 'cleo'), 404, 'no_member', 'once is enough');
+
+    // She may come back with the code. The round is under way, so she only waits for its result.
+    view = await joinRoom(db, { userId: 'cleo', code, day: DAY });
+    assert.equal(view.you, 'writing');
+    assert.equal(view.host, false);
+    await guessSneak(db, { userId: 'ana', code, day: DAY, target: 'bo', words: [hands.bo[1], ...BAIT, 'bench'] });
+    view = await guessSneak(db, { userId: 'bo', code, day: DAY, target: 'ana', words: [hands.ana[0], hands.ana[2], ...BAIT] });
+    assert.equal(view.status, 'resolved');
+    assert.deepEqual(
+        view.result?.table.map((row) => row.name),
+        ['BO', 'ANA']
+    );
+    assert.equal((await look(db, 'cleo', code)).you, 'late');
+});
+
+test('a player taken out while the others read keeps their locked piece, and is waited for no longer', async () => {
+    const { db, code } = await room();
+    const hands = await dealt(db, code, ['ana', 'bo', 'cleo']);
+    for (const id of ['ana', 'bo', 'cleo']) await lock(db, id, code, hands[id]);
+    await guessSneak(db, { userId: 'ana', code, day: DAY, target: 'bo', words: [hands.bo[1], ...BAIT, 'bench'] });
+    await guessSneak(db, { userId: 'ana', code, day: DAY, target: 'cleo', words: hands.cleo });
+    assert.equal((await look(db, 'ana', code)).status, 'guessing', 'Bo and Cleo have not read');
+
+    // Bo stops reading without leaving. Out he goes: his piece stays, and the room waits only for Cleo.
+    let view = await kick(db, 'ana', code, 'bo');
+    assert.equal(view.status, 'guessing');
+    assert.equal(view.you, 'guessed');
+    assert.equal(db.rows('SELECT present, locked_at IS NOT NULL AS locked FROM sneak_entries WHERE user_id = ?', 'bo')[0].present, 0);
+    assert.ok(db.rows('SELECT locked_at FROM sneak_entries WHERE user_id = ?', 'bo')[0].locked_at, 'his piece stays in the round');
+    // He is out of the room, and in the round only by that piece.
+    assert.deepEqual(
+        view.members.map((one) => one.name),
+        ['ANA', 'CLEO']
+    );
+    assert.deepEqual(
+        view.players.map((one) => [one.name, one.guessed]),
+        [
+            ['ANA', true],
+            ['BO', false],
+            ['CLEO', false]
+        ]
+    );
+
+    // Cleo too: the table comes out that moment, with both pieces in it.
+    view = await kick(db, 'ana', code, 'cleo');
+    assert.equal(view.status, 'resolved');
+    assert.equal(view.result?.players, 3);
+    assert.deepEqual(
+        view.result?.table.map((row) => [row.name, row.smuggled, row.caught, row.score]),
+        [
+            ['BO', 4, 0, 4],
+            ['ANA', 0, 2, 2],
+            ['CLEO', 0, 0, 0]
+        ]
+    );
+    assert.deepEqual(
+        view.members.map((one) => one.name),
+        ['ANA']
+    );
+    // What they won by their pieces is theirs, on the day's board too.
+    assert.deepEqual(
+        (await getSneakBoard(db, 'en', DAY)).map((row) => [row.name, row.score, row.rooms]),
+        [
+            ['BO', 4, 1],
+            ['ANA', 2, 1],
+            ['CLEO', 0, 1]
+        ]
+    );
+});
+
+test('a locked piece is part of its round even when its player is taken out while it is still being written', async () => {
+    const { db, code } = await room();
+    const hands = await dealt(db, code, ['ana', 'bo', 'cleo']);
+    await lock(db, 'ana', code, hands.ana);
+    await lock(db, 'cleo', code, hands.cleo);
+    // Bo is still writing. Cleo is taken out: her piece stays for the others to read.
+    let view = await kick(db, 'ana', code, 'cleo');
+    assert.equal(view.status, 'writing', 'Bo is still to lock');
+    assert.equal(db.rows('SELECT COUNT(*) AS n FROM sneak_entries WHERE user_id = ?', 'cleo')[0].n, 1, 'her piece stayed');
+
+    view = await lock(db, 'bo', code, hands.bo);
+    assert.equal(view.status, 'guessing');
+    // The two left in the room read all three pieces: Cleo is not waited for.
+    await guessSneak(db, { userId: 'ana', code, day: DAY, target: 'bo', words: [hands.bo[1], ...BAIT, 'bench'] });
+    view = await guessSneak(db, { userId: 'ana', code, day: DAY, target: 'cleo', words: hands.cleo });
+    assert.equal(view.status, 'guessing', 'Bo is still reading');
+    await guessSneak(db, { userId: 'bo', code, day: DAY, target: 'ana', words: hands.ana });
+    view = await guessSneak(db, { userId: 'bo', code, day: DAY, target: 'cleo', words: [...BAIT, 'bench', 'ticket'] });
+    assert.equal(view.status, 'resolved');
+    assert.equal(view.result?.players, 3);
+    // Cleo read nobody and was read well by Ana and badly by Bo: the five Bo missed are hers.
+    assert.deepEqual(
+        view.result?.table.map((row) => [row.name, row.score]),
+        [
+            ['CLEO', 5],
+            ['BO', 4],
+            ['ANA', 2]
+        ]
+    );
+});
+
+test('the room passes on: handed over, left to whoever has been in it longest, or taken from whoever has gone', async () => {
+    const { db, code } = await room();
+    // Handing it over is for whoever runs the room.
+    await refuses(hand(db, 'bo', code, 'cleo'), 403, 'not_host');
+    await refuses(hand(db, 'ana', code, 'dave'), 404, 'no_member');
+    let view = await hand(db, 'ana', code, 'cleo');
+    assert.equal(view.host, false, 'Ana let it go');
+    view = await look(db, 'cleo', code);
+    assert.equal(view.host, true);
+    assert.deepEqual(
+        view.members.map((one) => [one.name, one.host]),
+        [
+            ['ANA', false],
+            ['BO', false],
+            ['CLEO', true]
+        ]
+    );
+    assert.equal(db.rows('SELECT host_id FROM sneak_rooms')[0].host_id, 'cleo');
+
+    // Whoever runs it has nothing to take, and nobody to hand it to but another.
+    await refuses(hand(db, 'cleo', code), 409, 'already_host');
+    await refuses(hand(db, 'cleo', code, 'cleo'), 409, 'already_host');
+    // It cannot be taken from somebody at the table.
+    await refuses(hand(db, 'bo', code), 409, 'host_here');
+    assert.equal((await look(db, 'bo', code)).canTakeHost, false);
+
+    // Cleo goes without leaving: her page has been quiet a while. Not one minute sooner.
+    goneSince(db, 'cleo', SNEAK.awayMinutes - 1);
+    await refuses(hand(db, 'bo', code), 409, 'host_here');
+    goneSince(db, 'cleo', SNEAK.awayMinutes + 1);
+    view = await look(db, 'bo', code);
+    assert.equal(view.canTakeHost, true);
+    assert.equal(view.members.find((one) => one.name === 'CLEO').here, false);
+    view = await hand(db, 'bo', code);
+    assert.equal(view.host, true);
+    assert.equal((await look(db, 'cleo', code)).host, false, 'hers no longer');
+
+    // Bo leaves: the room goes to whoever has been in it longest, and that is Ana.
+    await leaveRoom(db, { userId: 'bo', code, day: DAY });
+    view = await look(db, 'ana', code);
+    assert.equal(view.host, true);
+    assert.equal(db.rows('SELECT host_id FROM sneak_rooms')[0].host_id, 'ana');
+});
+
+test('a room plays round after round: the next one has a page of its own, and anyone in the room may open it', async () => {
+    const { db, code } = await room(['ana', 'bo']);
+    const hands = await dealt(db, code, ['ana', 'bo']);
+    await lock(db, 'ana', code, hands.ana);
+    await lock(db, 'bo', code, hands.bo);
+    await guessSneak(db, { userId: 'ana', code, day: DAY, target: 'bo', words: [hands.bo[1], ...BAIT, 'bench'] });
+    // The round under way has to end first.
+    await refuses(next(db, 'bo', code), 409, 'round_open');
+    await guessSneak(db, { userId: 'bo', code, day: DAY, target: 'ana', words: [hands.ana[0], hands.ana[2], ...BAIT] });
+    let view = await look(db, 'ana', code);
+    assert.equal(view.status, 'resolved');
+    assert.equal(view.roundNo, 1);
+    assert.equal(view.canNext, true);
+    assert.equal(view.nextWhy, '');
+    assert.equal(view.prompt, PROMPT, 'the first round of the day is on the day’s page');
+
+    // Bo opens the next one, who does not run the room.
+    const ai = fakeAi([PROMPT_TWO, PIECE_TWO]);
+    view = await next(db, 'bo', code);
+    assert.equal(view.status, 'writing');
+    assert.equal(view.you, 'writing');
+    assert.equal(view.roundNo, 2);
+    assert.equal(view.canNext, false);
+    assert.equal(view.promptReady, false, 'the page is written when the first player is dealt');
+    assert.deepEqual(view.earlier, [{ no: 1, date: DAY, status: 'resolved', score: 3 }]);
+    assert.equal(ai.calls.length, 0);
+
+    // Ana’s next ask counts her in by itself.
+    const again = await look(db, 'ana', code);
+    assert.equal(again.you, 'writing');
+    assert.equal(again.roundNo, 2);
+    assert.deepEqual(again.words, [], 'dealt anew');
+    assert.deepEqual(
+        (await listRooms(db, 'ana', DAY)).map((one) => [one.status, one.members, one.present]),
+        [['writing', 2, 2]],
+        'and the door speaks of the round under way'
+    );
+
+    // The round’s page is written once, by the same two models that write the day’s.
+    const second = await prepareSneak(db, ai, { userId: 'ana', code, day: DAY });
+    assert.equal(second.prompt.text, PROMPT_TWO);
+    assert.deepEqual(ai.calls.map((one) => one.model), [PROMPT_MODEL, PROOF_MODEL, SAPPHO_MODEL]);
+    const stored = db.rows('SELECT own_page, prompt_text, gulliver_piece, day_id FROM sneak_rounds ORDER BY round_no')[1];
+    assert.deepEqual([stored.own_page, stored.prompt_text, stored.gulliver_piece, stored.day_id], [1, PROMPT_TWO, PIECE_TWO, null]);
+    const boSecond = await prepareSneak(db, ai, { userId: 'bo', code, day: DAY });
+    assert.equal(boSecond.prompt.text, PROMPT_TWO);
+    assert.equal(ai.calls.length, 3, 'nobody wrote it twice');
+
+    // Their words come from the round’s page, and none from the day’s.
+    const dayPool = sneakPool(PIECE, PROMPT, 'en', SNEAK.maxPlayers);
+    const ownPool = sneakPool(PIECE_TWO, PROMPT_TWO, 'en', SNEAK.maxPlayers);
+    for (const hand of [second.words, boSecond.words]) {
+        assert.equal(hand.length, SNEAK.wordsPerPlayer);
+        assert.ok(hand.every((word) => ownPool.includes(word)), `${hand.join(', ')} are the round’s own`);
+        assert.ok(hand.every((word) => !dayPool.includes(word)), 'and none is the day’s');
+    }
+    assert.ok(second.words.every((word) => !boSecond.words.includes(word)), 'no word is dealt to two players');
+
+    // It is played and scored like any other, and the day’s board holds the two rounds.
+    await lockSneak(db, { userId: 'ana', code, day: DAY, story: pieceFor(second.words) });
+    view = await lockSneak(db, { userId: 'bo', code, day: DAY, story: pieceFor(boSecond.words) });
+    assert.equal(view.status, 'guessing');
+    await guessSneak(db, { userId: 'ana', code, day: DAY, target: 'bo', words: boSecond.words });
+    view = await guessSneak(db, { userId: 'bo', code, day: DAY, target: 'ana', words: [...BAIT, 'bench', 'ticket'] });
+    assert.equal(view.status, 'resolved');
+    assert.deepEqual(
+        view.earlier.map((one) => [one.no, one.status, one.score]),
+        [[1, 'resolved', 3]]
+    );
+    assert.equal(view.canNext, true, 'and there may be a third');
+    assert.deepEqual(
+        (await getSneakBoard(db, 'en', DAY, { userId: 'ana' })).map((row) => [row.name, row.score, row.rooms]),
+        [
+            ['ANA', 10, 2],
+            ['BO', -2, 2]
+        ]
+    );
+});
+
+test('another round is refused to whoever is alone at the table, and past the day’s rounds; a stuck one makes room', async () => {
+    const { db, code } = await room(['ana', 'bo']);
+    const hands = await dealt(db, code, ['ana', 'bo']);
+    await lock(db, 'ana', code, hands.ana);
+    await lock(db, 'bo', code, hands.bo);
+    await guessSneak(db, { userId: 'ana', code, day: DAY, target: 'bo', words: [hands.bo[1], ...BAIT, 'bench'] });
+    await guessSneak(db, { userId: 'bo', code, day: DAY, target: 'ana', words: [hands.ana[0], hands.ana[2], ...BAIT] });
+
+    // Bo has gone without leaving: nobody is there to play it with Ana.
+    goneSince(db, 'bo', SNEAK.awayMinutes + 1);
+    let view = await look(db, 'ana', code);
+    assert.equal(view.canNext, false);
+    assert.equal(view.nextWhy, 'alone');
+    await refuses(next(db, 'ana', code), 409, 'nobody_here');
+    assert.equal(db.rows('SELECT COUNT(*) AS n FROM sneak_rounds')[0].n, 1, 'and nothing changed');
+
+    // Bo is back. A round that is going nowhere, with both stepping out of it, is closed to make room for the next.
+    await look(db, 'bo', code);
+    view = await next(db, 'ana', code);
+    assert.equal(view.roundNo, 2);
+    await sitOut(db, { userId: 'ana', code, day: DAY });
+    for (let round = 3; round <= SNEAK.roundsPerDay; round++) {
+        await look(db, 'bo', code);
+        await sitOut(db, { userId: 'bo', code, day: DAY });
+        view = await look(db, 'bo', code);
+        assert.equal(view.you, 'out');
+        assert.equal(view.canNext, true, `round ${round - 1} is going nowhere, so another may be opened`);
+        view = await next(db, 'ana', code);
+        assert.equal(view.roundNo, round);
+        await sitOut(db, { userId: 'ana', code, day: DAY });
+    }
+    assert.deepEqual(
+        db.rows('SELECT round_no, status FROM sneak_rounds ORDER BY round_no').slice(0, -1).map((row) => row.status),
+        ['resolved', ...Array(SNEAK.roundsPerDay - 2).fill('lapsed')]
+    );
+
+    // The day’s rounds are spent, and the day after has its own.
+    view = await look(db, 'ana', code);
+    assert.equal(view.you, 'out', 'out of the round, and still in the room');
+    assert.equal(view.canNext, false);
+    assert.equal(view.nextWhy, 'limit');
+    await refuses(next(db, 'ana', code), 429, 'too_many_rounds');
+    view = await look(db, 'ana', code, TOMORROW);
+    assert.equal(view.roundNo, SNEAK.roundsPerDay + 1);
+    assert.equal(view.status, 'writing');
+    assert.equal(view.you, 'writing', 'a new round counts everybody in afresh');
+});
+
+test('a round left with one locked piece and nobody to write is going nowhere, and whoever is left may open another', async () => {
+    const { db, code } = await room(['ana', 'bo']);
+    const hands = await dealt(db, code, ['ana', 'bo']);
+    await lock(db, 'ana', code, hands.ana);
+    assert.equal((await look(db, 'ana', code)).canNext, false, 'Bo is still to write');
+
+    // Bo steps out. Ana’s piece is locked, and the round can neither open nor end.
+    await sitOut(db, { userId: 'bo', code, day: DAY });
+    let view = await look(db, 'bo', code);
+    assert.equal(view.canNext, true);
+    assert.equal((await look(db, 'ana', code)).canNext, true);
+
+    const first = db.rows('SELECT id FROM sneak_rounds')[0].id;
+    view = await next(db, 'bo', code);
+    assert.equal(view.roundNo, 2);
+    assert.equal(db.rows('SELECT status FROM sneak_rounds WHERE id = ?', first)[0].status, 'lapsed', 'the round that was going nowhere is closed');
+    assert.deepEqual(
+        view.earlier.map((one) => [one.no, one.status]),
+        [[1, 'lapsed']]
+    );
+    // Ana is back in with her next ask, with words of her own for the new round.
+    view = await look(db, 'ana', code);
+    assert.equal(view.you, 'writing');
+    assert.deepEqual(view.words, []);
+});
+
+test('a locked piece of a player no longer in the room is waited for no longer, whatever its entry says', async () => {
+    const { db, code } = await room();
+    const hands = await dealt(db, code, ['ana', 'bo', 'cleo']);
+    for (const id of ['ana', 'bo', 'cleo']) await lock(db, id, code, hands[id]);
+    for (const [reader, writer, words] of [
+        ['ana', 'bo', [hands.bo[1], ...BAIT, 'bench']],
+        ['ana', 'cleo', hands.cleo],
+        ['bo', 'ana', hands.ana],
+        ['bo', 'cleo', hands.cleo]
+    ]) {
+        await guessSneak(db, { userId: reader, code, day: DAY, target: writer, words });
+    }
+    assert.equal((await look(db, 'ana', code)).status, 'guessing', 'Cleo is still to read');
+
+    // Cleo is taken out, and her page asks once more in that very moment: out of the room, and counted back in.
+    // Seen on staging on 12 December 2026: the round then waited for her for good.
+    db.db.prepare("DELETE FROM sneak_members WHERE user_id = 'cleo'").run();
+    db.db.prepare("UPDATE sneak_entries SET present = 1 WHERE user_id = 'cleo'").run();
+
+    // The room waits for nobody who is not in it: Ana's next look brings the table out.
+    const view = await look(db, 'ana', code);
+    assert.equal(view.status, 'resolved');
+    assert.equal(view.result?.players, 3, 'her piece is still part of the round');
+    assert.deepEqual(
+        view.members.map((one) => one.name),
+        ['ANA', 'BO']
     );
 });

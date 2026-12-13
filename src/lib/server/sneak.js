@@ -1,30 +1,37 @@
 // src/lib/server/sneak.js
 // Sneakle: Smuggle against people.
 //
-// A room is entered with a code, and keeps that code from day to day. Each
-// day it has one round, on the day's stimulus. Every player who opens the room
-// is dealt five words of their own, from the same hidden piece the day's
-// Smuggle words come from, writes a piece hiding them and locks. When all who
-// are counted in have locked, the round opens for reading: each player reads
-// the others' pieces and picks five words in each. When all have read, the
-// round is scored (src/lib/oulipo/sneak-rules.js) and the table shown.
+// A room is entered with a code, and keeps that code from day to day. Whoever
+// started it runs it: they may take a player out of it, at any moment, and
+// hand it on. Its first round of the day is on the day's stimulus; any round
+// after it has a stimulus of its own, and anyone in the room may open it once
+// the one before is over. Every player is dealt five words of their own, from
+// the same hidden piece the round's words come from, writes a piece hiding
+// them and locks. When all who are counted in have locked, the round opens for
+// reading: each player reads the others' pieces and picks five words in each.
+// When all have read, the round is scored (src/lib/oulipo/sneak-rules.js) and
+// the table shown.
 //
 // Everything here takes `db` and `ai` as arguments and imports nothing from
 // the runtime, so the whole flow runs under node:test against SQLite.
 // Before a round resolves, a player's words are theirs alone, and nobody's
-// piece leaves the server until the round is open for reading.
+// piece leaves the server until the round is open for reading. The room
+// itself — its code, who is in it, who runs it — is in rooms.js, and Basta
+// plays in rooms of the same kind.
 /** @typedef {import('#lib/oulipo/types.js').Lang} Lang */
 /** @typedef {import('#lib/oulipo/types.js').Row} Row */
 /** @typedef {import('#lib/oulipo/types.js').Db} Db */
 /** @typedef {import('#lib/oulipo/types.js').Engine} Engine */
 /** @typedef {import('#lib/oulipo/types.js').SneakView} SneakView */
 
-import { countWords, isLang, tokenize } from '#lib/oulipo/engine.js';
+import { countWords, tokenize } from '#lib/oulipo/engine.js';
 import { SMUGGLE, checkSubmission, keysOverlap, smuggleKeys } from '#lib/oulipo/smuggle-rules.js';
-import { SNEAK, dealWords, isCode, newCode, normalizeCode, scoreSneak, sneakPool, sneakTable } from '#lib/oulipo/sneak-rules.js';
-import { guestLabel, overAddressLimit } from './guest.js';
+import { SNEAK, dealWords, scoreSneak, sneakPool, sneakTable } from '#lib/oulipo/sneak-rules.js';
+import { guestLabel } from './guest.js';
 import { DuelError, duelDay, parseJson } from './oulipo-duel.js';
-import { ensureSmuggleDay } from './smuggle.js';
+import { ensureSmuggleDay, writeSmugglePage } from './smuggle.js';
+import { oneWrites } from './once.js';
+import { GAMES, atTable, enterRoom, handRoom, hostOf, isHere, lookAtRoom, memberCount, memberRoom as roomOfMember, seen, startRoom, takeOut } from './rooms.js';
 
 /** The game's day, as every function here counts it unless given one. */
 const today = () => duelDay();
@@ -38,29 +45,48 @@ const isUniqueError = (error) => error instanceof Error && /unique/i.test(error.
 
 // ── Reading ────────────────────────────────────────────────────────────
 
-/** @param {Db} db @param {string} code */
-const roomByCode = (db, code) => db.prepare('SELECT * FROM sneak_rooms WHERE code = ?').bind(code).first();
 /** @param {Db} db @param {string} id */
 const roundById = (db, id) => db.prepare('SELECT * FROM sneak_rounds WHERE id = ?').bind(id).first();
-/** @param {Db} db @param {string} roomId @param {string} day */
-const roundOf = (db, roomId, day) => db.prepare('SELECT * FROM sneak_rounds WHERE room_id = ? AND duel_date = ?').bind(roomId, day).first();
+/** The room's latest round, which is the one under way or the last one over. @param {Db} db @param {string} roomId */
+const latestRound = (db, roomId) => db.prepare('SELECT * FROM sneak_rounds WHERE room_id = ? ORDER BY round_no DESC LIMIT 1').bind(roomId).first();
+/** A round's own page, once it is written. @param {Db} db @param {string} roundId */
+const ownPageOf = (db, roundId) =>
+    db
+        .prepare('SELECT id, prompt_text, gulliver_piece FROM sneak_rounds WHERE id = ? AND prompt_text IS NOT NULL AND gulliver_piece IS NOT NULL')
+        .bind(roundId)
+        .first();
 /** @param {Db} db @param {string} roundId @param {string} userId */
 const entryOf = (db, roundId, userId) => db.prepare('SELECT * FROM sneak_entries WHERE round_id = ? AND user_id = ?').bind(roundId, userId).first();
 
 /** @param {Db} db @param {string} sql @param {unknown[]} args */
 const count = async (db, sql, ...args) => Number((await db.prepare(sql).bind(...args).first())?.n ?? 0);
+/** Whether the player of an entry is still in the room its round belongs to. @param {string} e The entry's alias in the query */
+const stillInRoom = (e) => `EXISTS (SELECT 1 FROM sneak_rounds r JOIN sneak_members m ON m.room_id = r.room_id WHERE r.id = ${e}.round_id AND m.user_id = ${e}.user_id)`;
 /** @param {Db} db @param {string} roundId */
 const lockedIn = (db, roundId) => count(db, 'SELECT COUNT(*) AS n FROM sneak_entries WHERE round_id = ? AND locked_at IS NOT NULL', roundId);
-/** Counted in, and still to lock a piece. @param {Db} db @param {string} roundId */
-const waitingWriters = (db, roundId) => count(db, 'SELECT COUNT(*) AS n FROM sneak_entries WHERE round_id = ? AND present = 1 AND locked_at IS NULL', roundId);
-/** Counted in, locked a piece, and still to read the others'. @param {Db} db @param {string} roundId */
+/**
+ * Counted in, and still to lock a piece. Whoever has been taken out of the
+ * room, or left it, is not waited for, whatever their entry says: a page of
+ * theirs may have asked once more in the very moment they went.
+ * @param {Db} db @param {string} roundId */
+const waitingWriters = (db, roundId) =>
+    count(db, `SELECT COUNT(*) AS n FROM sneak_entries e WHERE e.round_id = ? AND e.present = 1 AND e.locked_at IS NULL AND ${stillInRoom('e')}`, roundId);
+/**
+ * Counted in, locked a piece, and still to read the others'.
+ * @param {Db} db @param {string} roundId */
 const waitingReaders = (db, roundId) =>
-    count(db, 'SELECT COUNT(*) AS n FROM sneak_entries WHERE round_id = ? AND present = 1 AND locked_at IS NOT NULL AND guessed_at IS NULL', roundId);
+    count(
+        db,
+        `SELECT COUNT(*) AS n FROM sneak_entries e WHERE e.round_id = ? AND e.present = 1 AND e.locked_at IS NOT NULL AND e.guessed_at IS NULL AND ${stillInRoom('e')}`,
+        roundId
+    );
 
 /**
  * A round's entries in the order the players entered the room, so the list a
  * room watches never shifts as pieces lock. Two who entered in the same
- * second stand by name. Each comes with the name its player goes by.
+ * second stand by name. Each comes with the name its player goes by. A
+ * player since taken out of the room keeps their place by when they were
+ * counted in.
  * @param {Db} db @param {string} roundId
  */
 async function entriesOf(db, roundId) {
@@ -72,7 +98,7 @@ async function entriesOf(db, roundId) {
                LEFT JOIN sneak_rounds r ON r.id = e.round_id
                LEFT JOIN sneak_members sm ON sm.room_id = r.room_id AND sm.user_id = e.user_id
               WHERE e.round_id = ?
-              ORDER BY sm.joined_at, COALESCE(u.name, u.username, ''), e.user_id`
+              ORDER BY COALESCE(sm.joined_at, e.created_at), COALESCE(u.name, u.username, ''), e.user_id`
         )
         .bind(roundId)
         .all();
@@ -82,109 +108,122 @@ async function entriesOf(db, roundId) {
 /** @param {Row} entry @param {Lang} locale */
 const nameOf = (entry, locale) => guestLabel(String(entry.user_id), locale) ?? entry.name ?? entry.username ?? '·';
 
-/** @param {Db} db @param {string} roomId @param {string} userId */
-const isMember = async (db, roomId, userId) =>
-    Boolean(await db.prepare('SELECT 1 FROM sneak_members WHERE room_id = ? AND user_id = ?').bind(roomId, userId).first());
-/** @param {Db} db @param {string} roomId */
-const memberCount = async (db, roomId) => count(db, 'SELECT COUNT(*) AS n FROM sneak_members WHERE room_id = ?', roomId);
-/** @param {Db} db @param {string} userId */
-const roomsIn = (db, userId) => count(db, 'SELECT COUNT(*) AS n FROM sneak_members WHERE user_id = ?', userId);
-/** @param {Db} db @param {string} userId @param {string} day */
-const roomsStartedOn = (db, userId, day) =>
-    count(db, 'SELECT COUNT(*) AS n FROM sneak_rooms WHERE created_by = ? AND start_day = ?', userId, day);
+/** Rounds a room has had in a day, the day's first included. @param {Db} db @param {string} roomId @param {string} day */
+const roundsOn = (db, roomId, day) => count(db, 'SELECT COUNT(*) AS n FROM sneak_rounds WHERE room_id = ? AND duel_date = ?', roomId, day);
 
-/**
- * Count a look at a room the player is not in. A code cannot be searched
- * for: after SNEAK.joinMissesPerDay in a day, the answer is only "enough".
- * @param {Db} db @param {string} userId @param {string} day
- */
-async function countMiss(db, userId, day) {
-    await db
-        .prepare(
-            `INSERT INTO siege_join_misses (user_id, miss_date, misses) VALUES (?, ?, 1)
-             ON CONFLICT (user_id, miss_date) DO UPDATE SET misses = misses + 1`
-        )
-        .bind(userId, day)
-        .run();
-    const row = await db.prepare('SELECT misses FROM siege_join_misses WHERE user_id = ? AND miss_date = ?').bind(userId, day).first();
-    if (Number(row?.misses ?? 0) > SNEAK.joinMissesPerDay) throw new DuelError(429, 'too_many_attempts');
-}
-
-/**
- * The room a code names, and a check that the player is in it.
- * @param {Db} db @param {string} userId @param {unknown} code
- * @returns {Promise<Row>}
- */
-async function memberRoom(db, userId, code) {
-    const wanted = normalizeCode(code);
-    const room = isCode(wanted) ? await roomByCode(db, wanted) : null;
-    if (!room) throw new DuelError(404, 'no_room');
-    if (!(await isMember(db, room.id, userId))) throw new DuelError(403, 'not_a_member');
-    return room;
-}
+/** The Sneakle room a code names, and a check that the player is in it. @param {Db} db @param {string} userId @param {unknown} code */
+const memberRoom = (db, userId, code) => roomOfMember(db, userId, code, GAMES.sneak);
 
 // ── Opening a room ─────────────────────────────────────────────────────
 
 /**
- * The room's round for a day, made the first time anyone opens the room
- * that day. Opening the room counts the player in, unless the round is over.
- * While a player is still to lock, or still to read, asking after the room
- * counts as being there.
- * @param {Db} db @param {Row} room @param {string} userId @param {string} day
+ * Count a player into a round under way. While they are still to lock, or
+ * still to read, asking after the room counts as being there; never so for
+ * one who stepped out of the round, who stays out until they come back in,
+ * nor for one who is no longer in the room, whose page may ask once more
+ * after they were taken out.
+ * @param {Db} db @param {Row} room @param {Row} round @param {string} userId
+ */
+const countIn = (db, room, round, userId) =>
+    db
+        .prepare(
+            `INSERT INTO sneak_entries (id, round_id, user_id, present)
+             SELECT ?, ?, ?, 1 WHERE EXISTS (SELECT 1 FROM sneak_members WHERE room_id = ? AND user_id = ?)
+             ON CONFLICT (round_id, user_id)
+             DO UPDATE SET present = 1, updated_at = datetime('now')
+              WHERE sneak_entries.sat_out = 0 AND (sneak_entries.locked_at IS NULL OR sneak_entries.guessed_at IS NULL)
+                AND EXISTS (SELECT 1 FROM sneak_members WHERE room_id = ? AND user_id = ?)`
+        )
+        .bind(crypto.randomUUID(), round.id, userId, room.id, userId, room.id, userId)
+        .run();
+
+/**
+ * Start the room's next round, numbered after its last. Two asks at once
+ * start one: the round that won the race is the room's.
+ * @param {Db} db @param {Row} room @param {string} day @param {boolean} ownPage Whether the round has a page of its own
  * @returns {Promise<Row>}
  */
-async function openToday(db, room, userId, day) {
-    let round = await roundOf(db, room.id, day);
-    if (!round) {
-        try {
-            await db
-                .prepare('INSERT INTO sneak_rounds (id, room_id, locale, duel_date) VALUES (?, ?, ?, ?)')
-                .bind(crypto.randomUUID(), room.id, room.locale, day)
-                .run();
-        } catch (error) {
-            // Two players opened the room at once: the round that won the
-            // race is the day's. Anything else is worth hearing about.
-            if (!isUniqueError(error)) throw error;
-        }
-        round = await roundOf(db, room.id, day);
-        if (!round) throw new DuelError(503, 'no_round');
-    }
-    if (round.status === 'writing' || round.status === 'guessing') {
+async function startRound(db, room, day, ownPage) {
+    const latest = await latestRound(db, room.id);
+    try {
         await db
-            .prepare(
-                `INSERT INTO sneak_entries (id, round_id, user_id, present) VALUES (?, ?, ?, 1)
-                 ON CONFLICT (round_id, user_id)
-                 DO UPDATE SET present = 1, updated_at = datetime('now')
-                  WHERE sneak_entries.locked_at IS NULL OR sneak_entries.guessed_at IS NULL`
-            )
-            .bind(crypto.randomUUID(), round.id, userId)
+            .prepare('INSERT INTO sneak_rounds (id, room_id, locale, duel_date, round_no, own_page) VALUES (?, ?, ?, ?, ?, ?)')
+            .bind(crypto.randomUUID(), room.id, room.locale, day, Number(latest?.round_no ?? 0) + 1, ownPage ? 1 : 0)
             .run();
+    } catch (error) {
+        // Two players opened the room at once: the round that won the race is the day's.
+        if (!isUniqueError(error)) throw error;
     }
+    const round = await latestRound(db, room.id);
+    if (!round || round.duel_date !== day) throw new DuelError(503, 'no_round');
     return round;
 }
 
 /**
- * The day's Smuggle page for the room's language: its stimulus, and the
- * hidden piece every hand is dealt from. Made once a day for the whole site.
- * @param {Db} db @param {Engine | null | undefined} ai @param {Row} round
+ * The room's latest round, and today's if today has none yet: made the first
+ * time anyone opens the room that day, on the day's page. Opening the room
+ * counts the player into a round under way, and into no round that is over.
+ * @param {Db} db @param {Row} room @param {string} userId @param {string} day
  * @returns {Promise<Row>}
  */
-async function dayOf(db, ai, round) {
+async function openRoom(db, room, userId, day) {
+    let round = await latestRound(db, room.id);
+    if (!round || round.duel_date !== day) round = await startRound(db, room, day, false);
+    if (round.status === 'writing' || round.status === 'guessing') await countIn(db, room, round, userId);
+    return round;
+}
+
+/**
+ * The page a round is written from: its stimulus, and the hidden piece every
+ * hand is dealt from. The first round of a day is on the day's Smuggle page,
+ * made once a day for the whole site. Any other round has a page of its own,
+ * written for it the first time anybody is dealt in it.
+ * @param {Db} db @param {Engine | null | undefined} ai @param {Row} round
+ * @returns {Promise<{ id: string, prompt_text: string, gulliver_piece: string }>}
+ */
+async function pageOf(db, ai, round) {
     const locale = /** @type {Lang} */ (round.locale);
-    if (round.day_id) {
-        const row = await db.prepare('SELECT * FROM smuggle_days WHERE id = ?').bind(String(round.day_id)).first();
-        if (row) return row;
+    if (!round.own_page) {
+        if (round.day_id) {
+            const row = await db.prepare('SELECT * FROM smuggle_days WHERE id = ?').bind(String(round.day_id)).first();
+            if (row) return /** @type {any} */ (row);
+        }
+        let dayRow;
+        try {
+            dayRow = await ensureSmuggleDay(db, ai, String(round.duel_date), locale);
+        } catch (error) {
+            if (error instanceof DuelError) throw error;
+            console.error('[sneak] day failed:', reason(error));
+            throw new DuelError(503, 'prompt_failed', reason(error));
+        }
+        await db.prepare("UPDATE sneak_rounds SET day_id = ?, updated_at = datetime('now') WHERE id = ?").bind(String(dayRow.id), round.id).run();
+        return /** @type {any} */ (dayRow);
     }
-    let dayRow;
+
+    // The round's own page: written once, by whoever is dealt first.
+    const own = () => ownPageOf(db, round.id);
+    let page = await own();
+    if (page) return /** @type {any} */ (page);
+    if (!ai) throw new DuelError(503, 'no_engine');
     try {
-        dayRow = await ensureSmuggleDay(db, ai, String(round.duel_date), locale);
+        page = await oneWrites(db, `sneak:page:${round.id}`, {
+            isDone: own,
+            write: async () => {
+                const { promptText, gulliverPiece } = await writeSmugglePage(ai, locale);
+                await db
+                    .prepare("UPDATE sneak_rounds SET prompt_text = ?, gulliver_piece = ?, updated_at = datetime('now') WHERE id = ?")
+                    .bind(promptText, gulliverPiece, round.id)
+                    .run();
+                return own();
+            }
+        });
     } catch (error) {
         if (error instanceof DuelError) throw error;
-        console.error('[sneak] day failed:', reason(error));
+        console.error('[sneak] page failed:', reason(error));
         throw new DuelError(503, 'prompt_failed', reason(error));
     }
-    await db.prepare("UPDATE sneak_rounds SET day_id = ?, updated_at = datetime('now') WHERE id = ?").bind(String(dayRow.id), round.id).run();
-    return dayRow;
+    if (!page) throw new DuelError(503, 'prompt_failed');
+    return /** @type {any} */ (page);
 }
 
 /**
@@ -200,9 +239,9 @@ async function dealFor(db, ai, round, userId) {
     if (mine?.words && held.length) return held;
     if (!ai) throw new DuelError(503, 'no_engine');
 
-    const dayRow = await dayOf(db, ai, round);
+    const page = await pageOf(db, ai, round);
     const locale = /** @type {Lang} */ (round.locale);
-    const pool = sneakPool(String(dayRow.gulliver_piece), String(dayRow.prompt_text), locale, SNEAK.maxPlayers);
+    const pool = sneakPool(String(page.gulliver_piece), String(page.prompt_text), locale, SNEAK.maxPlayers);
     if (pool.length < SNEAK.wordsPerPlayer) throw new DuelError(503, 'draft_failed', 'too few words to deal');
     const hands = dealWords(pool, SNEAK.maxPlayers, String(round.id));
 
@@ -262,6 +301,19 @@ async function leaveOutNoShows(db, roundId, phase) {
         )
         .bind(roundId, `-${SNEAK.staleWaitMinutes} minutes`)
         .run();
+}
+
+/**
+ * Whether a round under way is going nowhere: nobody is left to lock a piece,
+ * and fewer than SNEAK.minPlayers are locked, so it can neither open for
+ * reading nor end before the day does. Whoever has stayed away is not waited
+ * for here either.
+ * @param {Db} db @param {Row} round
+ */
+async function isStuck(db, round) {
+    if (round.status !== 'writing') return false;
+    await leaveOutNoShows(db, round.id, 'writing');
+    return (await lockedIn(db, round.id)) < SNEAK.minPlayers && (await waitingWriters(db, round.id)) === 0;
 }
 
 /**
@@ -420,11 +472,11 @@ async function resultOf(db, round, entries, userId, locale) {
 /**
  * The room as one player sees it.
  * @param {Db} db @param {Row} room @param {string} userId @param {string} day
- * @param {Row} [known] The day's round, if the caller has it
+ * @param {Row} [known] The room's latest round, if the caller has it
  * @returns {Promise<SneakView>}
  */
 async function viewOf(db, room, userId, day, known) {
-    const round = known !== undefined ? known : await roundOf(db, room.id, day);
+    const round = known !== undefined ? known : await latestRound(db, room.id);
     const entries = round ? await entriesOf(db, round.id) : [];
     const mine = entries.find((entry) => entry.user_id === userId) ?? null;
     const status = /** @type {SneakView['status']} */ (round?.status ?? 'writing');
@@ -433,11 +485,12 @@ async function viewOf(db, room, userId, day, known) {
     const over = status === 'resolved' || status === 'lapsed';
     const locale = /** @type {Lang} */ (room.locale);
 
+    // The first round of a day is written from the day's page; any other, from its own.
     let prompt = '';
     if (round?.day_id) {
         const dayRow = await db.prepare('SELECT prompt_text FROM smuggle_days WHERE id = ?').bind(String(round.day_id)).first();
         prompt = String(dayRow?.prompt_text ?? '');
-    }
+    } else if (round) prompt = String(round.prompt_text ?? '');
 
     const you = /** @type {SneakView['you']} */ (
         !mine
@@ -492,25 +545,82 @@ async function viewOf(db, room, userId, day, known) {
             })),
         pieces,
         result: null,
+        roundId: round ? String(round.id) : '',
+        roundNo: Number(round?.round_no ?? 0),
+        roundDate: round ? String(round.duel_date) : day,
+        members: [],
+        host: false,
+        canTakeHost: false,
+        canNext: false,
+        nextWhy: '',
         earlier: []
     };
     if (status === 'resolved' && round) view.result = await resultOf(db, round, entries, userId, locale);
-    const { results } = await db
+
+    // Everyone in the room, in the order they entered it, and who runs it.
+    const host = await hostOf(db, room.id);
+    const { results: inRoom } = await db
         .prepare(
-            `SELECT r.duel_date, r.status, e.score
-               FROM sneak_rounds r
-               LEFT JOIN sneak_entries e ON e.round_id = r.id AND e.user_id = ?
-              WHERE r.room_id = ? AND r.duel_date < ? AND r.status IN ('resolved', 'lapsed')
-              ORDER BY r.duel_date DESC
-              LIMIT 7`
+            `SELECT sm.user_id, sm.seen_at, u.username, u.name,
+                    datetime(sm.seen_at) >= datetime('now', ?) AS here
+               FROM sneak_members sm
+               LEFT JOIN "user" u ON u.id = sm.user_id
+              WHERE sm.room_id = ?
+              ORDER BY sm.joined_at, COALESCE(u.name, u.username, ''), sm.user_id`
         )
-        .bind(userId, room.id, day)
+        .bind(`-${SNEAK.awayMinutes} minutes`, room.id)
         .all();
-    view.earlier = (results ?? []).map((row) => ({
-        date: String(row.duel_date),
-        status: row.status === 'resolved' ? 'resolved' : 'lapsed',
-        score: row.score === null || row.score === undefined ? null : Number(row.score)
-    }));
+    view.members = (inRoom ?? []).map((row) => {
+        const entry = entries.find((one) => one.user_id === row.user_id) ?? null;
+        // Whoever stepped out of the round is of it no more, locked piece or not.
+        const out = Boolean(entry && entry.sat_out);
+        return {
+            userId: String(row.user_id),
+            name: nameOf(row, locale),
+            host: String(row.user_id) === host,
+            mine: row.user_id === userId,
+            here: Boolean(row.here),
+            playing: Boolean(entry && !out && !over && (entry.locked_at || entry.present)),
+            out,
+            locked: Boolean(entry?.locked_at),
+            guessed: Boolean(entry?.guessed_at)
+        };
+    });
+    view.host = host === userId;
+    view.canTakeHost = !view.host && !(host && (await isHere(db, room.id, host)));
+
+    // Another round may be opened once this one is over, or is going nowhere: by two at the table at
+    // least, and no more than SNEAK.roundsPerDay in a day.
+    const othersHere = view.members.filter((one) => !one.mine && one.here).length;
+    if (round && round.duel_date === day && (over || (await isStuck(db, round)))) {
+        if ((await roundsOn(db, room.id, day)) >= SNEAK.roundsPerDay) view.nextWhy = 'limit';
+        else if (othersHere + 1 < SNEAK.minPlayers) view.nextWhy = 'alone';
+        else {
+            view.canNext = true;
+            view.nextWhy = '';
+        }
+    }
+
+    // The rounds before this one, those that ended.
+    if (round) {
+        const { results } = await db
+            .prepare(
+                `SELECT r.round_no, r.duel_date, r.status, e.score
+                   FROM sneak_rounds r
+                   LEFT JOIN sneak_entries e ON e.round_id = r.id AND e.user_id = ?
+                  WHERE r.room_id = ? AND r.round_no < ? AND r.status IN ('resolved', 'lapsed')
+                  ORDER BY r.round_no DESC
+                  LIMIT 8`
+            )
+            .bind(userId, room.id, round.round_no)
+            .all();
+        view.earlier = (results ?? []).map((row) => ({
+            no: Number(row.round_no),
+            date: String(row.duel_date),
+            status: row.status === 'resolved' ? 'resolved' : 'lapsed',
+            score: row.score === null || row.score === undefined ? null : Number(row.score)
+        }));
+    }
     return view;
 }
 
@@ -522,34 +632,8 @@ async function viewOf(db, room, userId, day, known) {
  * @returns {Promise<SneakView>}
  */
 export async function createRoom(db, { userId, locale, day = today(), startLimitKey = null, joinLimitKey = null }) {
-    if (!isLang(locale)) throw new DuelError(400, 'bad_language', String(locale));
-    if ((await roomsIn(db, userId)) >= SNEAK.roomsPerMember) throw new DuelError(429, 'too_many_rooms');
-    if ((await roomsStartedOn(db, userId, day)) >= SNEAK.startsPerDay) throw new DuelError(429, 'too_many_starts');
-    if (startLimitKey && (await overAddressLimit(db, startLimitKey, day, SNEAK.startsPerDay))) {
-        throw new DuelError(429, 'too_many_starts');
-    }
-    if (joinLimitKey && (await overAddressLimit(db, joinLimitKey, day, SNEAK.roomsPerMember))) {
-        throw new DuelError(429, 'too_many_rooms');
-    }
-
-    const id = crypto.randomUUID();
-    let made = false;
-    for (let attempt = 0; attempt < 8 && !made; attempt++) {
-        try {
-            await db
-                .prepare('INSERT INTO sneak_rooms (id, code, locale, created_by, start_day) VALUES (?, ?, ?, ?, ?)')
-                .bind(id, newCode(), locale, userId, day)
-                .run();
-            made = true;
-        } catch (error) {
-            // A code already taken. So unlikely that a few tries are plenty.
-            if (attempt === 7 || !isUniqueError(error)) throw error;
-        }
-    }
-    if (!made) throw new DuelError(503, 'no_code');
-    await db.prepare('INSERT INTO sneak_members (room_id, user_id) VALUES (?, ?)').bind(id, userId).run();
-    const room = /** @type {Row} */ (await db.prepare('SELECT * FROM sneak_rooms WHERE id = ?').bind(id).first());
-    await openToday(db, room, userId, day);
+    const room = await startRoom(db, { userId, locale, day, game: GAMES.sneak, startLimitKey, joinLimitKey });
+    await openRoom(db, room, userId, day);
     return viewOf(db, room, userId, day);
 }
 
@@ -560,20 +644,17 @@ export async function createRoom(db, { userId, locale, day = today(), startLimit
  * @returns {Promise<SneakView>}
  */
 export async function joinRoom(db, { userId, code, day = today(), missKey = null, joinLimitKey = null }) {
-    const wanted = normalizeCode(code);
-    const room = isCode(wanted) ? await roomByCode(db, wanted) : null;
-    const member = room ? await isMember(db, room.id, userId) : false;
-    if (!room || !member) await countMiss(db, missKey || userId, day);
-    if (!room) throw new DuelError(404, 'no_room');
-    if (!member) {
-        if ((await memberCount(db, room.id)) >= SNEAK.maxPlayers) throw new DuelError(409, 'room_full');
-        if ((await roomsIn(db, userId)) >= SNEAK.roomsPerMember) throw new DuelError(429, 'too_many_rooms');
-        if (joinLimitKey && (await overAddressLimit(db, joinLimitKey, day, SNEAK.roomsPerMember))) {
-            throw new DuelError(429, 'too_many_rooms');
-        }
-        await db.prepare('INSERT INTO sneak_members (room_id, user_id) VALUES (?, ?)').bind(room.id, userId).run();
-    }
-    const round = await openToday(db, room, userId, day);
+    const room = await enterRoom(db, { userId, code, day, game: GAMES.sneak, missKey, joinLimitKey });
+    // Coming in is coming back, for whoever stepped out of the round under way.
+    await db
+        .prepare(
+            `UPDATE sneak_entries SET sat_out = 0, present = 1, updated_at = datetime('now')
+              WHERE round_id = (SELECT id FROM sneak_rounds WHERE room_id = ? ORDER BY round_no DESC LIMIT 1)
+                AND user_id = ? AND sat_out = 1 AND (locked_at IS NULL OR guessed_at IS NULL)`
+        )
+        .bind(room.id, userId)
+        .run();
+    const round = await openRoom(db, room, userId, day);
     return viewOf(db, room, userId, day, round);
 }
 
@@ -587,13 +668,12 @@ export async function joinRoom(db, { userId, code, day = today(), missKey = null
  * @returns {Promise<{ view: SneakView | null, preview: { locale: Lang, members: number, full: boolean, status: SneakView['status'] } | null } | null>}
  */
 export async function readSneak(db, userId, code, day = today(), { missKey = null } = {}) {
-    const wanted = normalizeCode(code);
-    const room = isCode(wanted) ? await roomByCode(db, wanted) : null;
-    if (!room) return null;
-    if (userId && (await isMember(db, room.id, userId))) return { view: await viewOf(db, room, userId, day), preview: null };
-    await countMiss(db, missKey || userId || 'anon', day);
+    const looked = await lookAtRoom(db, userId, code, day, GAMES.sneak, { missKey });
+    if (!looked) return null;
+    const { room, member } = looked;
+    if (member) return { view: await viewOf(db, room, /** @type {string} */ (userId), day), preview: null };
     const members = await memberCount(db, room.id);
-    const round = await roundOf(db, room.id, day);
+    const round = await latestRound(db, room.id);
     return {
         view: null,
         preview: {
@@ -607,7 +687,7 @@ export async function readSneak(db, userId, code, day = today(), { missKey = nul
 
 /**
  * The room as it stands, once the page has asked: earlier days are settled,
- * the player is counted in for today, and today's round is carried as far as
+ * the player is counted in for a round under way, and it is carried as far as
  * it will go.
  * @param {Db} db @param {string} userId @param {unknown} code @param {string} [day]
  * @returns {Promise<SneakView>}
@@ -615,7 +695,8 @@ export async function readSneak(db, userId, code, day = today(), { missKey = nul
 export async function stateOf(db, userId, code, day = today()) {
     const room = await memberRoom(db, userId, code);
     await settlePast(db, room.id, day);
-    const round = await openToday(db, room, userId, day);
+    await seen(db, room.id, userId);
+    const round = await openRoom(db, room, userId, day);
     await settleIfReady(db, round);
     return viewOf(db, room, userId, day);
 }
@@ -629,29 +710,32 @@ export async function stateOf(db, userId, code, day = today()) {
  */
 export async function prepareSneak(db, ai, { userId, code, day = today() }) {
     const room = await memberRoom(db, userId, code);
-    const round = await openToday(db, room, userId, day);
+    await seen(db, room.id, userId);
+    const round = await openRoom(db, room, userId, day);
     /** @type {string[]} */
     let words = parseJson((await entryOf(db, round.id, userId))?.words, []);
     if (round.status === 'writing' && words.length < SNEAK.wordsPerPlayer) {
         words = await dealFor(db, ai, round, userId);
     }
-    const dayRow = round.status === 'writing' || round.day_id ? await dayOf(db, ai, round) : null;
+    const page = round.status === 'writing' || !round.own_page ? await pageOf(db, ai, round) : null;
     return {
-        prompt: { id: dayRow ? String(dayRow.id) : null, text: String(dayRow?.prompt_text ?? '') },
+        prompt: { id: page ? String(page.id) : null, text: String(page?.prompt_text ?? '') },
         words: /** @type {string[]} */ (words)
     };
 }
 
 /**
- * Lock a player's piece for the day. The piece and the five words are
- * checked again here, whatever the page sent. When this was the last player
- * counted in, the round opens for reading here and now.
+ * Lock a player's piece in the round under way. The piece and the five words
+ * are checked again here, whatever the page sent. When this was the last
+ * player counted in, the round opens for reading here and now.
  * @param {Db} db @param {{ userId: string, code: unknown, day?: string, story: unknown }} input
  * @returns {Promise<SneakView>}
  */
 export async function lockSneak(db, { userId, code, day = today(), story }) {
     const room = await memberRoom(db, userId, code);
-    const round = await roundOf(db, room.id, day);
+    await settlePast(db, room.id, day);
+    await seen(db, room.id, userId);
+    const round = await latestRound(db, room.id);
     if (!round) throw new DuelError(404, 'no_round');
     if (round.status !== 'writing') throw new DuelError(409, 'already_resolved');
     const mine = await entryOf(db, round.id, userId);
@@ -694,7 +778,9 @@ export async function lockSneak(db, { userId, code, day = today(), story }) {
  */
 export async function guessSneak(db, { userId, code, day = today(), target, words }) {
     const room = await memberRoom(db, userId, code);
-    const round = await roundOf(db, room.id, day);
+    await settlePast(db, room.id, day);
+    await seen(db, room.id, userId);
+    const round = await latestRound(db, room.id);
     if (!round) throw new DuelError(404, 'no_round');
     if (round.status !== 'guessing') throw new DuelError(409, round.status === 'writing' ? 'not_yet' : 'already_resolved');
     const mine = await entryOf(db, round.id, userId);
@@ -730,24 +816,27 @@ export async function guessSneak(db, { userId, code, day = today(), target, word
 }
 
 /**
- * Sit out today: while writing, no longer counted in; while reading, give up
- * reading and take nothing from it. Only while there is nothing to keep.
+ * Sit out the round under way: while writing, no longer counted in; while
+ * reading, give up reading and take nothing from it. Only while there is
+ * nothing to keep.
  * @param {Db} db @param {{ userId: string, code: unknown, day?: string }} input
  * @returns {Promise<SneakView>}
  */
 export async function sitOut(db, { userId, code, day = today() }) {
     const room = await memberRoom(db, userId, code);
-    const round = await roundOf(db, room.id, day);
+    await settlePast(db, room.id, day);
+    await seen(db, room.id, userId);
+    const round = await latestRound(db, room.id);
     if (round?.status === 'writing') {
         const mine = await entryOf(db, round.id, userId);
         if (mine?.locked_at) throw new DuelError(409, 'already_locked');
         await db
-            .prepare("UPDATE sneak_entries SET present = 0, updated_at = datetime('now') WHERE round_id = ? AND user_id = ? AND locked_at IS NULL")
+            .prepare("UPDATE sneak_entries SET present = 0, sat_out = 1, updated_at = datetime('now') WHERE round_id = ? AND user_id = ? AND locked_at IS NULL")
             .bind(round.id, userId)
             .run();
     } else if (round?.status === 'guessing') {
         await db
-            .prepare("UPDATE sneak_entries SET present = 0, updated_at = datetime('now') WHERE round_id = ? AND user_id = ? AND guessed_at IS NULL")
+            .prepare("UPDATE sneak_entries SET present = 0, sat_out = 1, updated_at = datetime('now') WHERE round_id = ? AND user_id = ? AND guessed_at IS NULL")
             .bind(round.id, userId)
             .run();
     }
@@ -757,16 +846,20 @@ export async function sitOut(db, { userId, code, day = today() }) {
 
 /**
  * Leave a room for good. A player whose locked piece the others are reading
- * stays in today's result; they can leave tomorrow.
+ * stays in the round's result; they can leave once it is scored. Whoever ran
+ * the room loses nothing by it: the room passes on of itself.
  * @param {Db} db @param {{ userId: string, code: unknown, day?: string }} input
  */
 export async function leaveRoom(db, { userId, code, day = today() }) {
     const room = await memberRoom(db, userId, code);
-    const round = await roundOf(db, room.id, day);
+    await settlePast(db, room.id, day);
+    const round = await latestRound(db, room.id);
     if (round && (round.status === 'writing' || round.status === 'guessing')) {
         const mine = await entryOf(db, round.id, userId);
         // With others locked in the same round, a locked piece is part of it; alone, a player may always close and leave.
         if (mine?.locked_at && (await lockedIn(db, round.id)) > 1) throw new DuelError(409, 'already_locked');
+        // Out of the room first: from that moment no page of theirs counts them into anything.
+        await db.prepare('DELETE FROM sneak_members WHERE room_id = ? AND user_id = ?').bind(room.id, userId).run();
         await db.prepare('DELETE FROM sneak_guesses WHERE round_id = ? AND user_id = ?').bind(round.id, userId).run();
         await db.prepare('DELETE FROM sneak_entries WHERE round_id = ? AND user_id = ?').bind(round.id, userId).run();
     }
@@ -775,8 +868,84 @@ export async function leaveRoom(db, { userId, code, day = today() }) {
 }
 
 /**
+ * Take a player out of the room, as whoever runs it may, at any moment. A
+ * piece they have not locked goes with them; a piece they have stays in its
+ * round, to be read by the others, while the room waits for them no longer.
+ * So the round goes on without them the moment they are gone. They may come
+ * back with the code.
+ * @param {Db} db @param {{ userId: string, code: unknown, target: unknown, day?: string }} input
+ * @returns {Promise<SneakView>}
+ */
+export async function kickPlayer(db, { userId, code, target, day = today() }) {
+    const room = await memberRoom(db, userId, code);
+    await settlePast(db, room.id, day);
+    await seen(db, room.id, userId);
+    // Out of the room first: from that moment no page of theirs counts them into anything.
+    const whose = await takeOut(db, room, { userId, target });
+
+    const round = await latestRound(db, room.id);
+    if (round && (round.status === 'writing' || round.status === 'guessing')) {
+        const theirs = await entryOf(db, round.id, whose);
+        if (theirs && !theirs.locked_at) {
+            await db.prepare('DELETE FROM sneak_guesses WHERE round_id = ? AND user_id = ?').bind(round.id, whose).run();
+            await db.prepare('DELETE FROM sneak_entries WHERE round_id = ? AND user_id = ?').bind(round.id, whose).run();
+        } else if (theirs && !theirs.guessed_at) {
+            await db.prepare("UPDATE sneak_entries SET present = 0, updated_at = datetime('now') WHERE round_id = ? AND user_id = ?").bind(round.id, whose).run();
+        }
+    }
+    if (round) await settleIfReady(db, round);
+    return viewOf(db, room, userId, day);
+}
+
+/**
+ * Hand the room to another of its members, as whoever runs it may; or, with
+ * nobody named, take it from whoever ran it and whose page has not asked
+ * after the room for SNEAK.awayMinutes.
+ * @param {Db} db @param {{ userId: string, code: unknown, target?: unknown, day?: string }} input
+ * @returns {Promise<SneakView>}
+ */
+export async function makeHost(db, { userId, code, target, day = today() }) {
+    const room = await memberRoom(db, userId, code);
+    await seen(db, room.id, userId);
+    await handRoom(db, room, { userId, target });
+    return viewOf(db, room, userId, day);
+}
+
+/**
+ * Open the room's next round, on a page of its own. Anybody in the room may,
+ * once the round before is over, two at the table at least, and no more than
+ * SNEAK.roundsPerDay in a day. A round that is going nowhere is closed here
+ * to make room; any other under way has to end first.
+ * @param {Db} db @param {{ userId: string, code: unknown, day?: string }} input
+ * @returns {Promise<SneakView>}
+ */
+export async function nextRound(db, { userId, code, day = today() }) {
+    const room = await memberRoom(db, userId, code);
+    await settlePast(db, room.id, day);
+    await seen(db, room.id, userId);
+    let round = await latestRound(db, room.id);
+    // Today has no round yet: opening the room makes it, on the day's page.
+    if (!round || round.duel_date !== day) return viewOf(db, room, userId, day, await openRoom(db, room, userId, day));
+
+    const underWay = round.status === 'writing' || round.status === 'guessing';
+    if (underWay && !(await isStuck(db, round))) throw new DuelError(409, 'round_open');
+    if ((await roundsOn(db, room.id, day)) >= SNEAK.roundsPerDay) throw new DuelError(429, 'too_many_rounds');
+    if ((await atTable(db, room.id)) < SNEAK.minPlayers) throw new DuelError(409, 'nobody_here');
+    if (underWay) {
+        await db
+            .prepare("UPDATE sneak_rounds SET status = 'lapsed', resolved_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status = 'writing'")
+            .bind(round.id)
+            .run();
+    }
+    round = await startRound(db, room, day, true);
+    await countIn(db, room, round, userId);
+    return viewOf(db, room, userId, day, round);
+}
+
+/**
  * Every Sneakle room the player currently belongs to, most recently joined
- * first, so `/sneakle` can show their rooms to re-enter, copy, or leave.
+ * first, so `/sneakle` can show their rooms to re-enter, copy, or leave. A
+ * room of another game is not theirs here.
  * @param {Db} db @param {string} userId @param {string} [day]
  * @returns {Promise<import('#lib/oulipo/types.js').SneakRoomRow[]>}
  */
@@ -785,21 +954,22 @@ export async function listRooms(db, userId, day = today()) {
         .prepare(
             `SELECT rm.code, rm.locale,
                     (SELECT COUNT(*) FROM sneak_members sm WHERE sm.room_id = rm.id) AS members,
-                    r.status AS round_status,
+                    r.status AS round_status, r.duel_date AS round_date,
                     (SELECT COUNT(*) FROM sneak_entries e WHERE e.round_id = r.id AND e.present = 1) AS present,
                     (SELECT COUNT(*) FROM sneak_entries e WHERE e.round_id = r.id AND e.locked_at IS NOT NULL) AS locked,
                     (SELECT e.locked_at FROM sneak_entries e WHERE e.round_id = r.id AND e.user_id = m.user_id) AS my_locked,
                     (SELECT e.guessed_at FROM sneak_entries e WHERE e.round_id = r.id AND e.user_id = m.user_id) AS my_guessed
                FROM sneak_members m
-               JOIN sneak_rooms rm ON rm.id = m.room_id
-               LEFT JOIN sneak_rounds r ON r.room_id = rm.id AND r.duel_date = ?
+               JOIN sneak_rooms rm ON rm.id = m.room_id AND rm.game = 'sneak'
+               LEFT JOIN sneak_rounds r ON r.id = (SELECT x.id FROM sneak_rounds x WHERE x.room_id = rm.id ORDER BY x.round_no DESC LIMIT 1)
               WHERE m.user_id = ?
               ORDER BY m.joined_at DESC, rm.created_at DESC`
         )
-        .bind(day, userId)
+        .bind(userId)
         .all();
     return (results ?? []).map((row) => {
-        const status = /** @type {import('#lib/oulipo/types.js').SneakRoomRow['status']} */ (row.round_status || 'idle');
+        // A round of an earlier day is over, whatever it says.
+        const status = /** @type {import('#lib/oulipo/types.js').SneakRoomRow['status']} */ (row.round_date === day ? row.round_status || 'idle' : 'idle');
         const youLocked = Boolean(row.my_locked);
         const underWay = status === 'writing' || status === 'guessing';
         return {

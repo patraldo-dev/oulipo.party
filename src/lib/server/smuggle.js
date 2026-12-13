@@ -73,6 +73,31 @@ export function readSmuggleDay(db, day, locale) {
 }
 
 /**
+ * Write a page: the day's opening line, and Gulliver's piece under it. The
+ * day's page for the whole site is written with it, and so is the page a
+ * Sneakle round has to itself (src/lib/server/sneak.js).
+ * @param {Engine} ai
+ * @param {Lang} locale
+ * @returns {Promise<{ promptText: string, gulliverPiece: string }>}
+ */
+export async function writeSmugglePage(ai, locale) {
+    let promptText;
+    try {
+        promptText = await writePrompt(ai, locale);
+    } catch (error) {
+        throw new DuelError(503, 'prompt_failed', error instanceof Error ? error.message : String(error));
+    }
+
+    let gulliverPiece;
+    try {
+        gulliverPiece = await generateDraft(ai, locale, promptText);
+    } catch (error) {
+        throw new DuelError(503, 'draft_failed', error instanceof Error ? error.message : String(error));
+    }
+    return { promptText, gulliverPiece };
+}
+
+/**
  * Read today's Smuggle puzzle, or generate and cache it once per (day, locale).
  * One request writes it and the others wait (once.js); the unique index
  * would settle a collision all the same.
@@ -94,19 +119,7 @@ export async function ensureSmuggleDay(db, ai, day, locale) {
     return oneWrites(db, `smuggle:${day}:${locale}`, {
         isDone: () => readSmuggleDay(db, day, locale),
         write: async () => {
-            let promptText;
-            try {
-                promptText = await writePrompt(ai, locale);
-            } catch (error) {
-                throw new DuelError(503, 'prompt_failed', error instanceof Error ? error.message : String(error));
-            }
-
-            let gulliverPiece;
-            try {
-                gulliverPiece = await generateDraft(ai, locale, promptText);
-            } catch (error) {
-                throw new DuelError(503, 'draft_failed', error instanceof Error ? error.message : String(error));
-            }
+            const { promptText, gulliverPiece } = await writeSmugglePage(ai, locale);
 
             const words = pickFiveWords(gulliverPiece, promptText, locale, `${day}:${locale}`);
             if (words.length < SMUGGLE.wordCount) {

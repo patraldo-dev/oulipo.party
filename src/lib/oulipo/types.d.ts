@@ -402,7 +402,38 @@ export interface SneakView {
     /** The others' pieces, once the round is open for reading. Never before. */
     pieces: { userId: string; name: string; story: string; guessed: boolean }[];
     result: { players: number; table: SneakRow[]; mine: { smuggled: number; caught: number; score: number } | null; pieces: SneakPieceView[] } | null;
-    earlier: { date: string; status: 'resolved' | 'lapsed'; score: number | null }[];
+    /** The round shown: the room's latest, numbered in the room from its first. */
+    roundId: string;
+    roundNo: number;
+    roundDate: string;
+    /** The rounds before this one that ended. */
+    earlier: { no: number; date: string; status: 'resolved' | 'lapsed'; score: number | null }[];
+    /** Everyone in the room now, in the order they entered it. */
+    members: SneakMember[];
+    /** This player runs the room: they may take a player out of it, and hand it on. */
+    host: boolean;
+    /** Whoever runs the room has not been seen for a while, so this player may take it. */
+    canTakeHost: boolean;
+    /** The round is over, and this player may open the next one now. */
+    canNext: boolean;
+    /** Why not, when `canNext` is false: nobody else is at the table, or the day's rounds are spent. */
+    nextWhy: '' | 'alone' | 'limit';
+}
+
+/** One member of a Sneakle room, as the room's list shows them. */
+export interface SneakMember {
+    userId: string;
+    name: string;
+    host: boolean;
+    mine: boolean;
+    /** Their page asked after the room a moment ago. */
+    here: boolean;
+    /** Counted in the round under way. */
+    playing: boolean;
+    /** Stepped out of the round under way by their own choice. */
+    out: boolean;
+    locked: boolean;
+    guessed: boolean;
 }
 
 /** One Sneakle room a player belongs to, for the door. */
@@ -495,3 +526,4 @@ export interface BastaBoardRow {
     score: number;
     seconds: number;
 }
+
