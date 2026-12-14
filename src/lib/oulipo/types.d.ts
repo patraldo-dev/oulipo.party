@@ -199,6 +199,9 @@ export interface RoundView {
     contractName: number;
     muzzlePct: number;
     tier: number;
+    /** The minutes this round was given under the writing clock, and the seconds of writing it took; null without the clock. */
+    timedMinutes: number | null;
+    clockSeconds: number | null;
     draft: { text: string; tokens: number; spans: Span[] };
     rewrite: RewriteView;
 }
@@ -243,6 +246,13 @@ export interface SiegePlayer {
     bonus: number;
     score: number;
     storyTypes: number;
+    /**
+     * The minutes this round was given under the writing clock, and the
+     * seconds of writing it took; null without the clock. Only the server's
+     * view sets them (src/lib/server/siege.js): the scoring itself has no clock.
+     */
+    timedMinutes?: number | null;
+    clockSeconds?: number | null;
 }
 
 /** A resolved siege: every player's words against the same hidden piece. */
@@ -338,9 +348,14 @@ export interface SmuggleEntryView {
     guesses: string[];
     spotted: string[];
     smuggledWords: string[];
+    /** Dealt words the piece does not hold — a round under the clock need not use all five. Neither caught nor smuggled. */
+    absent: string[];
     decoys: string[];
     smuggled: number;
     spottedCount: number;
+    /** The minutes this round was given under the clock, and the seconds of writing it took; null without the clock. */
+    timedMinutes: number | null;
+    clockSeconds: number | null;
     note: string;
     /** How Gulliver went about it: 'scan' when the customs scanner ranked the words, 'blind' when he guessed. */
     scanner: 'scan' | 'blind';
@@ -379,6 +394,8 @@ export interface SneakPieceView {
     /** Dealt words no reader picked, and those at least one reader did. */
     smuggled: string[];
     spotted: string[];
+    /** Dealt words the piece does not hold: nobody's. */
+    absent: string[];
     /** Words a reader picked that were never dealt. */
     decoys: string[];
     caughtBy: { word: string; names: string[] }[];
@@ -401,7 +418,7 @@ export interface SneakView {
     players: { userId: string; name: string; locked: boolean; mine: boolean; guessed: boolean }[];
     /** The others' pieces, once the round is open for reading. Never before. */
     pieces: { userId: string; name: string; story: string; guessed: boolean }[];
-    result: { players: number; table: SneakRow[]; mine: { smuggled: number; caught: number; score: number } | null; pieces: SneakPieceView[] } | null;
+    result: { players: number; table: SneakRow[]; mine: { smuggled: number; caught: number; score: number; timedMinutes: number | null; clockSeconds: number | null } | null; pieces: SneakPieceView[] } | null;
     /** The round shown: the room's latest, numbered in the room from its first. */
     roundId: string;
     roundNo: number;
@@ -463,7 +480,7 @@ export interface SneakBoardRow {
 
 // ── Vanish ─────────────────────────────────────────────────────────────
 
-/** One cleared Vanish lipogram step (1, 2, or 3) for a day and language. */
+/** One Vanish lipogram step (1, 2, or 3) for a day and language: cleared, or — sent as the writing clock ran out — kept as an attempt that was not. */
 export interface VanishEntryView {
     id: string;
     date: string;
@@ -472,6 +489,13 @@ export interface VanishEntryView {
     letter: string;
     story: string;
     wordCount: number;
+    /** Whether the step was cleared. One that was not clears nothing, and the day ends there. */
+    cleared: boolean;
+    /** How many banned letters the kept text holds. */
+    slips: number;
+    /** The minutes this step was given under the clock, and the seconds of writing it took; null without the clock. */
+    timedMinutes: number | null;
+    clockSeconds: number | null;
 }
 
 /** One member's standing on today's Vanish board. */

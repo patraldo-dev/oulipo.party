@@ -102,7 +102,8 @@ async function smuggleCard(db, { userId, day, locale, say }) {
 
 /** Vanish: the steps cleared today and the words they took. @param {Db} db @param {Read} one @returns {Promise<Made | null>} */
 async function vanishCard(db, { userId, day, locale, say }) {
-    const entries = await readVanishEntries(db, userId, day, locale);
+    // Only the steps cleared are a result: one the clock ran out on is not.
+    const entries = (await readVanishEntries(db, userId, day, locale)).filter((one) => one.cleared);
     if (entries.length === 0) return null;
     const words = entries.reduce((sum, one) => sum + one.wordCount, 0);
     const all = entries.length >= VANISH.steps;
@@ -225,7 +226,9 @@ async function vanishPiece(db, { userId, day, locale, step, say }) {
     const entry = step >= 1 && step <= VANISH.steps ? entries.find((item) => item.step === step) : entries.at(-1);
     const story = entry ? cleanProse(entry.story) : '';
     if (!entry || !story) return null;
-    const head = lead(say('vanish.share_piece_head', { step: entry.step, letter: entry.letter, words: entry.wordCount }));
+    const head = lead(
+        say(entry.cleared ? 'vanish.share_piece_head' : 'vanish.share_missed_head', { step: entry.step, letter: entry.letter, words: entry.wordCount })
+    );
     return {
         key: `piece:${day}:${locale}:${entry.step}`,
         title: say('hub.vanish_title'),

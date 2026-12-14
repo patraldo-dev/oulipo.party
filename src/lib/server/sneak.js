@@ -31,6 +31,7 @@ import { guestLabel } from './guest.js';
 import { DuelError, duelDay, parseJson } from './oulipo-duel.js';
 import { ensureSmuggleDay, writeSmugglePage } from './smuggle.js';
 import { oneWrites } from './once.js';
+import { clockMarks, clockOf, closeClock } from './clock.js';
 import { GAMES, atTable, enterRoom, handRoom, hostOf, isHere, lookAtRoom, memberCount, memberRoom as roomOfMember, seen, startRoom, takeOut } from './rooms.js';
 
 /** The game's day, as every function here counts it unless given one. */
@@ -113,6 +114,22 @@ const roundsOn = (db, roomId, day) => count(db, 'SELECT COUNT(*) AS n FROM sneak
 
 /** The Sneakle room a code names, and a check that the player is in it. @param {Db} db @param {string} userId @param {unknown} code */
 const memberRoom = (db, userId, code) => roomOfMember(db, userId, code, GAMES.sneak);
+
+/** The round a Sneakle clock belongs to: the room's latest round, the one under way. @param {string} roundId */
+export const sneakClockKey = (roundId) => `round:${roundId}`;
+
+/**
+ * The room's latest round, as its clock knows it; null when the room has had
+ * none.
+ * @param {Db} db @param {string} userId @param {unknown} code @param {string} day
+ * @returns {Promise<string | null>}
+ */
+export async function sneakClockRound(db, userId, code, day = today()) {
+    const room = await memberRoom(db, userId, code);
+    await settlePast(db, room.id, day);
+    const round = await latestRound(db, room.id);
+    return round ? sneakClockKey(String(round.id)) : null;
+}
 
 // ── Opening a room ─────────────────────────────────────────────────────
 
@@ -441,10 +458,16 @@ async function resultOf(db, round, entries, userId, locale) {
     const names = locked.map((entry) => ({ userId: String(entry.user_id), name: nameOf(entry, locale) }));
     const called = new Map(names.map((one) => [one.userId, one.name]));
     const mine = scored.players.find((player) => player.userId === userId) ?? null;
+    const own = locked.find((one) => String(one.user_id) === userId) ?? null;
+    /** The minutes a locked piece's round was given under the clock, and the seconds it took; null without the clock. @param {Row} entry */
+    const timed = (entry) => ({
+        timedMinutes: entry.timed_minutes == null ? null : Number(entry.timed_minutes),
+        clockSeconds: entry.clock_seconds == null ? null : Number(entry.clock_seconds)
+    });
     return {
         players: locked.length,
         table: sneakTable(scored, names, userId),
-        mine: mine ? { smuggled: mine.smuggled, caught: mine.caught, score: mine.score } : null,
+        mine: mine ? { smuggled: mine.smuggled, caught: mine.caught, score: mine.score, ...(own ? timed(own) : { timedMinutes: null, clockSeconds: null }) } : null,
         pieces: scored.pieces.map((piece) => {
             const entry = locked.find((one) => String(one.user_id) === piece.userId);
             return {
@@ -452,7 +475,9 @@ async function resultOf(db, round, entries, userId, locale) {
                 name: called.get(piece.userId) ?? '·',
                 story: String(entry?.story ?? ''),
                 words: piece.words.map((one) => one.word),
-                smuggled: piece.words.filter((one) => one.caughtBy.length === 0).map((one) => one.word),
+                smuggled: piece.words.filter((one) => !one.absent && one.caughtBy.length === 0).map((one) => one.word),
+                // A dealt word the piece does not hold: nobody's. A round under the clock need not use all five.
+                absent: piece.words.filter((one) => one.absent).map((one) => one.word),
                 spotted: piece.words.filter((one) => one.caughtBy.length > 0).map((one) => one.word),
                 decoys: [...new Set(piece.reads.flatMap((read) => read.decoys))],
                 caughtBy: piece.words.map((one) => ({ word: one.word, names: one.caughtBy.map((reader) => called.get(reader) ?? '·') })),
@@ -728,10 +753,10 @@ export async function prepareSneak(db, ai, { userId, code, day = today() }) {
  * Lock a player's piece in the round under way. The piece and the five words
  * are checked again here, whatever the page sent. When this was the last
  * player counted in, the round opens for reading here and now.
- * @param {Db} db @param {{ userId: string, code: unknown, day?: string, story: unknown }} input
+ * @param {Db} db @param {{ userId: string, code: unknown, day?: string, story: unknown, timed?: boolean }} input
  * @returns {Promise<SneakView>}
  */
-export async function lockSneak(db, { userId, code, day = today(), story }) {
+export async function lockSneak(db, { userId, code, day = today(), story, timed = false }) {
     const room = await memberRoom(db, userId, code);
     await settlePast(db, room.id, day);
     await seen(db, room.id, userId);
@@ -753,18 +778,23 @@ export async function lockSneak(db, { userId, code, day = today(), story }) {
     const wc = countWords(clean);
     if (wc < SMUGGLE.minWords) throw new DuelError(400, 'story_too_short');
     if (wc > SMUGGLE.maxWords) throw new DuelError(400, 'story_too_long');
+    // Under the clock — a clock open for this round — the five words are not required.
+    const clock = await clockOf(db, { userId, game: 'sneak', roundKey: sneakClockKey(String(round.id)), timed });
     const checked = checkSubmission(clean, words, locale);
-    if (checked.missing.length > 0) throw new DuelError(400, 'words_missing', checked.missing.join(', '));
+    if (!clock && checked.missing.length > 0) throw new DuelError(400, 'words_missing', checked.missing.join(', '));
 
+    const marks = clockMarks(clock, Date.now());
     const saved = await db
         .prepare(
-            `UPDATE sneak_entries SET story = ?, word_count = ?, locked_at = datetime('now'), present = 1, updated_at = datetime('now')
+            `UPDATE sneak_entries SET story = ?, word_count = ?, locked_at = datetime('now'), present = 1, updated_at = datetime('now'),
+                    timed_minutes = ?, clock_seconds = ?
               WHERE round_id = ? AND user_id = ? AND locked_at IS NULL`
         )
-        .bind(clean, wc, round.id, userId)
+        .bind(clean, wc, marks.timedMinutes, marks.clockSeconds, round.id, userId)
         .run();
     // Someone else's tab locked first.
     if (saved.meta?.changes !== 1) throw new DuelError(409, 'already_locked');
+    if (clock) await closeClock(db, clock);
 
     await settleIfReady(db, round);
     return viewOf(db, room, userId, day);

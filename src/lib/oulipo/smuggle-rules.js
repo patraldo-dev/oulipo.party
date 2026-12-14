@@ -380,8 +380,12 @@ export function scoreGuesses(story, targetWords, rawGuesses, lang) {
     const targetSets = targetWords.map((word) => ({ word, keys: smuggleKeys(word, lang) }));
     const spotted = [];
     const smuggledWords = [];
+    const absent = [];
     for (const target of targetSets) {
-        if (validGuesses.some((g) => keysOverlap(target.keys, g.keys))) spotted.push(target.word);
+        // A dealt word the piece does not hold (a round written under the clock
+        // need not use all five) is nobody's: neither caught nor smuggled.
+        if (!tokens.some(({ keys }) => keysOverlap(target.keys, keys))) absent.push(target.word);
+        else if (validGuesses.some((g) => keysOverlap(target.keys, g.keys))) spotted.push(target.word);
         else smuggledWords.push(target.word);
     }
 
@@ -393,6 +397,7 @@ export function scoreGuesses(story, targetWords, rawGuesses, lang) {
         guesses: validGuesses.map((g) => g.word),
         spotted,
         smuggledWords,
+        absent,
         decoys,
         smuggled: smuggledWords.length,
         spottedCount: spotted.length

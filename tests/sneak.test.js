@@ -316,7 +316,7 @@ test('a round from deal to table: each is dealt five words of their own, locks, 
     assert.equal(view.status, 'resolved');
     assert.equal(view.you, 'done');
     assert.equal(view.result?.players, 2);
-    assert.deepEqual(view.result?.mine, { smuggled: 3, caught: -3, score: 0 });
+    assert.deepEqual(view.result?.mine, { smuggled: 3, caught: -3, score: 0, timedMinutes: null, clockSeconds: null });
     assert.deepEqual(
         view.result?.table.map((row) => [row.name, row.rank, row.smuggled, row.caught, row.score, row.mine]),
         [
@@ -630,7 +630,7 @@ test('guests play under a label, are capped by address, stay off the board, and 
     const mine = await look(db, 'member-sneak', code);
     assert.equal(mine.you, 'done');
     assert.equal(mine.host, true, 'and the account runs the room the guest started');
-    assert.deepEqual(mine.result?.mine, { smuggled: 4, caught: 5, score: 9 });
+    assert.deepEqual(mine.result?.mine, { smuggled: 4, caught: 5, score: 9, timedMinutes: null, clockSeconds: null });
     assert.equal(mine.result?.pieces.find((one) => one.userId === 'member-sneak')?.name, 'Marta');
     assert.deepEqual(
         (await getSneakBoard(db, 'es', DAY, { userId: 'member-sneak' })).map((row) => [row.name, row.score, row.mine]),

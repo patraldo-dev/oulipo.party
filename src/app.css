@@ -3321,3 +3321,43 @@ a.basta-variant:focus-visible {
 .discord-actions:empty {
   display: none;
 }
+
+/* ── The writing clock's marks ──────────────────────────────────── */
+/* A dealt word the piece does not hold — a round under the clock need not use
+   all five — is neither caught nor smuggled, and is drawn empty. */
+.word-pill.absent {
+  border-style: dashed;
+  color: var(--text-muted);
+}
+.swatch.sm-absent {
+  background: var(--surface);
+  border: 1.5px dashed var(--text-muted);
+}
+/* A Vanish step the clock ran out on is kept as it stood, and not cleared. */
+.vanish-step.missed {
+  border-color: #dc867e;
+  background: #fdf0ee;
+}
+.vanish-step.missed .vanish-step-num,
+.vanish-tile.missed,
+.vsq.missed {
+  background: #f5bfb9;
+  border-color: transparent;
+  color: #121212;
+}
+.vanish-missed-note {
+  margin: 0 0 1.15rem;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+html[data-theme='dark'] .vanish-step.missed {
+  border-color: #c96f67;
+  background: rgba(229, 142, 134, 0.13);
+}
+html[data-theme='dark'] .vanish-step.missed .vanish-step-num,
+html[data-theme='dark'] .vanish-tile.missed,
+html[data-theme='dark'] .vsq.missed {
+  background: #5b2926;
+  color: #fcdbd8;
+}

@@ -20,6 +20,7 @@
     import WordPicker from '#lib/components/WordPicker.svelte';
     import WritingSpace from '#lib/components/WritingSpace.svelte';
     import { DUEL, SIDE_BET, takesExchange } from '#lib/oulipo/duel-rules.js';
+    import { clockReadout } from '#lib/oulipo/clock-rules.js';
     import { pieceView, promptKeySet, savedPiece } from '#lib/piece.js';
     import { suspiciousWords } from '#lib/spell.js';
     import { post } from '#lib/api.js';
@@ -107,6 +108,11 @@
     /** Rope keys, in the order they will be sent. */
     let chosen = $state(/** @type {string[]} */ ([]));
     let round = $state(start.round);
+    /** The exchange being written, as its clock knows it: the round under way. */
+    // svelte-ignore state_referenced_locally
+    let writing = $state(String(/** @type {Record<string, unknown>} */ (data).openRoundId ?? ''));
+    /** True while the exchange is written under the clock. */
+    let clockOn = $state(false);
     /** The day's duel; every answer from the server carries it as it stands. */
     let duel = $state(start.duel);
     let board = $state(start.board);
@@ -141,7 +147,8 @@
     /** What the game takes from the piece. Its words are the ones there are to send. */
     const piece = $derived(pieceView(story, lang));
     const candidates = $derived(piece.candidates);
-    const storyFits = $derived(piece.storyFits);
+    // Under the clock a piece is not held to the least length: a word in the box is a piece.
+    const storyFits = $derived(clockOn ? piece.wordCount > 0 : piece.storyFits);
     /**
      * The words the day's prompt gave her already. They cannot be sent —
      * the picker greys them out, and the server refuses them. Derived from
@@ -236,6 +243,7 @@
         busy = '';
         if (ok && payload?.prompt?.text && payload?.draftReady) {
             prompt = payload.prompt.text;
+            writing = String(payload.roundId ?? writing);
             chosen = [];
             stage = 'write';
         } else {
@@ -268,7 +276,7 @@
         spellWarned = '';
         busy = 'lock';
         notice = '';
-        const { ok, payload } = await call('lock', { story: piece.counted, ropes: chosen });
+        const { ok, payload } = await call('lock', { story: piece.counted, ropes: chosen, timed: clockOn });
         busy = '';
         if (ok && payload?.draft) {
             round = /** @type {RoundView} */ (payload);
@@ -472,7 +480,7 @@
             </details>
         </section>
 
-        <WritingSpace saveKey={PIECE_KEY} bind:story bind:working={importing} disabled={changing} oninput={() => (notice = '')} />
+        <WritingSpace saveKey={PIECE_KEY} bind:story bind:working={importing} disabled={changing} oninput={() => (notice = '')} clock={{ game: 'duel', key: writing }} bind:timed={clockOn} />
 
         {#if candidates.length}
             <WordPicker {lang} {candidates} neutral={hers} bind:chosen disabled={held}>
@@ -594,6 +602,9 @@
             {/if}
             {#if streak > 0}
                 <p class="caption">{fill($t(streak === 1 ? 'duel.streak_one' : 'duel.streak'), { n: streak })}</p>
+            {/if}
+            {#if round.timedMinutes !== null}
+                <p class="caption">{fill($t('clock.line'), { n: round.timedMinutes, time: clockReadout(round.clockSeconds ?? 0) })}</p>
             {/if}
             <div class="row">
                 <button class="btn-secondary small" type="button" onclick={share}>{$t('duel.share')}</button>

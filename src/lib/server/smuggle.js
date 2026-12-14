@@ -22,8 +22,12 @@ import { SAPPHO_MODEL } from './sappho-persona.js';
 import { detectiveGuess, detectiveReaction } from './smuggle-gulliver.js';
 import { sniffWords } from './sniffer.js';
 import { oneWrites } from './once.js';
+import { clockMarks, clockOf, closeClock } from './clock.js';
 
 export const smuggleDay = getToday;
+
+/** The round a Smuggle clock belongs to: the day's piece, in one language. @param {string} day @param {Lang} locale */
+export const smuggleClockKey = (day, locale) => `${day}:${locale}`;
 
 /** @param {Row} row @returns {SmuggleDayView} */
 export function publicDayView(row) {
@@ -37,24 +41,32 @@ export function publicDayView(row) {
 
 /** @param {Row} entry @param {Row} dayRow @returns {SmuggleEntryView} */
 function entryView(entry, dayRow) {
+    const words = /** @type {string[]} */ (parseJson(dayRow.words, []));
+    const spotted = /** @type {string[]} */ (parseJson(entry.spotted, []));
+    const smuggledWords = /** @type {string[]} */ (parseJson(entry.smuggled_words, []));
     return {
         id: String(entry.id),
         date: String(entry.smuggle_date),
         locale: /** @type {Lang} */ (entry.locale),
         prompt: String(dayRow.prompt_text),
-        words: parseJson(dayRow.words, []),
+        words,
         story: String(entry.story),
         wordCount: Number(entry.word_count),
         guesses: parseJson(entry.guesses, []),
-        spotted: parseJson(entry.spotted, []),
-        smuggledWords: parseJson(entry.smuggled_words, []),
+        spotted,
+        smuggledWords,
+        // A dealt word the piece does not hold: neither caught nor smuggled. A round under the clock need not use all five.
+        absent: words.filter((word) => !spotted.includes(word) && !smuggledWords.includes(word)),
         decoys: parseJson(entry.decoys, []),
         smuggled: Number(entry.smuggled),
         spottedCount: Number(entry.spotted_count),
         note: String(entry.note ?? ''),
         /** How Gulliver went about it: 'scan' (the customs scanner ranked the words) or 'blind' (he guessed). */
         scanner: entry.scanner === 'scan' ? /** @type {const} */ ('scan') : /** @type {const} */ ('blind'),
-        gulliverPiece: String(dayRow.gulliver_piece)
+        gulliverPiece: String(dayRow.gulliver_piece),
+        /** The minutes this round was given under the clock, and the seconds of writing it took; null without the clock. */
+        timedMinutes: entry.timed_minutes == null ? null : Number(entry.timed_minutes),
+        clockSeconds: entry.clock_seconds == null ? null : Number(entry.clock_seconds)
     };
 }
 
@@ -234,12 +246,15 @@ export async function claimAnonymousSmuggle(db, guestUserId, memberUserId) {
  * Gulliver's scanner pick the words he suspects, store the scored entry, and
  * return the full reveal (including Gulliver's piece).
  *
+ * A round under the clock (`timed`, with a clock open for it) is not held to
+ * the five words: one the piece does not hold is neither caught nor smuggled.
+ *
  * @param {Db} db
  * @param {Engine | null | undefined} ai
- * @param {{ userId: string, locale: Lang, day: string, story: unknown, anonymousIpHash?: string | null }} input
+ * @param {{ userId: string, locale: Lang, day: string, story: unknown, anonymousIpHash?: string | null, timed?: boolean }} input
  * @returns {Promise<SmuggleEntryView>}
  */
-export async function submitSmuggle(db, ai, { userId, locale, day, story, anonymousIpHash = null }) {
+export async function submitSmuggle(db, ai, { userId, locale, day, story, anonymousIpHash = null, timed = false }) {
     if (!isLang(locale)) throw new DuelError(400, 'bad_locale');
     if (typeof story !== 'string') throw new DuelError(400, 'story_missing');
 
@@ -256,8 +271,10 @@ export async function submitSmuggle(db, ai, { userId, locale, day, story, anonym
 
     const dayRow = await ensureSmuggleDay(db, ai, day, locale);
     const words = /** @type {string[]} */ (parseJson(dayRow.words, []));
+    // Under the clock — a clock open for this day and language — the five words are not required.
+    const clock = await clockOf(db, { userId, game: 'smuggle', roundKey: smuggleClockKey(day, locale), timed });
     const checked = checkSubmission(clean, words, locale);
-    if (checked.missing.length > 0) {
+    if (!clock && checked.missing.length > 0) {
         throw new DuelError(400, 'words_missing', checked.missing.join(', '));
     }
 
@@ -309,13 +326,14 @@ export async function submitSmuggle(db, ai, { userId, locale, day, story, anonym
 
     const id = crypto.randomUUID();
     const scanner = sniffedRanked ? /** @type {const} */ ('scan') : /** @type {const} */ ('blind');
+    const marks = clockMarks(clock, Date.now());
 
     try {
         await db
             .prepare(
                 'INSERT INTO smuggle_entries ' +
-                    '(id, user_id, locale, smuggle_date, day_id, story, word_count, guesses, spotted, smuggled_words, decoys, smuggled, spotted_count, note, scanner) ' +
-                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    '(id, user_id, locale, smuggle_date, day_id, story, word_count, guesses, spotted, smuggled_words, decoys, smuggled, spotted_count, note, scanner, timed_minutes, clock_seconds) ' +
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             )
             .bind(
                 id,
@@ -332,7 +350,9 @@ export async function submitSmuggle(db, ai, { userId, locale, day, story, anonym
                 scored.smuggled,
                 scored.spottedCount,
                 note,
-                scanner
+                scanner,
+                marks.timedMinutes,
+                marks.clockSeconds
             )
             .run();
     } catch (error) {
@@ -341,6 +361,7 @@ export async function submitSmuggle(db, ai, { userId, locale, day, story, anonym
         if (raced) return raced;
         throw error;
     }
+    if (clock) await closeClock(db, clock);
 
     const saved = await readSmuggleEntry(db, userId, day, locale);
     if (!saved) throw new DuelError(500, 'server_error');

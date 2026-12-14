@@ -40,6 +40,7 @@ import {
     parseJson,
     validateStory
 } from './oulipo-duel.js';
+import { clockMarks, clockOf, closeClock } from './clock.js';
 
 /** The game's day, as every function here counts it unless given one. */
 const today = () => duelDay();
@@ -156,6 +157,21 @@ async function memberRoom(db, userId, code) {
     if (!room) throw new DuelError(404, 'no_room');
     if (!(await isMember(db, room.id, userId))) throw new DuelError(403, 'not_a_member');
     return room;
+}
+
+/** The round a Siege clock belongs to: the room's round of the day. @param {string} roundId */
+export const siegeClockKey = (roundId) => `round:${roundId}`;
+
+/**
+ * The player's Siege round of the day, as its clock knows it; null when the
+ * room has none today.
+ * @param {Db} db @param {string} userId @param {unknown} code @param {string} day
+ * @returns {Promise<string | null>}
+ */
+export async function siegeClockRound(db, userId, code, day = today()) {
+    const room = await memberRoom(db, userId, code);
+    const round = await roundOf(db, room.id, day);
+    return round ? siegeClockKey(String(round.id)) : null;
 }
 
 // ── Opening a room ─────────────────────────────────────────────────────
@@ -383,7 +399,10 @@ async function resultOf(db, round, locked, userId, locale, policy) {
                 unanimous: Number(entry.unanimous),
                 bonus: Number(entry.bonus),
                 score: Number(entry.score),
-                storyTypes: Number(verdict?.storyTypes ?? ropes.length)
+                storyTypes: Number(verdict?.storyTypes ?? ropes.length),
+                // The minutes this round was given under the clock, and the seconds of writing it took; null without the clock.
+                timedMinutes: entry.timed_minutes == null ? null : Number(entry.timed_minutes),
+                clockSeconds: entry.clock_seconds == null ? null : Number(entry.clock_seconds)
             }
         };
     });
@@ -610,10 +629,10 @@ export async function prepareSiege(db, ai, { userId, code, day = today() }) {
  * again here, whatever the page sent. When this was the last player counted
  * in, the round resolves here and now.
  * @param {Db} db @param {Engine | null | undefined} ai
- * @param {{ userId: string, code: unknown, day?: string, story: unknown, ropes: unknown }} input
+ * @param {{ userId: string, code: unknown, day?: string, story: unknown, ropes: unknown, timed?: boolean }} input
  * @returns {Promise<SiegeView>}
  */
-export async function lockSiege(db, ai, { userId, code, day = today(), story, ropes }) {
+export async function lockSiege(db, ai, { userId, code, day = today(), story, ropes, timed = false }) {
     const room = await memberRoom(db, userId, code);
     const round = await roundOf(db, room.id, day);
     if (!round) throw new DuelError(404, 'no_round');
@@ -623,7 +642,9 @@ export async function lockSiege(db, ai, { userId, code, day = today(), story, ro
 
     const locale = /** @type {Lang} */ (room.locale);
     const policy = defaultPolicy(locale);
-    validateStory(story);
+    // Under the clock — a clock open for this round — the piece is not held to the least length.
+    const clock = await clockOf(db, { userId, game: 'siege', roundKey: siegeClockKey(String(round.id)), timed });
+    validateStory(story, { underClock: Boolean(clock) });
     if (!Array.isArray(ropes)) throw new DuelError(400, 'ropes_missing');
     const available = new Set(analyze(story, locale, policy).types.map((type) => type.key));
     const wanted = [...new Set(ropes)];
@@ -639,20 +660,34 @@ export async function lockSiege(db, ai, { userId, code, day = today(), story, ro
         throw new DuelError(503, 'draft_failed', reason(error));
     }
 
+    const marks = clockMarks(clock, Date.now());
     const saved = await db
         .prepare(
-            `INSERT INTO siege_entries (id, round_id, user_id, present, story, policy, ropes, rope_count, story_types, locked_at)
-             VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, datetime('now'))
+            `INSERT INTO siege_entries (id, round_id, user_id, present, story, policy, ropes, rope_count, story_types, timed_minutes, clock_seconds, locked_at)
+             VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
              ON CONFLICT (round_id, user_id)
              DO UPDATE SET present = 1, story = excluded.story, policy = excluded.policy, ropes = excluded.ropes,
                            rope_count = excluded.rope_count, story_types = excluded.story_types,
+                           timed_minutes = excluded.timed_minutes, clock_seconds = excluded.clock_seconds,
                            locked_at = datetime('now'), updated_at = datetime('now')
               WHERE siege_entries.locked_at IS NULL`
         )
-        .bind(crypto.randomUUID(), round.id, userId, story, JSON.stringify(policy), JSON.stringify(wanted), wanted.length, available.size)
+        .bind(
+            crypto.randomUUID(),
+            round.id,
+            userId,
+            story,
+            JSON.stringify(policy),
+            JSON.stringify(wanted),
+            wanted.length,
+            available.size,
+            marks.timedMinutes,
+            marks.clockSeconds
+        )
         .run();
     // Someone else's tab locked first, or this word was already in.
     if (saved.meta?.changes !== 1) throw new DuelError(409, 'already_locked');
+    if (clock) await closeClock(db, clock);
 
     await settleIfReady(db, round);
     return viewOf(db, room, userId, day);

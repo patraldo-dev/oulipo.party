@@ -14,6 +14,8 @@
     import InkHand from '#lib/components/InkHand.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import SmugglePiece from '#lib/components/SmugglePiece.svelte';
+    import WritingClock from '#lib/components/WritingClock.svelte';
+    import { clockReadout } from '#lib/oulipo/clock-rules.js';
     import { post } from '#lib/api.js';
     import { IMPORT_TYPES, readPieceFile } from '#lib/import-text.js';
     import { archOfInk } from '#lib/oulipo/arch.js';
@@ -209,6 +211,11 @@
     let dragging = $state(false);
     let notice = $state('');
     let noticeIsNews = $state(false);
+    /** The round under the clock (src/lib/components/WritingClock.svelte), and the sheet held by it: the count before it opens, and after the clock has run out. */
+    let clockOn = $state(false);
+    let clockHeld = $state(false);
+    /** The sheet the clock's count is laid over. @type {HTMLDivElement | null} */
+    let sheet = $state(null);
 
     /** @type {HTMLTextAreaElement | null} */
     let editor = $state(null);
@@ -288,12 +295,28 @@
         }
     }
 
-    async function submit() {
-        if (!day || !check.ready || busy) return;
+    /** What became of a piece the clock sent: sent; nothing to send; there, but not a piece's length; refused, which the line below says. @typedef {'sent' | 'nothing' | 'length' | 'error'} Outcome */
+
+    /**
+     * Send the piece. Under the clock (`timed`) the five words are not
+     * required: the server keeps the clock, and gives way only to a round it
+     * has one open for.
+     * @param {boolean} [timed]
+     * @returns {Promise<Outcome>}
+     */
+    async function submit(timed = false) {
+        const text = story.trim();
+        if (!day || busy) return 'error';
+        if (timed) {
+            if (!text) return 'nothing';
+            if (!check.fits) return 'length';
+        } else if (!check.ready) {
+            return 'error';
+        }
         notice = '';
         noticeIsNews = false;
         busy = 'submit';
-        const { ok, payload } = await post('/api/smuggle/submit', { story: story.trim() });
+        const { ok, payload } = await post('/api/smuggle/submit', { story: text, timed });
         busy = '';
         if (ok && payload?.entry) {
             entry = /** @type {SmuggleEntryView} */ (payload.entry);
@@ -302,14 +325,21 @@
                 window.localStorage.removeItem(storageKey);
             } catch {}
             window.scrollTo({ top: 0, behavior: 'smooth' });
-        } else {
-            notice = ERROR_KEYS[payload?.error] ?? 'smuggle.submit_failed';
+            return 'sent';
         }
+        notice = ERROR_KEYS[payload?.error] ?? 'smuggle.submit_failed';
+        return 'error';
+    }
+
+    /** The clock ran out: send what there is, as it stands. */
+    function sendUnderClock() {
+        return submit(true);
     }
 
     /** @param {SmuggleEntryView} item */
     function scoreLine(item) {
-        const squares = item.words.map((w) => (item.spotted.includes(w) ? '🟥' : '🟩')).join('');
+        // A dealt word the piece does not hold is an empty square: neither caught nor smuggled.
+        const squares = item.words.map((w) => (item.spotted.includes(w) ? '🟥' : item.absent.includes(w) ? '⬜' : '🟩')).join('');
         return `${squares} ${fill($t('smuggle.share_score'), { n: item.smuggled, total: SMUGGLE.wordCount })}`;
     }
 
@@ -364,6 +394,8 @@
 
     /** @param {File} file */
     async function importFile(file) {
+        // The clock holds the sheet: nothing comes into it.
+        if (clockHeld) return;
         importing = true;
         notice = '';
         noticeIsNews = false;
@@ -412,6 +444,8 @@
     }
 
     function clearDraft() {
+        // The clock holds the sheet: nothing leaves it.
+        if (clockHeld) return;
         if (window.confirm($t('duel.clear_story_confirm'))) {
             story = '';
             notice = '';
@@ -475,7 +509,11 @@
                     {#if entry.smuggled === SMUGGLE.wordCount}
                         {fill($t('smuggle.verdict_sweep'), { n: entry.smuggled, total: SMUGGLE.wordCount })}
                     {:else if entry.smuggled === 0}
-                        {fill($t('smuggle.verdict_none'), { total: SMUGGLE.wordCount })}
+                        {#if entry.absent.length > 0}
+                            {$t('smuggle.verdict_zero')}
+                        {:else}
+                            {fill($t('smuggle.verdict_none'), { total: SMUGGLE.wordCount })}
+                        {/if}
                     {:else}
                         {fill($t('smuggle.verdict_some'), { n: entry.smuggled, total: SMUGGLE.wordCount })}
                     {/if}
@@ -483,8 +521,9 @@
                 <ul class="reveal-words" aria-label={$t('smuggle.words_label')}>
                     {#each entry.words as word (word)}
                         {@const caught = entry.spotted.includes(word)}
-                        <li class="word-pill" class:caught class:smuggled={!caught}>
-                            <span class="pill-mark" aria-hidden="true">{caught ? '✗' : '✓'}</span>
+                        {@const gone = entry.absent.includes(word)}
+                        <li class="word-pill" class:caught class:smuggled={!caught && !gone} class:absent={gone}>
+                            <span class="pill-mark" aria-hidden="true">{caught ? '✗' : gone ? '–' : '✓'}</span>
                             {word}
                         </li>
                     {/each}
@@ -506,6 +545,7 @@
                     <li><span class="swatch sm-smuggled"></span>{$t('smuggle.legend_smuggled')}</li>
                     <li><span class="swatch sm-caught"></span>{$t('smuggle.legend_caught')}</li>
                     <li><span class="swatch sm-decoy"></span>{$t('smuggle.legend_decoy')}</li>
+                    {#if entry.absent.length > 0}<li><span class="swatch sm-absent"></span>{$t('smuggle.legend_absent')}</li>{/if}
                 </ul>
 
                 {#if entry.decoys.length > 0}
@@ -520,6 +560,9 @@
                     <ShareDiscord game="smuggle" />
                     <ShareDiscord game="smuggle" kind="piece" />
                     <span class="reveal-meta">{fill($t('duel.words'), { n: entry.wordCount })}</span>
+                    {#if entry.timedMinutes !== null}
+                        <span class="reveal-meta">{fill($t('clock.line'), { n: entry.timedMinutes, time: clockReadout(entry.clockSeconds ?? 0) })}</span>
+                    {/if}
                     {#if notice}
                         <span class="inline-notice" class:news={noticeIsNews} aria-live="polite">{noticeText(notice)}</span>
                     {/if}
@@ -613,7 +656,20 @@
                 </ul>
             </div>
 
-            <div class="paper-sheet">
+            <WritingClock
+                game="smuggle"
+                roundKey={day.date}
+                active={live}
+                writing={story}
+                {sheet}
+                minWords={SMUGGLE.minWords}
+                maxWords={SMUGGLE.maxWords}
+                onexpire={sendUnderClock}
+                bind:on={clockOn}
+                bind:blocked={clockHeld}
+            />
+
+            <div class="paper-sheet" bind:this={sheet}>
                 <textarea
                     bind:this={editor}
                     bind:value={story}
@@ -621,7 +677,7 @@
                         notice = '';
                     }}
                     class="paper-input"
-                    readonly={!live}
+                    readonly={!live || clockHeld}
                     maxlength={SMUGGLE.maxChars}
                     rows="7"
                     placeholder={$t('smuggle.placeholder')}
@@ -652,7 +708,7 @@
                             class="text-link"
                             type="button"
                             onclick={clearDraft}
-                            disabled={busy === 'submit' || importing}
+                            disabled={busy === 'submit' || importing || clockHeld}
                         >
                             {$t('duel.clear_story')}
                         </button>
@@ -661,7 +717,7 @@
                         class="text-link"
                         type="button"
                         onclick={() => fileInput?.click()}
-                        disabled={busy === 'submit' || importing}
+                        disabled={busy === 'submit' || importing || clockHeld}
                     >
                         {$t('smuggle.import_short')}
                     </button>
@@ -674,14 +730,16 @@
                         {:else if check.wordCount > 0 && check.wordCount < SMUGGLE.minWords}
                             {fill($t('smuggle.need_words'), { min: SMUGGLE.minWords })}
                         {:else if check.wordCount >= SMUGGLE.minWords && missingCount > 0}
-                            {fill($t(missingCount === 1 ? 'smuggle.left_one' : 'smuggle.left_many'), { n: missingCount })}
+                            {clockOn
+                                ? $t('clock.no_five')
+                                : fill($t(missingCount === 1 ? 'smuggle.left_one' : 'smuggle.left_many'), { n: missingCount })}
                         {/if}
                     </span>
                     <button
                         class="btn-primary"
                         type="button"
-                        onclick={submit}
-                        disabled={!check.ready || busy === 'submit' || importing}
+                        onclick={() => submit(clockOn)}
+                        disabled={!(clockOn ? check.fits && story.trim().length > 0 : check.ready) || busy === 'submit' || importing}
                     >
                         {busy === 'submit' ? $t('smuggle.checking') : $t('smuggle.submit')}
                     </button>

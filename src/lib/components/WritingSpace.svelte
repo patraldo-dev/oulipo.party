@@ -8,6 +8,7 @@
     import { tick } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
     import GameIcon from '#lib/components/GameIcon.svelte';
+    import WritingClock from '#lib/components/WritingClock.svelte';
     import { countWords } from '#lib/oulipo/engine.js';
     import { DUEL } from '#lib/oulipo/duel-rules.js';
     import { IMPORT_TYPES, readPieceFile } from '#lib/import-text.js';
@@ -18,15 +19,36 @@
      * not kept. `working` is true while a file is being read. `disabled` is
      * the page's own reason for holding still. `oninput` is told whenever the
      * member types, so that a message about an earlier piece can go.
+     *
+     * `clock` is the round under the writing clock: its game, and the page's
+     * name for the round. Without one the sheet has no clock. The clock covers
+     * the writing only: when it runs out the box is held as it stands, and the
+     * page goes on from the piece. `timed` is bound true while the round is
+     * under the clock.
      * @type {{
      *   saveKey?: string | null,
      *   story?: string,
      *   working?: boolean,
      *   disabled?: boolean,
-     *   oninput?: () => void
+     *   oninput?: () => void,
+     *   clock?: { game: 'duel' | 'siege', key: string, code?: string } | null,
+     *   timed?: boolean
      * }}
      */
-    let { saveKey = null, story = $bindable(''), working = $bindable(false), disabled = false, oninput = () => {} } = $props();
+    let {
+        saveKey = null,
+        story = $bindable(''),
+        working = $bindable(false),
+        disabled = false,
+        oninput = () => {},
+        clock = null,
+        timed = $bindable(false)
+    } = $props();
+
+    /** True while the clock holds the box: for the count before it opens, and after the clock has run out. */
+    let clockHeld = $state(false);
+    /** The box the clock's count is laid over. */
+    let sheet = $state(/** @type {HTMLDivElement | null} */ (null));
 
     /** The box, and the picker that brings a file in. */
     let pieceBox = $state(/** @type {HTMLTextAreaElement | null} */ (null));
@@ -39,8 +61,13 @@
     let fileNotice = $state('');
     /** Messages that are news, not a refusal: said in ink rather than in red. */
     const NEWS = new Set(['duel.imported', 'duel.import_cut']);
-    /** What the line under the box says about the piece. */
-    const line = $derived(countLine(story));
+    /** What the line under the box says about the piece. Under the clock a piece is not held to the least length: with a word in it, the line only counts. */
+    const line = $derived.by(() => {
+        const counted = countLine(story);
+        return timed && counted.key === 'duel.too_short' && countWords(story) > 0
+            ? { key: /** @type {const} */ ('duel.words'), n: countWords(story), total: 0, off: false }
+            : counted;
+    });
 
     // Kept as it is written. Nothing leaves the browser for it; the page
     // takes it away once the piece has been sent.
@@ -81,6 +108,8 @@
      * @param {File} file
      */
     async function importFile(file) {
+        // The clock holds the box: nothing comes into it.
+        if (clockHeld) return;
         working = true;
         fileNotice = '';
         try {
@@ -133,6 +162,8 @@
     }
 
     function startOver() {
+        // The clock holds the box: nothing leaves it.
+        if (clockHeld) return;
         if (window.confirm($t('duel.clear_story_confirm'))) {
             story = '';
             fileNotice = '';
@@ -142,9 +173,23 @@
 
 <section class="glass-surface card">
     <h2><GameIcon icon="write" />{$t('duel.story_label')}</h2>
+    {#if clock}
+        <WritingClock
+            game={clock.game}
+            code={clock.code ?? ''}
+            roundKey={clock.key}
+            active={!disabled}
+            writing={story}
+            {sheet}
+            mode="pick"
+            bind:on={timed}
+            bind:blocked={clockHeld}
+        />
+    {/if}
     <div
         class="box"
         class:dragging
+        bind:this={sheet}
         role="group"
         aria-label={$t('duel.story_label')}
         ondragover={dragOver}
@@ -155,7 +200,7 @@
             bind:this={pieceBox}
             bind:value={story}
             oninput={() => oninput()}
-            readonly={!live}
+            readonly={!live || clockHeld}
             maxlength={DUEL.maxStoryChars}
             rows="9"
             placeholder={$t('duel.placeholder')}
@@ -168,11 +213,11 @@
         <div class="tools-actions">
             {#if story && saveKey}<span class="kept">{$t('duel.autosave_hint')}</span>{/if}
             {#if story}
-                <button class="btn-secondary small" type="button" onclick={startOver} disabled={disabled || working}>
+                <button class="btn-secondary small" type="button" onclick={startOver} disabled={disabled || working || clockHeld}>
                     {$t('duel.clear_story')}
                 </button>
             {/if}
-            <button class="btn-secondary small" type="button" onclick={() => fileInput?.click()} disabled={disabled || working}>
+            <button class="btn-secondary small" type="button" onclick={() => fileInput?.click()} disabled={disabled || working || clockHeld}>
                 {$t('duel.import')}
             </button>
         </div>

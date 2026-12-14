@@ -1,5 +1,6 @@
-// POST /api/siege/lock { code, story, ropes: [key…] } — lock the player's words
-// for the day. Works for members and guests in the room.
+// POST /api/siege/lock { code, story, ropes: [key…], timed? } — lock the
+// player's words for the day. Works for members and guests in the room.
+// `timed` says the writing was under the clock (the server keeps the clock).
 import { json } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
 import { gulliver } from '#lib/server/budget.js';
@@ -23,7 +24,8 @@ export async function POST({ locals, cookies, request, url }) {
                 userId,
                 code: body.code,
                 story: body.story,
-                ropes: body.ropes
+                ropes: body.ropes,
+                timed: body.timed === true
             })
         );
     } catch (error) {

@@ -10,6 +10,7 @@
     import RewriteCard from '#lib/components/RewriteCard.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import { SIEGE } from '#lib/oulipo/siege-rules.js';
+    import { clockReadout } from '#lib/oulipo/clock-rules.js';
 
     /**
      * `late`: the player never locked in this round, so there is nothing of
@@ -75,6 +76,9 @@
             <p class="caption">{$t('siege.bonus_none')}</p>
         {/if}
         <p class="caption">{fill($t('siege.your_place'), { rank: place, total: result.players })}</p>
+        {#if typeof mine.timedMinutes === 'number'}
+            <p class="caption">{fill($t('clock.line'), { n: mine.timedMinutes, time: clockReadout(mine.clockSeconds ?? 0) })}</p>
+        {/if}
         {#if code}
             <div class="discord-actions">
                 <ShareDiscord game="siege" {code} />

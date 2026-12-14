@@ -12,6 +12,7 @@
     import WordPicker from '#lib/components/WordPicker.svelte';
     import WritingSpace from '#lib/components/WritingSpace.svelte';
     import { DUEL } from '#lib/oulipo/duel-rules.js';
+    import { clockReadout } from '#lib/oulipo/clock-rules.js';
     import { SIEGE, normalizeCode } from '#lib/oulipo/siege-rules.js';
     import { post } from '#lib/api.js';
     import { pieceView, savedPiece } from '#lib/piece.js';
@@ -99,7 +100,10 @@
     /** What the game takes from the piece. Its words are the ones there are to send. */
     const piece = $derived(pieceView(story, lang));
     const candidates = $derived(piece.candidates);
-    const storyFits = $derived(piece.storyFits);
+    /** True while the piece is written under the clock. */
+    let clockOn = $state(false);
+    // Under the clock a piece is not held to the least length: a word in the box is a piece.
+    const storyFits = $derived(clockOn ? piece.wordCount > 0 : piece.storyFits);
     /** Nothing is pressed while a request, or a file, is under way. */
     const held = $derived(busy !== '' || importing);
     const news = new Set(['siege.link_copied', 'siege.code_copied']);
@@ -243,7 +247,7 @@
         spellWarned = '';
         busy = 'lock';
         notice = '';
-        const { ok, payload } = await call('lock', { code: CODE, story: piece.counted, ropes: chosen });
+        const { ok, payload } = await call('lock', { code: CODE, story: piece.counted, ropes: chosen, timed: clockOn });
         busy = '';
         if (ok && payload?.code) {
             const next = take(payload);
@@ -481,7 +485,7 @@
                     </details>
                 </section>
 
-                <WritingSpace saveKey={PIECE_KEY} bind:story bind:working={importing} disabled={busy !== ''} oninput={() => (notice = '')} />
+                <WritingSpace saveKey={PIECE_KEY} bind:story bind:working={importing} disabled={busy !== ''} oninput={() => (notice = '')} clock={{ game: 'siege', key: view?.date ?? '', code: CODE }} bind:timed={clockOn} />
 
                 {#if candidates.length}
                     <WordPicker {lang} {candidates} bind:chosen disabled={held}>

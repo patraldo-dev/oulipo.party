@@ -14,7 +14,9 @@
     import ReadablePiece from '#lib/components/ReadablePiece.svelte';
     import SneakPiece from '#lib/components/SneakPiece.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
+    import WritingClock from '#lib/components/WritingClock.svelte';
     import { countWords } from '#lib/oulipo/engine.js';
+    import { clockReadout } from '#lib/oulipo/clock-rules.js';
     import { SMUGGLE, checkSubmission, keysOverlap, smuggleKeys, smuggleSegments } from '#lib/oulipo/smuggle-rules.js';
     import { SNEAK, normalizeCode } from '#lib/oulipo/sneak-rules.js';
     import { post } from '#lib/api.js';
@@ -95,6 +97,11 @@
     /** The piece: in the browser it starts as whatever was kept, for this round. It starts so once. */
     // svelte-ignore state_referenced_locally
     let story = $state(savedPiece(pieceKey(roundShown)));
+    /** The round under the clock (src/lib/components/WritingClock.svelte), and the sheet held by it: the count before it opens, and after the clock has run out. */
+    let clockOn = $state(false);
+    let clockHeld = $state(false);
+    /** The sheet the clock's count is laid over. @type {HTMLElement | null} */
+    let sheet = $state(null);
     let busy = $state(/** @type {Busy} */ (''));
     /** i18n key of the last message shown, and the player it names, if any. */
     let notice = $state('');
@@ -303,11 +310,25 @@
         }
     }
 
-    async function lock() {
-        if (!check.ready) return;
+    /**
+     * Lock the piece. Under the clock (`timed`) the five words are not
+     * required: the server keeps the clock, and gives way only to a round it
+     * has one open for.
+     * @param {boolean} [timed]
+     * @returns {Promise<'sent' | 'nothing' | 'length' | 'error'>}
+     */
+    async function lock(timed = false) {
+        const text = story.trim();
+        if (busy) return 'error';
+        if (timed) {
+            if (!text) return 'nothing';
+            if (!check.fits) return 'length';
+        } else if (!check.ready) {
+            return 'error';
+        }
         busy = 'lock';
         notice = '';
-        const { ok, payload } = await call('lock', { code: CODE, story: story.trim() });
+        const { ok, payload } = await call('lock', { code: CODE, story: text, timed });
         busy = '';
         if (ok && payload?.code) {
             take(payload);
@@ -317,9 +338,15 @@
                 // nothing was kept
             }
             story = '';
-        } else {
-            notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+            return 'sent';
         }
+        notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+        return 'error';
+    }
+
+    /** The clock ran out: lock what there is, as it stands. */
+    function sendUnderClock() {
+        return lock(true);
     }
 
     /**
@@ -602,7 +629,7 @@
                 </details>
             </section>
 
-            <section class="glass-surface card">
+            <section class="glass-surface card" bind:this={sheet}>
                 <h2><GameIcon icon="write" />{$t('sneak.piece_label')}</h2>
                 <ul class="smuggle-words" aria-label={$t('sneak.dealt')}>
                     {#each check.matches as item (item.word)}
@@ -612,6 +639,19 @@
                         </li>
                     {/each}
                 </ul>
+                <WritingClock
+                    game="sneak"
+                    code={CODE}
+                    roundKey={view?.roundId ?? ''}
+                    active={stage === 'write'}
+                    writing={story}
+                    {sheet}
+                    minWords={SMUGGLE.minWords}
+                    maxWords={SMUGGLE.maxWords}
+                    onexpire={sendUnderClock}
+                    bind:on={clockOn}
+                    bind:blocked={clockHeld}
+                />
                 <textarea
                     class="sheet"
                     bind:value={story}
@@ -619,12 +659,12 @@
                     maxlength={SMUGGLE.maxChars}
                     rows="9"
                     placeholder={$t('sneak.placeholder')}
-                    disabled={busy !== ''}
+                    disabled={busy !== '' || clockHeld}
                     aria-label={$t('sneak.piece_label')}
                 ></textarea>
                 <p class="count">{fill($t('smuggle.count'), { n: check.wordCount, min: SMUGGLE.minWords, max: SMUGGLE.maxWords })}</p>
                 <div class="row">
-                    <button class="btn-primary big" type="button" onclick={lock} disabled={busy !== '' || !check.ready}>
+                    <button class="btn-primary big" type="button" onclick={() => lock(clockOn)} disabled={busy !== '' || !(clockOn ? check.fits && story.trim().length > 0 : check.ready)}>
                         {busy === 'lock' ? '…' : $t('sneak.lock')}
                     </button>
                     <!-- Beside the button: why it is off, while it is off; what it does, once it is on. -->
@@ -632,7 +672,7 @@
                         {#if !check.fits}
                             {check.wordCount < SMUGGLE.minWords ? fill($t('sneak.need_min'), { min: SMUGGLE.minWords }) : fill($t('smuggle.too_long'), { max: SMUGGLE.maxWords })}
                         {:else if check.missing.length}
-                            {$t('sneak.need_words')}
+                            {clockOn ? $t('clock.no_five') : $t('sneak.need_words')}
                         {:else}
                             {$t('sneak.lock_hint')}
                         {/if}
@@ -762,7 +802,13 @@
                         <li><span class="swatch sm-smuggled"></span>{$t('sneak.legend_smuggled')}</li>
                         <li><span class="swatch sm-caught"></span>{$t('sneak.legend_caught')}</li>
                         <li><span class="swatch sm-decoy"></span>{$t('sneak.legend_decoy')}</li>
+                        {#if view.result.pieces.some((piece) => piece.absent.length > 0)}
+                            <li><span class="swatch sm-absent"></span>{$t('sneak.legend_absent')}</li>
+                        {/if}
                     </ul>
+                    {#if view.result.mine?.timedMinutes != null}
+                        <p class="caption">{fill($t('clock.line'), { n: view.result.mine.timedMinutes, time: clockReadout(view.result.mine.clockSeconds ?? 0) })}</p>
+                    {/if}
                 </section>
 
                 {#each view.result.pieces as piece, i (piece.userId)}
@@ -772,9 +818,10 @@
                         <SneakPiece {segments} />
                         <div class="chips">
                             {#each piece.caughtBy as one (one.word)}
-                                <span class="chip static" class:smuggled={one.names.length === 0} class:caught={one.names.length > 0}>
+                                {@const gone = piece.absent.includes(one.word)}
+                                <span class="chip static" class:smuggled={one.names.length === 0 && !gone} class:caught={one.names.length > 0} class:absent={gone}>
                                     {one.word}
-                                    <small> · {one.names.length ? fill($t('sneak.caught_by'), { names: one.names.join(', ') }) : $t('sneak.past_everyone')}</small>
+                                    <small> · {gone ? $t('sneak.word_absent') : one.names.length ? fill($t('sneak.caught_by'), { names: one.names.join(', ') }) : $t('sneak.past_everyone')}</small>
                                 </span>
                             {/each}
                         </div>
@@ -928,6 +975,11 @@
     .chip.caught {
         background: var(--coral-soft, #fdf0ee);
         border-color: var(--coral, #f0a198);
+    }
+    /* A dealt word the piece does not hold: nobody's. */
+    .chip.absent {
+        border-style: dashed;
+        color: var(--text-muted);
     }
     .chip small {
         font-weight: 600;

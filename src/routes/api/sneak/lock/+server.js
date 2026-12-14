@@ -1,5 +1,6 @@
-// POST /api/sneak/lock { code, story } — lock the player's piece for the day.
-// Works for members and guests in the room.
+// POST /api/sneak/lock { code, story, timed? } — lock the player's piece for
+// the day. Works for members and guests in the room. `timed` says the writing
+// was under the clock (the server keeps the clock).
 import { readGuestId } from '#lib/server/guest.js';
 import { json } from '@sveltejs/kit';
 import { lockSneak } from '#lib/server/sneak.js';
@@ -19,7 +20,8 @@ export async function POST({ locals, cookies, request, url }) {
             await lockSneak(locals.db, {
                 userId,
                 code: body.code,
-                story: body.story
+                story: body.story,
+                timed: body.timed === true
             })
         );
     } catch (error) {

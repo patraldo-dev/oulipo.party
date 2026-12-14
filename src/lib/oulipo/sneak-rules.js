@@ -8,7 +8,7 @@
 // each. For a writer, every reader a word gets past is a point. For a reader,
 // every dealt word picked is a point and every word picked that was not dealt
 // costs one: reading is a wager, and a vivid word of the writer's own is bait.
-import { SMUGGLE, dealingPool, scoreGuesses } from './smuggle-rules.js';
+import { SMUGGLE, dealingPool, matchSmuggleWords, scoreGuesses } from './smuggle-rules.js';
 
 /** @typedef {import('./types.js').Lang} Lang */
 
@@ -121,7 +121,7 @@ export function dealWords(pool, players, seedKey) {
  * }} SneakPlayer
  * @typedef {{
  *   userId: string,
- *   words: { word: string, caughtBy: string[] }[],
+ *   words: { word: string, absent: boolean, caughtBy: string[] }[],
  *   reads: { readerId: string, hits: string[], decoys: string[], points: number }[]
  * }} SneakPiece
  */
@@ -129,7 +129,8 @@ export function dealWords(pool, players, seedKey) {
 /**
  * Score a round. A word is caught when a reader picks it or any form of it.
  * A writer earns from the readers who read their piece and missed the word; a
- * reader earns and loses by what they picked.
+ * reader earns and loses by what they picked. A dealt word the piece does not
+ * hold earns nobody anything.
  * @param {{ entries: { userId: string, words: string[], story: string }[], guesses: { entryUserId: string, readerId: string, words: string[] }[], lang: Lang }} input
  * @returns {{ players: SneakPlayer[], pieces: SneakPiece[] }}
  */
@@ -146,9 +147,15 @@ export function scoreSneak({ entries, guesses, lang }) {
                 if (reader) reader.caught += points;
                 return { readerId: guess.readerId, hits: scored.spotted, decoys: scored.decoys, points };
             });
-        const words = entry.words.map((word) => ({ word, caughtBy: reads.filter((read) => read.hits.includes(word)).map((read) => read.readerId) }));
+        // A dealt word the piece does not hold is nobody's: a round under the clock need not use all five.
+        const holds = matchSmuggleWords(entry.story, entry.words, lang);
+        const words = entry.words.map((word, i) => ({
+            word,
+            absent: !holds[i].found,
+            caughtBy: reads.filter((read) => read.hits.includes(word)).map((read) => read.readerId)
+        }));
         const writer = tally.get(entry.userId);
-        if (writer) writer.smuggled = words.reduce((sum, one) => sum + (reads.length - one.caughtBy.length) * SNEAK.smuggledEach, 0);
+        if (writer) writer.smuggled = words.reduce((sum, one) => sum + (one.absent ? 0 : (reads.length - one.caughtBy.length) * SNEAK.smuggledEach), 0);
         return { userId: entry.userId, words, reads };
     });
     for (const player of tally.values()) player.score = player.smuggled + player.caught;

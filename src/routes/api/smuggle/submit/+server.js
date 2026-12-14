@@ -1,5 +1,6 @@
-// POST /api/smuggle/submit { story } — score a piece against blind Gulliver
-// and return the highlighted reveal, his piece, and today's board.
+// POST /api/smuggle/submit { story, timed? } — score a piece against blind
+// Gulliver and return the highlighted reveal, his piece, and today's board.
+// `timed` says the round was under the clock (the server keeps the clock).
 // Works for signed-in members AND anonymous visitors (keyed by an HttpOnly
 // random guest cookie, capped per IP per day, excluded from the board until
 // the visitor creates an account or signs in).
@@ -29,7 +30,8 @@ export async function POST(event) {
             locale: event.locals.locale,
             day,
             story: /** @type {Record<string, unknown>} */ (body).story,
-            anonymousIpHash
+            anonymousIpHash,
+            timed: /** @type {Record<string, unknown>} */ (body).timed === true
         });
         const board = await getSmuggleBoard(event.locals.db, event.locals.locale, day, {
             userId: event.locals.user?.id ?? null

@@ -10,9 +10,11 @@
     import GameCards from '#lib/components/GameCards.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
+    import WritingClock from '#lib/components/WritingClock.svelte';
     import { post } from '#lib/api.js';
     import { IMPORT_TYPES, readPieceFile } from '#lib/import-text.js';
-    import { VANISH, checkVanish } from '#lib/oulipo/vanish-rules.js';
+    import { clockReadout } from '#lib/oulipo/clock-rules.js';
+    import { VANISH, checkVanish, findSlips } from '#lib/oulipo/vanish-rules.js';
 
     /** @typedef {import('#lib/oulipo/types.js').VanishEntryView} VanishEntryView */
     /** @typedef {import('#lib/oulipo/types.js').VanishBoardRow} VanishBoardRow */
@@ -48,18 +50,31 @@
     let entries = $state(initial.entries);
     let board = $state(initial.board);
 
-    /** First uncleared step (1..3), or 4 when all three are cleared. */
-    const nextOpenStep = $derived(entries.length < VANISH.steps ? entries.length + 1 : VANISH.steps + 1);
-    const allDone = $derived(entries.length >= VANISH.steps);
+    /** The steps cleared today, in order. */
+    const clearedSteps = $derived(entries.filter((e) => e.cleared));
+    /**
+     * The step the clock ran out on and did not clear, if there is one. It is
+     * kept as it stood, and the day ends there.
+     */
+    const missed = $derived(entries.find((e) => !e.cleared) ?? null);
+    /**
+     * The first step there is to write (1..3) — or 4 when there is none: the
+     * three are cleared, or the day ended on one that was not, and what comes
+     * after it stays locked.
+     */
+    const nextOpenStep = $derived(missed ? missed.step : clearedSteps.length >= VANISH.steps ? VANISH.steps + 1 : clearedSteps.length + 1);
+    const allDone = $derived(clearedSteps.length >= VANISH.steps);
 
-    /** Which step the player is currently viewing or writing (1..3). */
+    /** The step to open on: the one not cleared, if there is one; else the first to write; else the last. */
     // svelte-ignore state_referenced_locally
-    let activeStep = $state(initial.entries.length < VANISH.steps ? initial.entries.length + 1 : VANISH.steps);
+    const firstStep = initial.entries.find((e) => !e.cleared)?.step ?? (initial.entries.length < VANISH.steps ? initial.entries.length + 1 : VANISH.steps);
+    /** Which step the player is currently viewing or writing (1..3). */
+    let activeStep = $state(firstStep);
 
-    /** Completed entry for the active step, or null when writing it. */
+    /** The active step as it was sent — cleared, or kept as an attempt that was not — or null while writing it. */
     const viewedEntry = $derived(entries.find((e) => e.step === activeStep) ?? null);
     const currentLetter = $derived(initial.letters[activeStep - 1] ?? 'E');
-    const totalWords = $derived(entries.reduce((sum, e) => sum + e.wordCount, 0));
+    const totalWords = $derived(clearedSteps.reduce((sum, e) => sum + e.wordCount, 0));
 
     const storageKey = $derived(`oulipo.party:vanish:${lang}:${initial.today}:s${activeStep}`);
 
@@ -70,6 +85,11 @@
     let dragging = $state(false);
     let notice = $state('');
     let noticeIsNews = $state(false);
+    /** The step under the clock (src/lib/components/WritingClock.svelte), and the sheet held by it: the count before it opens, and after the clock has run out. */
+    let clockOn = $state(false);
+    let clockHeld = $state(false);
+    /** The sheet the clock's count is laid over. @type {HTMLDivElement | null} */
+    let sheet = $state(null);
 
     /** @type {HTMLTextAreaElement | null} */
     let editor = $state(null);
@@ -94,11 +114,13 @@
 
     /** Card status line for Vanish itself in the row. */
     const vanishLine = $derived(
-        entries.length >= VANISH.steps
-            ? $t('hub.vanish_done')
-            : entries.length > 0
-              ? fill($t('hub.vanish_progress'), { n: entries.length, total: VANISH.steps })
-              : ''
+        missed
+            ? fill($t('hub.vanish_missed'), { step: missed.step })
+            : allDone
+              ? $t('hub.vanish_done')
+              : clearedSteps.length > 0
+                ? fill($t('hub.vanish_progress'), { n: clearedSteps.length, total: VANISH.steps })
+                : ''
     );
 
     /** @param {string} key */
@@ -170,15 +192,28 @@
         editor.setSelectionRange(start, end);
     }
 
-    async function submit() {
-        if (viewedEntry || !check.ready || busy) return;
+    /**
+     * Send the step. Under the clock (`timed`) the rules hold until the clock
+     * runs out; then the server takes the step as it stands, cleared or not.
+     * @param {boolean} [timed]
+     * @returns {Promise<'sent' | 'nothing' | 'error'>}
+     */
+    async function submit(timed = false) {
+        const text = story.trim();
+        if (viewedEntry || busy) return 'error';
+        if (timed) {
+            if (!text) return 'nothing';
+        } else if (!check.ready) {
+            return 'error';
+        }
         notice = '';
         noticeIsNews = false;
         busy = true;
         const submittedStep = activeStep;
         const { ok, payload } = await post('/api/vanish/submit', {
             step: submittedStep,
-            story: story.trim()
+            story: text,
+            timed
         });
         busy = false;
         if (ok && Array.isArray(payload?.entries)) {
@@ -188,24 +223,57 @@
             try {
                 window.localStorage.removeItem(`oulipo.party:vanish:${lang}:${initial.today}:s${submittedStep}`);
             } catch {}
-            notice = submittedStep >= VANISH.steps ? 'vanish.all_cleared_toast' : 'vanish.step_cleared_toast';
+            const notCleared = payload.entry?.cleared === false;
+            // A step not cleared says so on its own card, under the ladder; a line above would say it twice.
+            notice = notCleared ? '' : submittedStep >= VANISH.steps ? 'vanish.all_cleared_toast' : 'vanish.step_cleared_toast';
             noticeIsNews = true;
-        } else {
-            notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+            return 'sent';
         }
+        notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+        return 'error';
     }
+
+    /** The clock ran out on the step: send it as it stands, and let the server say whether it clears it. */
+    function sendUnderClock() {
+        return submit(true);
+    }
+
+    /** Why a step was not cleared, as its view says it. @param {VanishEntryView} item */
+    function missedLine(item) {
+        if (item.slips > 0) return fill($t('vanish.missed_slips'), { n: item.slips, letter: item.letter });
+        if (item.wordCount < VANISH.minWords) return fill($t('vanish.missed_short'), { n: item.wordCount, min: VANISH.minWords });
+        return fill($t('vanish.missed_long'), { n: item.wordCount, max: VANISH.maxWords });
+    }
+
+    /** The kept text of the step that was not cleared, its banned letters marked. */
+    const missedSegments = $derived.by(() => {
+        const item = viewedEntry;
+        if (!item || item.cleared) return [];
+        const spans = findSlips(item.story, item.letter).spans;
+        /** @type {{ text: string, hit: boolean }[]} */
+        const parts = [];
+        let cursor = 0;
+        for (const span of spans) {
+            if (span.start > cursor) parts.push({ text: item.story.slice(cursor, span.start), hit: false });
+            parts.push({ text: item.story.slice(span.start, span.end), hit: true });
+            cursor = span.end;
+        }
+        if (cursor < item.story.length) parts.push({ text: item.story.slice(cursor), hit: false });
+        return parts;
+    });
 
     /** Spoiler-free share line for today's progress (1/3, 2/3, or 3/3). */
     function buildShareResult() {
         const byStep = new Map(entries.map((e) => [e.step, e]));
         const badges = initial.letters
             .map((letter, idx) => {
-                const done = byStep.get(idx + 1);
-                return done ? `🟨 ${letter} (${done.wordCount}w)` : `⬜ ${letter}`;
+                const sent = byStep.get(idx + 1);
+                // A step the clock ran out on is kept, and said so: it is neither cleared nor untried.
+                return sent ? (sent.cleared ? `🟨 ${letter} (${sent.wordCount}w)` : `❌ ${letter}`) : `⬜ ${letter}`;
             })
             .join('  ');
         const summary = fill($t('vanish.share_score'), {
-            n: entries.length,
+            n: clearedSteps.length,
             total: VANISH.steps,
             words: totalWords
         });
@@ -214,10 +282,10 @@
 
     /** Share the prose of every cleared step today (or the step currently viewed). */
     function buildSharePiece() {
-        const list = viewedEntry ? [viewedEntry] : entries;
+        const list = viewedEntry ? [viewedEntry] : clearedSteps;
         const blocks = list.map(
             (item) =>
-                `${fill($t('vanish.share_piece_head'), { step: item.step, letter: item.letter, words: item.wordCount })}\n${item.story.trim()}`
+                `${fill($t(item.cleared ? 'vanish.share_piece_head' : 'vanish.share_missed_head'), { step: item.step, letter: item.letter, words: item.wordCount })}\n${item.story.trim()}`
         );
         blocks.push(`oulipo.party · Vanish · ${initial.today}\n${location.origin}/vanish`);
         return blocks.join('\n\n');
@@ -256,6 +324,8 @@
 
     /** @param {File} file */
     async function importFile(file) {
+        // The clock holds the sheet: nothing comes into it.
+        if (clockHeld) return;
         importing = true;
         notice = '';
         noticeIsNews = false;
@@ -305,6 +375,8 @@
 
     function clearDraft() {
         if (!story) return;
+        // The clock holds the sheet: nothing leaves it.
+        if (clockHeld) return;
         if (!window.confirm($t('duel.clear_story_confirm'))) return;
         story = '';
         notice = '';
@@ -340,7 +412,8 @@
     <nav class="vanish-ladder" aria-label={$t('vanish.steps_label')}>
         {#each initial.letters as letter, idx (idx)}
             {@const step = idx + 1}
-            {@const done = entries.find((e) => e.step === step)}
+            {@const done = clearedSteps.find((e) => e.step === step)}
+            {@const notCleared = missed?.step === step}
             {@const locked = step > nextOpenStep}
             {@const current = activeStep === step}
             <button
@@ -348,6 +421,7 @@
                 class="vanish-step"
                 class:current
                 class:done={Boolean(done)}
+                class:missed={notCleared}
                 class:step-locked={locked}
                 disabled={locked}
                 aria-current={current ? 'step' : undefined}
@@ -356,6 +430,8 @@
                 <span class="vanish-step-num">
                     {#if done}
                         <span class="step-check" aria-hidden="true">✓</span>
+                    {:else if notCleared}
+                        <span class="step-check" aria-hidden="true">✗</span>
                     {:else}
                         {step}
                     {/if}
@@ -366,6 +442,8 @@
                     <small>
                         {#if done}
                             {fill($t('smuggle.board_words'), { n: done.wordCount })}
+                        {:else if notCleared}
+                            {$t('vanish.missed_label')}
                         {:else if locked}
                             {$t('vanish.step_locked_label')}
                         {:else}
@@ -381,7 +459,7 @@
         <p class="notice" class:news={noticeIsNews} aria-live="polite">{noticeText(notice)}</p>
     {/if}
 
-    {#if viewedEntry}
+    {#if viewedEntry?.cleared}
         <!-- ── Completed step view (or full 3/3 celebration) ── -->
         <section class="glass-surface card vanish-done">
             <div class="vanish-done-head">
@@ -391,28 +469,31 @@
                 <div>
                     <p class="vanish-done-kicker">
                         {#if allDone}
-                            {fill($t('vanish.all_cleared_title'), { n: entries.length, total: VANISH.steps })}
+                            {fill($t('vanish.all_cleared_title'), { n: clearedSteps.length, total: VANISH.steps })}
                         {:else}
                             {fill($t('vanish.step_cleared_title'), { step: viewedEntry.step, letter: viewedEntry.letter })}
                         {/if}
                     </p>
                     <p class="vanish-done-meta">
                         {fill($t('vanish.step_word_summary'), { words: viewedEntry.wordCount, letter: viewedEntry.letter })}
+                        {#if viewedEntry.timedMinutes !== null}
+                            <span class="vanish-done-clock">· {fill($t('clock.line'), { n: viewedEntry.timedMinutes, time: clockReadout(viewedEntry.clockSeconds ?? 0) })}</span>
+                        {/if}
                     </p>
                 </div>
             </div>
 
             <div class="vanish-squares" aria-hidden="true">
                 {#each initial.letters as letter, idx (idx)}
-                    {@const done = entries.some((e) => e.step === idx + 1)}
-                    <span class="vsq" class:filled={done}>{letter}</span>
+                    {@const done = clearedSteps.some((e) => e.step === idx + 1)}
+                    <span class="vsq" class:filled={done} class:missed={missed?.step === idx + 1}>{letter}</span>
                 {/each}
             </div>
 
             <p class="smuggle-prose vanish-prose">{viewedEntry.story}</p>
 
             <div class="reveal-actions">
-                {#if !allDone && nextOpenStep <= VANISH.steps}
+                {#if !missed && !allDone && nextOpenStep <= VANISH.steps}
                     <button
                         type="button"
                         class="btn-primary"
@@ -425,6 +506,49 @@
                     </button>
                 {/if}
                 <button type="button" class={allDone ? 'btn-primary' : 'btn-secondary'} onclick={shareResult}>
+                    {$t('smuggle.share_result')}
+                </button>
+                <button type="button" class="btn-secondary" onclick={sharePiece}>
+                    {$t('smuggle.share_piece')}
+                </button>
+                <ShareDiscord game="vanish" small={false} />
+                <ShareDiscord game="vanish" kind="piece" step={viewedEntry.step} small={false} />
+            </div>
+        </section>
+    {:else if viewedEntry}
+        <!-- ── A step the clock ran out on: kept as it stood, and not cleared ── -->
+        <section class="glass-surface card vanish-done">
+            <div class="vanish-done-head">
+                <span class="vanish-tile missed" aria-hidden="true">
+                    <span>{viewedEntry.letter}</span>
+                </span>
+                <div>
+                    <p class="vanish-done-kicker">{fill($t('vanish.step_missed_title'), { step: viewedEntry.step })}</p>
+                    <p class="vanish-done-meta">
+                        {missedLine(viewedEntry)}
+                        {#if viewedEntry.timedMinutes !== null}
+                            <span class="vanish-done-clock">· {fill($t('clock.line'), { n: viewedEntry.timedMinutes, time: clockReadout(viewedEntry.clockSeconds ?? 0) })}</span>
+                        {/if}
+                    </p>
+                </div>
+            </div>
+
+            <div class="vanish-squares" aria-hidden="true">
+                {#each initial.letters as letter, idx (idx)}
+                    {@const done = clearedSteps.some((e) => e.step === idx + 1)}
+                    <span class="vsq" class:filled={done} class:missed={missed?.step === idx + 1}>{letter}</span>
+                {/each}
+            </div>
+
+            <!-- The text as it stood, its banned letters marked. -->
+            <p class="smuggle-prose vanish-prose">
+                {#each missedSegments as part, i (i)}{#if part.hit}<mark class="slip-hit">{part.text}</mark>{:else}{part.text}{/if}{/each}
+            </p>
+
+            <p class="vanish-missed-note">{$t('vanish.missed_today')}</p>
+
+            <div class="reveal-actions">
+                <button type="button" class="btn-secondary" onclick={shareResult}>
                     {$t('smuggle.share_result')}
                 </button>
                 <button type="button" class="btn-secondary" onclick={sharePiece}>
@@ -466,7 +590,21 @@
                 <em>{initial.spark}</em>
             </p>
 
-            <div class="paper-sheet">
+            <WritingClock
+                game="vanish"
+                roundKey={`${initial.today}:${activeStep}`}
+                active={live}
+                step={activeStep}
+                writing={story}
+                {sheet}
+                minWords={VANISH.minWords}
+                maxWords={VANISH.maxWords}
+                onexpire={sendUnderClock}
+                bind:on={clockOn}
+                bind:blocked={clockHeld}
+            />
+
+            <div class="paper-sheet" bind:this={sheet}>
                 <textarea
                     bind:this={editor}
                     bind:value={story}
@@ -474,7 +612,7 @@
                         notice = '';
                     }}
                     class="paper-input"
-                    readonly={!live}
+                    readonly={!live || clockHeld}
                     maxlength={VANISH.maxChars}
                     rows="5"
                     placeholder={fill($t('vanish.placeholder'), { letter: currentLetter })}
@@ -552,12 +690,12 @@
                         type="button"
                         class="text-link"
                         onclick={() => fileInput?.click()}
-                        disabled={busy || importing}
+                        disabled={busy || importing || clockHeld}
                     >
                         {$t('smuggle.import_short')}
                     </button>
                     {#if story.length > 0}
-                        <button type="button" class="text-link" onclick={clearDraft} disabled={busy}>
+                        <button type="button" class="text-link" onclick={clearDraft} disabled={busy || clockHeld}>
                             {$t('duel.clear_story')}
                         </button>
                     {/if}
@@ -574,7 +712,7 @@
                         type="button"
                         class="btn-primary"
                         disabled={!check.ready || busy}
-                        onclick={submit}
+                        onclick={() => submit(clockOn)}
                     >
                         {#if busy}
                             {$t('vanish.locking')}
@@ -589,7 +727,7 @@
         </section>
     {/if}
 
-    {#if entries.length > 0 && !data.signedIn}
+    {#if clearedSteps.length > 0 && !data.signedIn}
         <div class="guest-nudge" role="region" aria-label={$t('nav.signup')}>
             <p>{$t('vanish.guest_nudge')}</p>
             <div class="signin-links">

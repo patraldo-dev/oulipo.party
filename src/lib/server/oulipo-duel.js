@@ -59,6 +59,7 @@ import { addPurse, readRoundWagers, settleWagers, voidWagers } from './purse.js'
 import { SAPPHO_MODEL } from './sappho-persona.js';
 import { getToday } from './day.js';
 import { overAddressLimit } from './guest.js';
+import { clockMarks, clockOf, closeClock } from './clock.js';
 
 /** Thrown for anything the API turns into an error response. */
 export class DuelError extends Error {
@@ -120,6 +121,20 @@ export function readOpenRound(/** @type {Db} */ db, /** @type {string} */ userId
         )
         .bind(userId, day)
         .first();
+}
+
+/** The round a Duel clock belongs to: the round under way. @param {string} roundId */
+export const duelClockKey = (roundId) => `round:${roundId}`;
+
+/**
+ * The player's Duel round of the day that is under way, as its clock knows
+ * it; null when there is none to put under the clock.
+ * @param {Db} db @param {string} userId @param {string} day
+ * @returns {Promise<string | null>}
+ */
+export async function duelClockRound(db, userId, day) {
+    const open = await readOpenRound(db, userId, day);
+    return open ? duelClockKey(String(open.id)) : null;
 }
 
 /** The round the member last locked today — the result panel shows it. */
@@ -450,10 +465,12 @@ export async function prepareDuel(db, ai, userId, locale, day, { addressKey = nu
 
 /**
  * A piece as the server will take it: the rules of the Duel, and of the
- * Siege with them. Throws a DuelError saying which rule it broke.
+ * Siege with them. Throws a DuelError saying which rule it broke. A round
+ * under the clock is not held to the least length.
  * @param {unknown} story
+ * @param {{ underClock?: boolean }} [rules]
  */
-export function validateStory(story) {
+export function validateStory(story, { underClock = false } = {}) {
     if (typeof story !== 'string' || !story.trim()) {
         throw new DuelError(400, 'story_missing');
     }
@@ -461,7 +478,7 @@ export function validateStory(story) {
         throw new DuelError(400, 'story_too_long', `${story.length} chars`);
     }
     const words = countWords(story);
-    if (words < DUEL.minStoryWords) {
+    if (words < (underClock ? 1 : DUEL.minStoryWords)) {
         throw new DuelError(400, 'story_too_short', `${words} words`);
     }
     if (words > DUEL.maxStoryWords) {
@@ -513,6 +530,9 @@ export async function roundView(db, row, draft, { purse = null } = {}) {
         contractName: contractName(row.rope_count),
         muzzlePct: row.muzzle_pct,
         tier: tierFor(locale, row.rope_count, row.story_types),
+        /** The minutes this round was given under the clock, and the seconds of writing it took; null without the clock. */
+        timedMinutes: row.timed_minutes == null ? null : Number(row.timed_minutes),
+        clockSeconds: row.clock_seconds == null ? null : Number(row.clock_seconds),
         duel: await readDayDuel(db, String(row.user_id), String(row.duel_date)),
         draft: {
             text: draftText,
@@ -539,12 +559,15 @@ export async function roundView(db, row, draft, { purse = null } = {}) {
  * made — an old client is answered, not refused.
  * @param {Db} db
  * @param {Engine | null | undefined} ai
- * @param {{ userId: string, locale: unknown, day: string, story: unknown, ropes: unknown, addressKey?: string | null }} input
+ * @param {{ userId: string, locale: unknown, day: string, story: unknown, ropes: unknown, addressKey?: string | null, timed?: boolean }} input
  * @returns {Promise<RoundView>}
  */
-export async function lockDuel(db, ai, { userId, locale, day, story, ropes, addressKey = null }) {
+export async function lockDuel(db, ai, { userId, locale, day, story, ropes, addressKey = null, timed = false }) {
     if (!isLang(locale)) throw new DuelError(400, 'bad_language', String(locale));
-    validateStory(story);
+    // Under the clock — a clock open for the round under way — the piece is not held to the least length.
+    const begun = await readOpenRound(db, userId, day);
+    const clock = await clockOf(db, { userId, game: 'duel', roundKey: begun ? duelClockKey(String(begun.id)) : '', timed });
+    validateStory(story, { underClock: Boolean(clock) });
     if (!Array.isArray(ropes)) throw new DuelError(400, 'ropes_missing');
 
     const policy = defaultPolicy(locale);
@@ -610,25 +633,28 @@ export async function lockDuel(db, ai, { userId, locale, day, story, ropes, addr
     const echoHits = verdict.ropes.filter((rope) => rope.hit && echoKeys.has(rope.key)).length;
     const echoBonus = echoHits * SIDE_BET.echoPays;
     const score = wagerScore(verdict.hits, wanted.length, pot) + echoBonus;
+    const marks = clockMarks(clock, Date.now());
     const saved = await db
         .prepare(
             `UPDATE oulipo_duel_rounds
                 SET story = ?, policy = ?, ropes = ?, rope_count = ?, story_types = ?,
                     hits = ?, misses = ?, score = ?, muzzle_pct = ?, draft_tokens = ?,
                     craft = ?, echo_hits = ?, echo_bonus = ?, status = 'locked',
+                    timed_minutes = ?, clock_seconds = ?,
                     locked_at = datetime('now'), updated_at = datetime('now')
                   WHERE id = ? AND status = 'writing'`
         )
         .bind(
             story, JSON.stringify(policy), JSON.stringify(verdict.ropes), verdict.ropes.length, verdict.storyTypes,
             verdict.hits, verdict.misses, score, verdict.muzzlePct, verdict.draftTokens,
-            craft, echoHits, echoBonus, String(open.id)
+            craft, echoHits, echoBonus, marks.timedMinutes, marks.clockSeconds, String(open.id)
         )
         .run();
     if (saved.meta?.changes !== 1) {
         // Someone else locked it first.
         throw new DuelError(409, 'already_locked');
     }
+    if (clock) await closeClock(db, clock);
 
     // The ledger: one row per sent word — the day, the band it fell in, its
     // outcome, the contract it was sent under, and the pot it played for.
