@@ -1,5 +1,7 @@
-// POST /api/sneak/guess { code, target, words: [w…] } — lock a reader's five
-// picks in one other player's piece.
+// POST /api/sneak/guess { code, target, words: [w…], timed? } — lock a
+// reader's five picks in one other player's piece. `timed` says the reading
+// is under the clock (the server keeps the clock): once it has run out, the
+// picks there are go as they stand.
 import { readGuestId } from '#lib/server/guest.js';
 import { json } from '@sveltejs/kit';
 import { guessSneak } from '#lib/server/sneak.js';
@@ -20,7 +22,8 @@ export async function POST({ locals, cookies, request, url }) {
                 userId,
                 code: body.code,
                 target: body.target,
-                words: body.words
+                words: body.words,
+                timed: body.timed === true
             })
         );
     } catch (error) {

@@ -5,6 +5,7 @@
      is read back through it. -->
 <script>
     import { fill, t } from '#lib/i18n/index.js';
+    import ClockMark from '#lib/components/ClockMark.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import MarkedPiece from '#lib/components/MarkedPiece.svelte';
     import RewriteCard from '#lib/components/RewriteCard.svelte';
@@ -108,6 +109,7 @@
                 <span class="name">
                     {row.name}
                     {#if row.mine}<small> · {$t('duel.you')}</small>{/if}
+                    <ClockMark marks={[row]} />
                 </span>
                 <span class="marks">
                     <i class="mark hit"></i>{row.hits}

@@ -1101,7 +1101,12 @@ test('the board is the day\'s duel: exchanges taken, then fewest lost, then hits
         ]
     );
     // A row is the day's duel and nothing else: the points are not on the board.
-    assert.deepEqual(Object.keys(board[0]).sort(), ['hits', 'id', 'lost', 'mine', 'name', 'rounds', 'taken']);
+    assert.deepEqual(Object.keys(board[0]).sort(), ['clocks', 'hits', 'id', 'lost', 'mine', 'name', 'rounds', 'taken']);
+    assert.deepEqual(
+        board.map((row) => row.clocks),
+        board.map(() => []),
+        'nothing was written under the clock here'
+    );
     assert.equal(board[0].id, 'pia', 'a member stands once, under their id');
     assert.ok(!JSON.stringify(board).includes('shy'), 'an opt-out is an opt-out');
     assert.equal((await getBoard(db, 'es', DAY, { userId: 'bo' })).find((row) => row.mine).name, 'bo');

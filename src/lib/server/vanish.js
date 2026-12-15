@@ -211,12 +211,31 @@ export async function getVanishBoard(db, locale, day, { userId = null } = {}) {
         )
         .bind(day, locale, VANISH.boardSize)
         .all();
+    // The steps of the board's members that were written under the clock, each with its time.
+    const timed = await db
+        .prepare(
+            'SELECT v.user_id, v.step, v.timed_minutes, v.clock_seconds FROM vanish_entries v ' +
+                'JOIN "user" u ON u.id = v.user_id ' +
+                'WHERE v.vanish_date = ? AND v.locale = ? AND v.cleared = 1 AND u.show_in_scoreboard = 1 AND v.timed_minutes IS NOT NULL ' +
+                'ORDER BY v.step ASC'
+        )
+        .bind(day, locale)
+        .all();
+    /** @type {Map<string, { step: number, timedMinutes: number, clockSeconds: number }[]>} */
+    const clocks = new Map();
+    for (const row of timed.results ?? []) {
+        const mine = clocks.get(String(row.user_id)) ?? [];
+        mine.push({ step: Number(row.step), timedMinutes: Number(row.timed_minutes), clockSeconds: Number(row.clock_seconds ?? 0) });
+        clocks.set(String(row.user_id), mine);
+    }
     return (res.results ?? []).map((row) => ({
         id: String(row.user_id),
         mine: Boolean(userId && String(row.user_id) === userId),
         name: String(row.name || row.username || 'writer'),
         steps: Number(row.steps),
-        totalWords: Number(row.total_words)
+        totalWords: Number(row.total_words),
+        // Only the steps written under the clock, in the order they come.
+        clocks: clocks.get(String(row.user_id)) ?? []
     }));
 }
 

@@ -14,9 +14,10 @@
     import ReadablePiece from '#lib/components/ReadablePiece.svelte';
     import SneakPiece from '#lib/components/SneakPiece.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
+    import RoomClock from '#lib/components/RoomClock.svelte';
     import WritingClock from '#lib/components/WritingClock.svelte';
     import { countWords } from '#lib/oulipo/engine.js';
-    import { clockReadout } from '#lib/oulipo/clock-rules.js';
+    import { ROOM_CLOCK, clockReadout } from '#lib/oulipo/clock-rules.js';
     import { SMUGGLE, checkSubmission, keysOverlap, smuggleKeys, smuggleSegments } from '#lib/oulipo/smuggle-rules.js';
     import { SNEAK, normalizeCode } from '#lib/oulipo/sneak-rules.js';
     import { post } from '#lib/api.js';
@@ -26,7 +27,7 @@
     /** @typedef {import('#lib/oulipo/types.js').SneakMember} SneakMember */
     /** @typedef {import('#lib/oulipo/types.js').Lang} Lang */
     /** @typedef {'error' | 'noRoom' | 'removed' | 'join' | 'preparing' | 'write' | 'out' | 'waiting' | 'read' | 'readDone' | 'lateWait' | 'resolved' | 'lateRead' | 'lapsed'} Stage */
-    /** @typedef {'' | 'open' | 'join' | 'prepare' | 'lock' | 'guess' | 'next'} Busy */
+    /** @typedef {'' | 'open' | 'join' | 'prepare' | 'lock' | 'guess' | 'next' | 'clock'} Busy */
 
     let { data } = $props();
 
@@ -79,7 +80,12 @@
         too_many_rounds: 'sneak.next_limit',
         draft_failed: 'duel.prepare_failed',
         prompt_failed: 'duel.prepare_failed',
-        no_engine: 'duel.prepare_failed'
+        no_engine: 'duel.prepare_failed',
+        clock_room_alone: 'clock.room_alone',
+        clock_room_taken: 'clock.room_taken',
+        clock_room_started: 'clock.room_started',
+        clock_room_not_yours: 'clock.room_not_yours',
+        clock_room_over: 'clock.room_over_sneak'
     };
 
     /** Where the piece of a round is kept in the player's own browser, one round apart from the next. @param {string} roundId */
@@ -100,6 +106,9 @@
     /** The round under the clock (src/lib/components/WritingClock.svelte), and the sheet held by it: the count before it opens, and after the clock has run out. */
     let clockOn = $state(false);
     let clockHeld = $state(false);
+    /** The reading's clock — the same line under its own name — and whether it holds the picks: once it has run out, no pick changes. */
+    let readClockOn = $state(false);
+    let readHeld = $state(false);
     /** The sheet the clock's count is laid over. @type {HTMLElement | null} */
     let sheet = $state(null);
     let busy = $state(/** @type {Busy} */ (''));
@@ -145,13 +154,16 @@
     /** Whoever would run the room if this player left it. */
     const afterMe = $derived(view?.members.find((one) => !one.mine) ?? null);
 
+    /** The room's clock has run out and this player is not in the round — while it is written, and while it is read: nobody comes in to write after zero. They wait for the next one. */
+    const clockOver = $derived(Boolean(view && (view.you === 'out' || view.you === 'none') && view.clock?.phase === 'out' && (view.status === 'writing' || view.status === 'guessing')));
+
     const stage = $derived.by(() => {
         if (apart) return /** @type {Stage} */ ('removed');
         if (failure) return /** @type {Stage} */ ('error');
         if (!view) return /** @type {Stage} */ (start.preview ? 'join' : 'noRoom');
         if (view.status === 'resolved') return view.you === 'late' ? /** @type {Stage} */ ('lateRead') : /** @type {Stage} */ ('resolved');
         if (view.status === 'lapsed') return /** @type {Stage} */ ('lapsed');
-        if (view.you === 'out') return /** @type {Stage} */ ('out');
+        if (view.you === 'out') return clockOver ? /** @type {Stage} */ ('waiting') : /** @type {Stage} */ ('out');
         if (view.status === 'guessing') {
             if (view.you === 'guessed') return /** @type {Stage} */ ('readDone');
             return view.you === 'guessing' ? /** @type {Stage} */ ('read') : /** @type {Stage} */ ('lateWait');
@@ -230,8 +242,10 @@
         pollTimer = undefined;
     };
 
+    /** How long till the next ask: every second while the room's clock counts, so every sheet hears at once of the clock taken off; then as often as the round asks. */
+    const tillNext = () => (view?.clock?.phase === 'count' ? ROOM_CLOCK.countPollMs : underWay ? SNEAK.pollMs : SNEAK.idlePollMs);
     /** Ask again soon while the round is under way, and now and then once it is over. */
-    const askAgain = () => window.setTimeout(poll, underWay ? SNEAK.pollMs : SNEAK.idlePollMs);
+    const askAgain = () => window.setTimeout(poll, tillNext());
 
     /**
      * Ask how the room stands, and go on asking while the page is open: to
@@ -363,18 +377,53 @@
         else notice = 'sneak.five_picked';
     }
 
-    /** Lock the five picks in one piece. @param {string} whose */
-    async function sendPicks(whose) {
+    /**
+     * Lock the picks in one piece: five — or, once the reading's clock has
+     * run out (`timed`), whatever is picked, nothing included.
+     * @param {string} whose
+     * @param {boolean} [timed]
+     * @returns {Promise<'sent' | 'error'>}
+     */
+    async function sendPicks(whose, timed = false) {
         busy = 'guess';
         notice = '';
-        const { ok, payload } = await call('guess', { code: CODE, target: whose, words: picks[whose] ?? [] });
+        const { ok, payload } = await call('guess', { code: CODE, target: whose, words: picks[whose] ?? [], timed });
         busy = '';
         if (ok && payload?.code) {
             take(payload);
             picks = { ...picks, [whose]: [] };
-        } else {
-            notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+            return 'sent';
         }
+        notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+        return 'error';
+    }
+
+    /** The reading's clock ran out: every piece still unsent goes as it stands, with the picks it has or with none. @returns {Promise<'sent' | 'nothing' | 'error'>} */
+    async function sendRestUnderClock() {
+        let outcome = /** @type {'sent' | 'nothing' | 'error'} */ ('nothing');
+        for (const piece of view?.pieces ?? []) {
+            if (piece.guessed) continue;
+            const went = await sendPicks(piece.userId, true);
+            outcome = went === 'error' ? 'error' : outcome === 'error' ? 'error' : 'sent';
+        }
+        return outcome;
+    }
+
+    /** Light the clock of the room for the round under way: the same minutes for every sheet. @param {number} minutes */
+    async function lightRoom(minutes) {
+        busy = 'clock';
+        notice = '';
+        const { ok, payload } = await call('clock', { code: CODE, minutes });
+        busy = '';
+        if (ok && payload?.code) take(payload);
+        else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+    }
+
+    /** Put out the clock of the room before the sheets open. Only whoever lit it, or whoever runs the room, may; the server says so. */
+    async function putOutRoom() {
+        const { ok, payload } = await call('clock/drop', { code: CODE });
+        if (ok && payload?.code) take(payload);
+        else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
     }
 
     async function sitOut() {
@@ -639,19 +688,41 @@
                         </li>
                     {/each}
                 </ul>
-                <WritingClock
-                    game="sneak"
-                    code={CODE}
-                    roundKey={view?.roundId ?? ''}
-                    active={stage === 'write'}
-                    writing={story}
-                    {sheet}
-                    minWords={SMUGGLE.minWords}
-                    maxWords={SMUGGLE.maxWords}
-                    onexpire={sendUnderClock}
-                    bind:on={clockOn}
-                    bind:blocked={clockHeld}
-                />
+                {#if view.clock}
+                    <!-- The room lit its clock: it is every sheet's now, and the player's own is not shown. -->
+                    <WritingClock
+                        game="sneak"
+                        room={view.clock}
+                        serverNow={view.serverNow}
+                        canRemove={view.canDropClock}
+                        onremove={putOutRoom}
+                        roundKey={view.roundId}
+                        active
+                        writing={story}
+                        {sheet}
+                        minWords={SMUGGLE.minWords}
+                        maxWords={SMUGGLE.maxWords}
+                        onexpire={sendUnderClock}
+                        bind:on={clockOn}
+                        bind:blocked={clockHeld}
+                    />
+                {:else}
+                    <!-- No clock for the room yet: anyone at their sheet may light one, and each sheet may keep a clock of its own. -->
+                    <RoomClock canOpen={view.canOpenClock} disabled={busy !== ''} onpick={lightRoom} />
+                    <WritingClock
+                        game="sneak"
+                        code={CODE}
+                        roundKey={view?.roundId ?? ''}
+                        active={stage === 'write'}
+                        writing={story}
+                        {sheet}
+                        minWords={SMUGGLE.minWords}
+                        maxWords={SMUGGLE.maxWords}
+                        onexpire={sendUnderClock}
+                        bind:on={clockOn}
+                        bind:blocked={clockHeld}
+                    />
+                {/if}
                 <textarea
                     class="sheet"
                     bind:value={story}
@@ -682,26 +753,48 @@
             </section>
         {:else if stage === 'waiting'}
             <section class="glass-surface card center">
-                <p class="locked"><GameIcon icon="score" size={36} />{$t('sneak.waiting')}</p>
-                <p class="lead">{waitingOn.length ? waitingLine : $t('sneak.need_another')}</p>
-                <p class="note">{$t('sneak.waiting_note')}</p>
-                <p class="note">{$t('sneak.can_leave')}</p>
+                {#if clockOver}
+                    <!-- Nobody comes in to write once the room's clock has run out. -->
+                    <p class="locked"><GameIcon icon="score" size={36} />{$t('clock.room_over')}</p>
+                    <p class="lead">{$t('clock.room_over_sneak')}</p>
+                {:else}
+                    <p class="locked"><GameIcon icon="score" size={36} />{$t('sneak.waiting')}</p>
+                    <p class="lead">{waitingOn.length ? waitingLine : $t('sneak.need_another')}</p>
+                    {#if view.clock && view.clock.phase !== 'out'}
+                        <!-- The room's clock, ticking while the others write; once it has run out, it is not shown standing still. -->
+                        <WritingClock game="sneak" room={view.clock} serverNow={view.serverNow} roundKey={view.roundId} />
+                    {/if}
+                    <p class="note">{$t('sneak.waiting_note')}</p>
+                    <p class="note">{$t('sneak.can_leave')}</p>
+                {/if}
             </section>
         {:else if stage === 'read' || stage === 'readDone' || stage === 'lateWait'}
             {#if stage === 'read'}
                 <section class="glass-surface card">
                     <h2><GameIcon icon="sneak" size={40} />{$t('sneak.read_title')}</h2>
                     <p class="note">{$t('sneak.read_lead')}</p>
+                    <!-- The reading may have a clock of its own. It covers nothing: the texts are what is read. -->
+                    <WritingClock
+                        game="sneak-read"
+                        code={CODE}
+                        roundKey={`read:${view.roundId}`}
+                        active
+                        cover={false}
+                        onexpire={sendRestUnderClock}
+                        bind:on={readClockOn}
+                        bind:blocked={readHeld}
+                    />
+                    {#if !readClockOn}<p class="note">{$t('clock.read_hint')}</p>{/if}
                 </section>
                 {#each view.pieces as piece (piece.userId)}
                     {#if !piece.guessed}
                         <section class="glass-surface card">
                             <h2>{fill($t('sneak.piece_of'), { name: piece.name })}</h2>
-                            <ReadablePiece story={piece.story} {lang} picked={picks[piece.userId] ?? []} onpick={(form) => toggle(piece.userId, form)} disabled={busy !== ''} />
+                            <ReadablePiece story={piece.story} {lang} picked={picks[piece.userId] ?? []} onpick={(form) => toggle(piece.userId, form)} disabled={busy !== '' || readHeld} />
                             <div class="row picks">
                                 <div class="chips">
                                     {#each picks[piece.userId] ?? [] as word, i (i)}
-                                        <button class="chip static picked" type="button" onclick={() => toggle(piece.userId, word)} disabled={busy !== ''}>{word}</button>
+                                        <button class="chip static picked" type="button" onclick={() => toggle(piece.userId, word)} disabled={busy !== '' || readHeld}>{word}</button>
                                     {/each}
                                     {#each Array(SNEAK.wordsPerPlayer - (picks[piece.userId] ?? []).length) as _, i (i)}
                                         <span class="chip free" aria-hidden="true"></span>
@@ -711,7 +804,7 @@
                                     class="btn-primary"
                                     type="button"
                                     onclick={() => sendPicks(piece.userId)}
-                                    disabled={busy !== '' || (picks[piece.userId] ?? []).length !== SNEAK.wordsPerPlayer}
+                                    disabled={busy !== '' || readHeld || (picks[piece.userId] ?? []).length !== SNEAK.wordsPerPlayer}
                                 >
                                     {busy === 'guess' ? '…' : $t('sneak.send_picks')}
                                 </button>
@@ -808,6 +901,9 @@
                     </ul>
                     {#if view.result.mine?.timedMinutes != null}
                         <p class="caption">{fill($t('clock.line'), { n: view.result.mine.timedMinutes, time: clockReadout(view.result.mine.clockSeconds ?? 0) })}</p>
+                    {/if}
+                    {#if view.result.mine?.readTimedMinutes != null}
+                        <p class="caption">{fill($t('clock.read_line'), { n: view.result.mine.readTimedMinutes, time: clockReadout(view.result.mine.readClockSeconds ?? 0) })}</p>
                     {/if}
                 </section>
 

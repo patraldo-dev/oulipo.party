@@ -15,7 +15,8 @@ import { vanishClockKey } from '#lib/server/vanish.js';
  * The player's round of a game that a clock is asked for.
  * Null when the game is not one that has a clock, or when there is no round
  * to put under one: a step that is not one of Vanish's, a Duel with nothing
- * under way, a room that has no round today.
+ * under way, a room that has no round today, a Sneakle reading before its
+ * round is open for it.
  * @template {{ locals: App.Locals }} E
  * @param {E} event
  * @param {string} userId
@@ -35,6 +36,7 @@ export async function askedRound(event, userId, input) {
         if (Number.isInteger(step) && step >= 1 && step <= VANISH.steps) roundKey = vanishClockKey(day, locale, step);
     } else if (game === 'duel') roundKey = await duelClockRound(event.locals.db, userId, day);
     else if (game === 'siege') roundKey = await siegeClockRound(event.locals.db, userId, input?.code, day);
-    else roundKey = await sneakClockRound(event.locals.db, userId, input?.code, day);
+    else if (game === 'sneak') roundKey = await sneakClockRound(event.locals.db, userId, input?.code, day);
+    else roundKey = await sneakClockRound(event.locals.db, userId, input?.code, day, 'read');
     return roundKey ? { userId, game, roundKey } : null;
 }

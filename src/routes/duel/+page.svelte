@@ -12,6 +12,7 @@
     import { onMount } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
     import GameCards from '#lib/components/GameCards.svelte';
+    import ClockMark from '#lib/components/ClockMark.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import MarkedPiece from '#lib/components/MarkedPiece.svelte';
     import ExchangeStrip from '#lib/components/ExchangeStrip.svelte';
@@ -701,6 +702,7 @@
                             <span class="name">
                                 {row.name}
                                 {#if row.mine}<small> · {$t('duel.you')}</small>{/if}
+                                <ClockMark marks={row.clocks} numbered />
                             </span>
                             <span class="exchange-score" class:ahead={row.taken > row.lost}>
                                 <b>{row.taken}</b>–{row.lost}

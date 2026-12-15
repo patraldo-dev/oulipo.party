@@ -383,7 +383,7 @@ export async function getSmuggleBoard(db, locale, day, { userId = null } = {}) {
     try {
         const res = await db
             .prepare(
-                'SELECT e.user_id, e.smuggled, e.word_count, u.username, u.name ' +
+                'SELECT e.user_id, e.smuggled, e.word_count, e.timed_minutes, e.clock_seconds, u.username, u.name ' +
                     'FROM smuggle_entries e ' +
                     'JOIN "user" u ON u.id = e.user_id ' +
                     'WHERE e.smuggle_date = ? AND e.locale = ? AND u.show_in_scoreboard = 1 ' +
@@ -397,7 +397,10 @@ export async function getSmuggleBoard(db, locale, day, { userId = null } = {}) {
             mine: Boolean(userId && String(row.user_id) === userId),
             name: String(row.name || row.username || ''),
             smuggled: Number(row.smuggled),
-            wordCount: Number(row.word_count)
+            wordCount: Number(row.word_count),
+            // The minutes this round was given under the clock, and the seconds of writing it took; null without the clock.
+            timedMinutes: row.timed_minutes == null ? null : Number(row.timed_minutes),
+            clockSeconds: row.clock_seconds == null ? null : Number(row.clock_seconds)
         }));
     } catch (error) {
         console.error('[smuggle] board failed:', error instanceof Error ? error.message : error);

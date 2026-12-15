@@ -8,6 +8,7 @@
     import { page } from '$app/state';
     import { fill, t } from '#lib/i18n/index.js';
     import GameCards from '#lib/components/GameCards.svelte';
+    import ClockMark from '#lib/components/ClockMark.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import { SNEAK, isCode, normalizeCode } from '#lib/oulipo/sneak-rules.js';
     import { post } from '#lib/api.js';
@@ -221,6 +222,7 @@
                         <span class="name">
                             {row.name}
                             {#if row.mine}<small> · {$t('duel.you')}</small>{/if}
+                            <ClockMark rounds={row.timed} />
                         </span>
                         <span class="marks">
                             <i class="mark hit"></i>{signed(row.smuggled)}

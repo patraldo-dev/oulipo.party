@@ -215,6 +215,8 @@ export interface BoardRow {
     id: string;
     mine: boolean;
     name: string;
+    /** The exchanges the day counts that were written under the clock — each with its number in the day — in the order they were locked. */
+    clocks: { exchange: number; timedMinutes: number; clockSeconds: number }[];
     /** Exchanges taken today: a round with `DUEL.pinHits` of his words or more. */
     taken: number;
     /** Exchanges left to him today. */
@@ -276,6 +278,9 @@ export interface SiegeRow {
     unanimous: number;
     bonus: number;
     score: number;
+    /** The minutes this round was given under the clock, and the seconds of writing it took; null without the clock. */
+    timedMinutes: number | null;
+    clockSeconds: number | null;
 }
 
 /** What a player may see of a room. Before a round resolves nobody's words leave the server, and neither does the hidden piece. */
@@ -306,6 +311,23 @@ export interface SiegeView {
         rewrite: RewriteView;
     } | null;
     earlier: { date: string; status: 'resolved' | 'lapsed'; score: number | null }[];
+    /** The clock the room lit for today's round: the times, and where it stands. Null while the room has none. */
+    clock: RoomClockView | null;
+    /** The round is being written without a clock, this player is at their sheet, and two at least have the room open: the player may light it. */
+    canOpenClock: boolean;
+    /** The room's clock is lit, its sheet not open yet, and this player lit it: they may put it out. */
+    canDropClock: boolean;
+    /** The server's own now when the view was made, for the page to count the clock to. */
+    serverNow: number;
+}
+
+/** The clock of a room's round, as the page takes it from the server. */
+export interface RoomClockView {
+    minutes: number;
+    startsAt: number;
+    endsAt: number;
+    /** count: the sheet is covered and ten is counted. run: the sheet takes text. low: the last seconds. out: it ran out. */
+    phase: 'count' | 'run' | 'low' | 'out';
 }
 
 // ── Smuggle ────────────────────────────────────────────────────────────
@@ -370,6 +392,9 @@ export interface SmuggleBoardRow {
     name: string;
     smuggled: number;
     wordCount: number;
+    /** The minutes this round was given under the clock, and the seconds of writing it took; null without the clock. */
+    timedMinutes: number | null;
+    clockSeconds: number | null;
 }
 
 /** One player's place in a Sneakle room's table. */
@@ -418,7 +443,22 @@ export interface SneakView {
     players: { userId: string; name: string; locked: boolean; mine: boolean; guessed: boolean }[];
     /** The others' pieces, once the round is open for reading. Never before. */
     pieces: { userId: string; name: string; story: string; guessed: boolean }[];
-    result: { players: number; table: SneakRow[]; mine: { smuggled: number; caught: number; score: number; timedMinutes: number | null; clockSeconds: number | null } | null; pieces: SneakPieceView[] } | null;
+    result: {
+        players: number;
+        table: SneakRow[];
+        mine: {
+            smuggled: number;
+            caught: number;
+            score: number;
+            /** The minutes this piece's round was given under the clock, and the seconds of writing it took; null without the clock. */
+            timedMinutes: number | null;
+            clockSeconds: number | null;
+            /** The minutes this player's reading was given under a clock, and the seconds it took; null without one. */
+            readTimedMinutes: number | null;
+            readClockSeconds: number | null;
+        } | null;
+        pieces: SneakPieceView[];
+    } | null;
     /** The round shown: the room's latest, numbered in the room from its first. */
     roundId: string;
     roundNo: number;
@@ -435,6 +475,14 @@ export interface SneakView {
     canNext: boolean;
     /** Why not, when `canNext` is false: nobody else is at the table, or the day's rounds are spent. */
     nextWhy: '' | 'alone' | 'limit';
+    /** The clock the room lit for the round shown: the times, and where it stands. Null while the room has none. */
+    clock: RoomClockView | null;
+    /** The round is being written without a clock, this player is at their sheet, and two at least have the room open: the player may light it. */
+    canOpenClock: boolean;
+    /** The room's clock is lit, its sheet not open yet, and this player lit it or runs the room: they may put it out. */
+    canDropClock: boolean;
+    /** The server's own now when the view was made, for the page to count the clock to. */
+    serverNow: number;
 }
 
 /** One member of a Sneakle room, as the room's list shows them. */
@@ -476,6 +524,8 @@ export interface SneakBoardRow {
     smuggled: number;
     caught: number;
     rooms: number;
+    /** How many of the day's rounds this member wrote under the clock. */
+    timed: number;
 }
 
 // ── Vanish ─────────────────────────────────────────────────────────────
@@ -505,6 +555,8 @@ export interface VanishBoardRow {
     name: string;
     steps: number;
     totalWords: number;
+    /** Only the cleared steps that were written under the clock, each with its time. */
+    clocks: { step: number; timedMinutes: number; clockSeconds: number }[];
 }
 
 // ── Basta ──────────────────────────────────────────────────────────────

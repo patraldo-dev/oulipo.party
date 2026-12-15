@@ -8,13 +8,19 @@
      and then sends what there is (`onexpire`), and one that goes on to pick
      words from the piece keeps it as it stands. The times are the server's
      (src/lib/server/clock.js), so a page that comes back finds the clock
-     where it was. -->
+     where it was.
+
+     The clock of a whole room is the same line under another name: given
+     `room` — the room's clock as the server keeps it on the round — it is
+     asked of no one and taken off by no button but the page's, and the
+     player's own clock is not shown. -->
 <script>
     import { onDestroy, onMount, untrack } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
     import { post } from '#lib/api.js';
     import { countWords } from '#lib/oulipo/engine.js';
     import { CLOCK, clockLeft, clockPhase, clockReadout } from '#lib/oulipo/clock-rules.js';
+    import { ring } from '#lib/sound.js';
 
     /** What became of a piece the clock sent: sent; nothing to send; there, but not a piece's length; refused for another reason, which the page says. */
     /** @typedef {'sent' | 'nothing' | 'length' | 'error'} Outcome */
@@ -30,6 +36,13 @@
      * or 'pick' (the piece stands, and the page goes on from it).
      * `on` is bound true while the round is under the clock; `blocked`, while
      * the sheet must not take text.
+     *
+     * `room` is the clock of the whole room, as the room's page is given it
+     * (null while the room has lit none). Passed, it is the clock of this
+     * line: nobody is asked for it, and only `onremove` puts it out, which
+     * `canRemove` allows. `serverNow` is the server's own now when the room's
+     * clock was read. `cover` — false for a reading, whose texts are to stay
+     * in view — says whether the count is laid over the sheet.
      * @type {{
      *   game: string,
      *   roundKey?: string,
@@ -43,7 +56,12 @@
      *   mode?: 'send' | 'pick',
      *   onexpire?: () => Promise<Outcome>,
      *   on?: boolean,
-     *   blocked?: boolean
+     *   blocked?: boolean,
+     *   room?: { minutes: number, startsAt: number, endsAt: number } | null,
+     *   serverNow?: number,
+     *   canRemove?: boolean,
+     *   onremove?: () => void,
+     *   cover?: boolean
      * }}
      */
     let {
@@ -59,7 +77,12 @@
         mode = 'send',
         onexpire = () => Promise.resolve(/** @type {Outcome} */ ('sent')),
         on = $bindable(false),
-        blocked = $bindable(false)
+        blocked = $bindable(false),
+        room = undefined,
+        serverNow = 0,
+        canRemove = false,
+        onremove = () => {},
+        cover = true
     } = $props();
 
     /** The length chosen for this game in this browser: 0 for none. */
@@ -158,13 +181,15 @@
         const before = phase;
         phase = where;
         if (where === 'count') {
-            blocked = true;
+            // A reading keeps its texts in view, and its picks open, through the count.
+            blocked = cover;
             return;
         }
         if (where === 'run' || where === 'low') {
             blocked = false;
-            // The sheet opens under the pen.
+            // The sheet opens under the pen, and says so aloud once in its life.
             if (before === 'count') {
+                ring('open');
                 const box = sheet?.querySelector('textarea');
                 if (box) box.focus();
             }
@@ -173,7 +198,11 @@
         }
         left = 0;
         blocked = true;
-        speak($t('clock.out'));
+        // The end is called out and rung only for a clock this page watched run. One found already run out — a page that came back, a card that drew again — is acted on in silence.
+        if (before !== '') {
+            speak($t('clock.out'));
+            ring('end');
+        }
         void expire();
     }
 
@@ -221,10 +250,33 @@
     // each time it does, and that is not to ask for the clock again — nor take
     // back what the clock said when it ran out.
     $effect(() => {
-        if (!ready || !active || !roundKey || choice === 0 || goesWithout) return;
+        if (room !== undefined || !ready || !active || !roundKey || choice === 0 || goesWithout) return;
         untrack(() => {
             if (on && held === roundKey) return;
             void begin();
+        });
+    });
+
+    // The room's clock is taken as the page is given it. A page that keeps asking how a room stands passes a new one each time, and only its times matter: the clock is not begun again, and what it said when it ran out stays said.
+    $effect(() => {
+        if (room === undefined) return;
+        const given = room;
+        const read = serverNow;
+        if (given === null) {
+            if (on) off();
+            return;
+        }
+        untrack(() => {
+            if (on && startsAt === given.startsAt) {
+                // The same clock, read again: its end is taken with the server's now, and nothing else moves.
+                minutes = given.minutes;
+                endsAt = given.endsAt;
+                offset = read - Date.now();
+                tick();
+                return;
+            }
+            note = '';
+            adopt(given, read || Date.now());
         });
     });
 
@@ -245,7 +297,7 @@
     // The count is brought to the window as it starts, laid from under this
     // line down, and follows the page.
     $effect(() => {
-        if (phase !== 'count') return;
+        if (phase !== 'count' || !cover) return;
         bring();
         window.addEventListener('scroll', place, { passive: true });
         window.addEventListener('resize', place);
@@ -259,11 +311,17 @@
     async function expire() {
         if (mode === 'pick') {
             // The piece stands as it is; the page goes on from it. An empty sheet is no piece: nothing is sent, and the round goes on without the clock.
-            if (!writing.trim()) return letGo('clock.empty');
+            if (!writing.trim()) return room === undefined ? letGo('clock.empty') : void (note = 'clock.room_empty');
             note = 'clock.out_pick';
             return;
         }
         const outcome = await onexpire();
+        // The room's clock is not this sheet's to take off: a piece it could not send is said here, and the sheet stays as the clock left it.
+        if (room !== undefined) {
+            if (outcome === 'nothing') return void (note = 'clock.room_empty');
+            if (outcome === 'length') return void (note = countWords(writing.trim()) === 1 ? 'clock.room_unfit_one' : 'clock.room_unfit');
+            return;
+        }
         if (outcome === 'nothing') return letGo('clock.empty');
         if (outcome === 'length') return letGo(countWords(writing.trim()) === 1 ? 'clock.unfit_one' : 'clock.unfit');
         // Sent: the page has closed the sheet. Refused for another reason: the page says which, the sheet stays as the clock left it, and sending can be tried again.
@@ -302,10 +360,12 @@
 
     /** Take the clock off the round. The piece stays; the rules of the game are the usual ones from here. */
     function remove() {
-        choice = 0;
-        keepChoice(0);
         note = '';
         off();
+        // The room's clock is put out by the page, which asks the room: it is no player's choice to keep.
+        if (room !== undefined) return onremove();
+        choice = 0;
+        keepChoice(0);
         void post('/api/clock/drop', { game, code: code || undefined, step: step || undefined });
     }
 
@@ -324,30 +384,41 @@
 
 {#if ready}
     <div class="writing-clock" bind:this={line}>
-        <label class="pick" title={$t('clock.hint')}>
-            <span>{$t('clock.label')}</span>
-            <select value={phase ? minutes : goesWithout ? 0 : choice} disabled={phase !== ''} onchange={chose}>
-                <option value={0}>{$t('clock.off')}</option>
-                {#each CLOCK.minutes as n (n)}
-                    <option value={n}>{fill($t('clock.minutes'), { n })}</option>
-                {/each}
-            </select>
-        </label>
-        <!-- While the count goes, the veil is the clock's face, and has the button. -->
-        {#if phase !== 'count' && phase}
+        {#if room !== undefined}
+            <!-- The room's clock: no length to choose, the room chose; and nothing takes it off but whoever may, while the count goes. -->
+            {#if on}
+                <span class="pick" title={$t('clock.room_hint')}>{fill($t('clock.room_line'), { n: minutes })}</span>
+            {/if}
+        {:else}
+            <label class="pick" title={$t('clock.hint')}>
+                <span>{$t('clock.label')}</span>
+                <select value={phase ? minutes : goesWithout ? 0 : choice} disabled={phase !== ''} onchange={chose}>
+                    <option value={0}>{$t('clock.off')}</option>
+                    {#each CLOCK.minutes as n (n)}
+                        <option value={n}>{fill($t('clock.minutes'), { n })}</option>
+                    {/each}
+                </select>
+            </label>
+        {/if}
+        <!-- While the count goes, the veil is the clock's face, and has the button. A reading has no veil: its line counts, and the texts stay in view. -->
+        {#if phase && (phase !== 'count' || !cover)}
             <p class="face" class:low={phase === 'low'} class:out={phase === 'out'} role="timer" aria-live="off">{clockReadout(left)}</p>
-            <button class="text-link" type="button" onclick={remove}>{$t('clock.remove')}</button>
+            {#if room === undefined || canRemove}
+                <button class="text-link" type="button" onclick={remove}>{$t(room === undefined ? 'clock.remove' : 'clock.room_remove')}</button>
+            {/if}
         {/if}
         {#if note}
             <span class="note" aria-live="polite">{fill($t(note), { n: countWords(writing.trim()), min: minWords, max: maxWords })}</span>
         {/if}
     </div>
     <p class="spoken" aria-live="assertive">{spoken}</p>
-    {#if phase === 'count'}
+    {#if phase === 'count' && cover}
         <div class="veil" style="top: {veilTop}px" use:portal>
             <p class="kicker">{fill($t('clock.starts_in'), { n: minutes })}</p>
             <p class="count" aria-hidden="true">{left}</p>
-            <button class="btn-secondary small" type="button" onclick={remove}>{$t('clock.remove')}</button>
+            {#if room === undefined || canRemove}
+                <button class="btn-secondary small" type="button" onclick={remove}>{$t(room === undefined ? 'clock.remove' : 'clock.room_remove')}</button>
+            {/if}
         </div>
     {/if}
 {/if}

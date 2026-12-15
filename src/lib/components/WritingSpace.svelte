@@ -8,6 +8,7 @@
     import { tick } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
     import GameIcon from '#lib/components/GameIcon.svelte';
+    import RoomClock from '#lib/components/RoomClock.svelte';
     import WritingClock from '#lib/components/WritingClock.svelte';
     import { countWords } from '#lib/oulipo/engine.js';
     import { DUEL } from '#lib/oulipo/duel-rules.js';
@@ -25,6 +26,13 @@
      * the writing only: when it runs out the box is held as it stands, and the
      * page goes on from the piece. `timed` is bound true while the round is
      * under the clock.
+     *
+     * `roomClock` is the clock of the whole room, for a page whose room may
+     * light one: the clock the room has (null until it does), the server's
+     * now it was read at, whether this member may light it and may put it
+     * out, and what does either. While the room has a clock it is the box's,
+     * and the member's own is not shown; until then the row of lengths
+     * stands over the member's own clock.
      * @type {{
      *   saveKey?: string | null,
      *   story?: string,
@@ -32,7 +40,15 @@
      *   disabled?: boolean,
      *   oninput?: () => void,
      *   clock?: { game: 'duel' | 'siege', key: string, code?: string } | null,
-     *   timed?: boolean
+     *   timed?: boolean,
+     *   roomClock?: {
+     *       clock: import('#lib/oulipo/types.js').RoomClockView | null,
+     *       serverNow: number,
+     *       canOpen: boolean,
+     *       canRemove: boolean,
+     *       onpick: (minutes: number) => Promise<void>,
+     *       onremove: () => Promise<void>
+     *   } | null
      * }}
      */
     let {
@@ -42,7 +58,8 @@
         disabled = false,
         oninput = () => {},
         clock = null,
-        timed = $bindable(false)
+        timed = $bindable(false),
+        roomClock = null
     } = $props();
 
     /** True while the clock holds the box: for the count before it opens, and after the clock has run out. */
@@ -174,17 +191,39 @@
 <section class="glass-surface card">
     <h2><GameIcon icon="write" />{$t('duel.story_label')}</h2>
     {#if clock}
-        <WritingClock
-            game={clock.game}
-            code={clock.code ?? ''}
-            roundKey={clock.key}
-            active={!disabled}
-            writing={story}
-            {sheet}
-            mode="pick"
-            bind:on={timed}
-            bind:blocked={clockHeld}
-        />
+        {#if roomClock?.clock}
+            <!-- The room lit its clock: it is every sheet's now, and the member's own is not shown. -->
+            <WritingClock
+                game={clock.game}
+                room={roomClock.clock}
+                serverNow={roomClock.serverNow}
+                canRemove={roomClock.canRemove}
+                onremove={() => void roomClock?.onremove()}
+                roundKey={clock.key}
+                active={!disabled}
+                writing={story}
+                {sheet}
+                mode="pick"
+                bind:on={timed}
+                bind:blocked={clockHeld}
+            />
+        {:else}
+            {#if roomClock}
+                <!-- No clock for the room yet: anyone at their sheet may light one, once two have the room open. -->
+                <RoomClock canOpen={roomClock.canOpen} disabled={disabled || working} onpick={(minutes) => void roomClock?.onpick(minutes)} />
+            {/if}
+            <WritingClock
+                game={clock.game}
+                code={clock.code ?? ''}
+                roundKey={clock.key}
+                active={!disabled}
+                writing={story}
+                {sheet}
+                mode="pick"
+                bind:on={timed}
+                bind:blocked={clockHeld}
+            />
+        {/if}
     {/if}
     <div
         class="box"

@@ -903,7 +903,7 @@ export async function getBoard(db, locale, day, { userId } = {}) {
     try {
         ({ results: rows } = await db
             .prepare(
-                `SELECT r.user_id, r.hits, r.locked_at, r.rowid AS first, u.username, u.name
+                `SELECT r.user_id, r.hits, r.locked_at, r.rowid AS first, r.timed_minutes, r.clock_seconds, u.username, u.name
                    FROM oulipo_duel_rounds r
                    JOIN "user" u ON u.id = r.user_id
                   WHERE r.duel_date = ? AND r.locale = ? AND r.status = 'locked' AND u.show_in_scoreboard = 1
@@ -938,6 +938,10 @@ export async function getBoard(db, locale, day, { userId } = {}) {
             lost: duel.his,
             hits: counted.reduce((sum, round) => sum + Number(round.hits), 0),
             rounds: duel.rounds,
+            // The exchanges the day counts that were written under the clock, each with its number in the day, in the order they were locked.
+            clocks: counted.flatMap((round, i) =>
+                round.timed_minutes == null ? [] : [{ exchange: i + 1, timedMinutes: Number(round.timed_minutes), clockSeconds: Number(round.clock_seconds ?? 0) }]
+            ),
             reached: String(counted[counted.length - 1].locked_at),
             first: Math.min(...rounds.map((round) => Number(round.first)))
         });

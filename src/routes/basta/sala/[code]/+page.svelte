@@ -23,6 +23,7 @@
     import { BASTA, BASTA_ROOM, LIVE_VARIANTS, keyOf, linesOf, namedVariant } from '#lib/oulipo/basta-rules.js';
     import { SNEAK } from '#lib/oulipo/sneak-rules.js';
     import { post } from '#lib/api.js';
+    import { ring } from '#lib/sound.js';
 
     /** @typedef {import('#lib/oulipo/types.js').BastaRoomView} BastaRoomView */
     /** @typedef {import('#lib/oulipo/types.js').BastaRoomLine} BastaRoomLine */
@@ -428,6 +429,7 @@
             clock = Date.now();
             if (phase === 'write' && left <= 0 && !sentByClock) {
                 sentByClock = true;
+                ring('end');
                 void close(draft);
             }
         }, 100);
@@ -435,9 +437,10 @@
         return () => window.clearInterval(ticker);
     });
 
-    // When the clock begins for this page, the cursor is on the first line, and the sheet is at the top of the screen where it does not fit whole.
+    // When the clock begins for this page, it says so aloud, the cursor is on the first line, and the sheet is at the top of the screen where it does not fit whole.
     $effect(() => {
         if (phase !== 'write') return;
+        ring('open');
         void sheet?.begin();
         tick().then(() => {
             const box = stageEl?.getBoundingClientRect();

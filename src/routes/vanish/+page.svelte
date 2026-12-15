@@ -8,6 +8,7 @@
     import { onMount, tick } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
     import GameCards from '#lib/components/GameCards.svelte';
+    import ClockMark from '#lib/components/ClockMark.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import WritingClock from '#lib/components/WritingClock.svelte';
@@ -750,6 +751,7 @@
                         <span class="name">
                             {row.name}
                             {#if row.mine}<span class="you">· {$t('duel.you')}</span>{/if}
+                            <ClockMark marks={row.clocks} numbered />
                         </span>
                         <span class="smuggle-standing">
                             <b class:ahead={row.steps === VANISH.steps}>{row.steps}/{VANISH.steps}</b>

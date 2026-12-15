@@ -192,7 +192,10 @@ export function siegeTable(score, names, me = null) {
             original: player.original,
             unanimous: player.unanimous,
             bonus: player.bonus,
-            score: player.score
+            score: player.score,
+            // The minutes this round was given under the clock, and the seconds of writing it took; null without the clock.
+            timedMinutes: player.timedMinutes ?? null,
+            clockSeconds: player.clockSeconds ?? null
         });
     });
     return rows;

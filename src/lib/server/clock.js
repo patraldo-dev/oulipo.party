@@ -123,10 +123,27 @@ export async function dropClock(db, round, now = Date.now()) {
 }
 
 /**
+ * Close every clock a player opened on their own for a round: the room has
+ * lit one for it, and from then on the round has that clock alone. A clock
+ * already closed stays so.
+ * @param {Db} db
+ * @param {{ game: string, roundKey: string }} round
+ * @param {number} [now]
+ */
+export async function closeRoundClocks(db, round, now = Date.now()) {
+    try {
+        await db.prepare('UPDATE writing_clocks SET done_at = ? WHERE game = ? AND round_key = ? AND done_at IS NULL').bind(now, round.game, round.roundKey).run();
+    } catch (error) {
+        console.warn('[clock] not closed:', reason(error));
+    }
+}
+
+/**
  * What a round played under the clock keeps: the minutes it was given and
  * how many of its seconds went by before it was sent (the whole length when
  * the clock ran out first). Null, both, for a round without the clock.
- * @param {OpenClock | null} clock
+ * Any clock with its length and its start: a player's own, or a room's.
+ * @param {{ minutes: number, startsAt: number } | null} clock
  * @param {number} now
  * @returns {{ timedMinutes: number | null, clockSeconds: number | null }}
  */

@@ -17,8 +17,40 @@ export const CLOCK = Object.freeze({
     warnSeconds: 5
 });
 
-/** Games a round of which may be put under the clock. */
-export const CLOCK_GAMES = Object.freeze(['smuggle', 'vanish', 'duel', 'siege', 'sneak']);
+/**
+ * Games a round of which may be put under the clock. `sneak-read` is not a
+ * game: it is the reading of a Sneakle round, which a reader may put under a
+ * clock of their own.
+ */
+export const CLOCK_GAMES = Object.freeze(['smuggle', 'vanish', 'duel', 'siege', 'sneak', 'sneak-read']);
+
+/** The clock of a whole room, lit by anyone and shared by every sheet of the round. */
+export const ROOM_CLOCK = Object.freeze({
+    /** How many must be writing with the room open before the row may be touched. */
+    minPlayers: 2,
+    /** How recently a writer's page must have asked after the room to count as having it open. */
+    openSeconds: 60,
+    /** How long after the clock runs out before whoever locked nothing is left out. */
+    graceSeconds: 10,
+    /** The last seconds of the count, in which the clock can no longer be put out: every sheet has heard of it by then. */
+    lastSeconds: 2,
+    /** How often a page asks after the room while the room's clock counts, so every sheet hears at once of the clock lit or taken off. */
+    countPollMs: 1000
+});
+
+/**
+ * The clock a round keeps for its room, from the round's own columns; null
+ * when the room has lit none.
+ * @param {{ clock_minutes?: unknown, clock_starts_at?: unknown, clock_ends_at?: unknown, clock_by?: unknown } | null | undefined} row
+ * @returns {{ minutes: number, startsAt: number, endsAt: number, by: string } | null}
+ */
+export function roomClockOf(row) {
+    if (!row || !row.clock_minutes || typeof row.clock_starts_at !== 'string' || typeof row.clock_ends_at !== 'string') return null;
+    const startsAt = Date.parse(row.clock_starts_at);
+    const endsAt = Date.parse(row.clock_ends_at);
+    if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt)) return null;
+    return { minutes: Number(row.clock_minutes), startsAt, endsAt, by: typeof row.clock_by === 'string' ? row.clock_by : '' };
+}
 
 /**
  * One of the lengths the clock may be given; anything else is the first.

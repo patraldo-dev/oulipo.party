@@ -26,6 +26,7 @@
     import BastaVariants from '#lib/components/BastaVariants.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import { post } from '#lib/api.js';
+    import { ring } from '#lib/sound.js';
     import { BASTA, LIVE_VARIANTS, fullSheet, keyOf, linesOf, namedVariant } from '#lib/oulipo/basta-rules.js';
 
     /** @typedef {import('#lib/oulipo/types.js').BastaEntryView} BastaEntryView */
@@ -107,6 +108,8 @@
     let taken = $state(0);
     /** @type {number | undefined} */
     let ticker;
+    /** True once the clock has rung that it ran out, so that it rings once. */
+    let rangOut = false;
     let notice = $state('');
     let noticeIsNews = $state(false);
     /** The sheet with its letter and its clock, to bring to the top of the screen when a round starts. @type {HTMLElement | undefined} */
@@ -142,7 +145,12 @@
         if (stage !== 'playing') return;
         const remaining = deadline - Date.now();
         left = Math.max(0, Math.ceil(remaining / 1000));
-        if (remaining <= 0) sheet?.shut();
+        if (remaining > 0) return;
+        if (!rangOut) {
+            rangOut = true;
+            ring('end');
+        }
+        sheet?.shut();
     }
 
     function start() {
@@ -151,9 +159,11 @@
         noticeIsNews = false;
         left = initial.seconds;
         deadline = Date.now() + initial.seconds * 1000;
+        rangOut = false;
         stage = 'playing';
         window.clearInterval(ticker);
         ticker = window.setInterval(readClock, 200);
+        ring('open');
         void sheet?.begin();
         tick().then(() => {
             // Where the sheet does not fit on one screen — a phone, with its keyboard — the letter and the clock go to the top of it.

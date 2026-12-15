@@ -20,6 +20,7 @@
 
 import { isLang } from '#lib/oulipo/engine.js';
 import { VARIANTS, fullSheet } from '#lib/oulipo/basta-rules.js';
+import { clockReadout } from '#lib/oulipo/clock-rules.js';
 import { SMUGGLE } from '#lib/oulipo/smuggle-rules.js';
 import { VANISH } from '#lib/oulipo/vanish-rules.js';
 import { readBastaEntry } from './basta.js';
@@ -88,6 +89,37 @@ async function inRoom(make) {
 /** A small line of a card: a number under its name, signed or plain as the page shows it. @param {Say} say @param {string} label @param {number} n @param {boolean} [withSign] */
 const field = (say, label, n, withSign = true) => ({ name: say(label), value: withSign ? signed(n) : String(n) });
 
+/**
+ * The line a card gives a round that was written under the clock — «With
+ * the clock: 2 min · 1:43» — and nothing for a round that was not.
+ * @param {Say} say
+ * @param {{ timedMinutes?: number | null, clockSeconds?: number | null } | null | undefined} marks
+ * @param {string} [key] The line to say: the clock's own, or a reading's
+ * @returns {string}
+ */
+const clockLine = (say, marks, key = 'clock.line') =>
+    marks?.timedMinutes == null ? '' : say(key, { n: marks.timedMinutes, time: clockReadout(marks.clockSeconds ?? 0) });
+
+/**
+ * The member's exchanges of the day that were written under the clock, in
+ * the order they were locked and only those the day counts: which exchange,
+ * how long it was given, and how much of it went by.
+ * @param {Db} db @param {string} userId @param {string} day @param {number} counted
+ * @returns {Promise<{ exchange: number, timedMinutes: number, clockSeconds: number }[]>}
+ */
+async function duelClocks(db, userId, day, counted) {
+    const { results } = await db
+        .prepare("SELECT timed_minutes, clock_seconds FROM oulipo_duel_rounds WHERE user_id = ? AND duel_date = ? AND status = 'locked' ORDER BY locked_at ASC, rowid ASC")
+        .bind(userId, day)
+        .all();
+    /** @type {{ exchange: number, timedMinutes: number, clockSeconds: number }[]} */
+    const clocks = [];
+    (results ?? []).slice(0, counted).forEach((row, i) => {
+        if (row.timed_minutes != null) clocks.push({ exchange: i + 1, timedMinutes: Number(row.timed_minutes), clockSeconds: Number(row.clock_seconds ?? 0) });
+    });
+    return clocks;
+}
+
 /** Smuggle: how many of the five got past Gulliver, and how long the piece was. Never which. @param {Db} db @param {Read} one @returns {Promise<Made | null>} */
 async function smuggleCard(db, { userId, day, locale, say }) {
     const entry = await readSmuggleEntry(db, userId, day, locale);
@@ -95,7 +127,7 @@ async function smuggleCard(db, { userId, day, locale, say }) {
     return {
         key: `${day}:${locale}`,
         title: say('smuggle.title'),
-        lines: [say('smuggle.share_score', { n: entry.smuggled, total: SMUGGLE.wordCount }), say('duel.words', { n: entry.wordCount })],
+        lines: [say('smuggle.share_score', { n: entry.smuggled, total: SMUGGLE.wordCount }), say('duel.words', { n: entry.wordCount }), clockLine(say, entry)].filter(Boolean),
         fields: []
     };
 }
@@ -112,7 +144,11 @@ async function vanishCard(db, { userId, day, locale, say }) {
         title: say('hub.vanish_title'),
         lines: [
             ...(all ? [say('vanish.all_cleared_title', { n: entries.length, total: VANISH.steps })] : []),
-            say('vanish.share_score', { n: entries.length, total: VANISH.steps, words })
+            say('vanish.share_score', { n: entries.length, total: VANISH.steps, words }),
+            // The time each cleared step took, for the steps written under the clock.
+            ...entries
+                .filter((one) => one.timedMinutes != null)
+                .map((one) => say('clock.card_step', { step: one.step, n: one.timedMinutes ?? 0, time: clockReadout(one.clockSeconds ?? 0) }))
         ],
         fields: []
     };
@@ -127,7 +163,11 @@ async function duelCard(db, { userId, day, say }) {
     return {
         key: day,
         title: say('duel.title'),
-        lines: [say(won ? 'duel.verdict_you' : lost ? 'duel.verdict_him' : 'hub.duel_ongoing', { mine: duel.mine, his: duel.his })],
+        lines: [
+            say(won ? 'duel.verdict_you' : lost ? 'duel.verdict_him' : 'hub.duel_ongoing', { mine: duel.mine, his: duel.his }),
+            // The time each exchange took, for the exchanges written under the clock.
+            ...(await duelClocks(db, userId, day, duel.rounds)).map((one) => say('clock.card_exchange', { no: one.exchange, n: one.timedMinutes, time: clockReadout(one.clockSeconds) }))
+        ],
         fields: []
     };
 }
@@ -158,7 +198,12 @@ async function sneakCard(db, { userId, day, code, say }) {
     return {
         key: view.roundId,
         title: `${say('hub.sneak_title')} · ${say('sneak.round', { no: view.roundNo })}`,
-        lines: [say('sneak.resolved', { n: result.players }), say('sneak.your_place', { rank, total: result.players })],
+        lines: [
+            say('sneak.resolved', { n: result.players }),
+            say('sneak.your_place', { rank, total: result.players }),
+            clockLine(say, mine),
+            clockLine(say, { timedMinutes: mine.readTimedMinutes, clockSeconds: mine.readClockSeconds }, 'clock.read_line')
+        ].filter(Boolean),
         fields: [field(say, 'duel.score', mine.score), field(say, 'sneak.result_smuggled', mine.smuggled), field(say, 'sneak.result_caught', mine.caught)],
         withFriends: true
     };
@@ -175,7 +220,7 @@ async function siegeCard(db, { userId, day, code, say }) {
     return {
         key: `${view.code}:${day}`,
         title: say('hub.siege_title'),
-        lines: [say('siege.resolved', { union: result.unionSize }), say('siege.your_place', { rank, total: result.players })],
+        lines: [say('siege.resolved', { union: result.unionSize }), say('siege.your_place', { rank, total: result.players }), clockLine(say, mine)].filter(Boolean),
         fields: [field(say, 'duel.score', mine.score), field(say, 'duel.hits', mine.hits, false), field(say, 'duel.misses', mine.misses, false), field(say, 'siege.bonus', mine.bonus)],
         withFriends: true
     };
@@ -208,7 +253,7 @@ async function smugglePiece(db, { userId, day, locale, say }) {
     const entry = await readSmuggleEntry(db, userId, day, locale);
     const story = entry ? cleanProse(entry.story) : '';
     if (!entry || !story) return null;
-    const score = `${say('smuggle.share_score', { n: entry.smuggled, total: SMUGGLE.wordCount })} · ${say('duel.words', { n: entry.wordCount })}`;
+    const score = [say('smuggle.share_score', { n: entry.smuggled, total: SMUGGLE.wordCount }), say('duel.words', { n: entry.wordCount }), clockLine(say, entry)].filter(Boolean).join(' · ');
     return {
         key: `piece:${day}:${locale}`,
         title: say('smuggle.title'),
@@ -232,7 +277,7 @@ async function vanishPiece(db, { userId, day, locale, step, say }) {
     return {
         key: `piece:${day}:${locale}:${entry.step}`,
         title: say('hub.vanish_title'),
-        lines: [head, story].filter(Boolean),
+        lines: [head, story, clockLine(say, entry)].filter(Boolean),
         fields: [],
         noImage: true,
         gap: '\n\n'
@@ -255,7 +300,7 @@ async function duelPiece(db, { userId, day, say }) {
     return {
         key: `piece:${String(locked.id)}`,
         title: say('duel.title'),
-        lines: [lead(String(draft?.prompt_text ?? '')), story, standing].filter(Boolean),
+        lines: [lead(String(draft?.prompt_text ?? '')), story, [standing, clockLine(say, { timedMinutes: locked.timed_minutes, clockSeconds: locked.clock_seconds })].filter(Boolean).join(' · ')].filter(Boolean),
         fields: [],
         noImage: true,
         gap: '\n\n'
@@ -276,7 +321,13 @@ async function sneakPiece(db, { userId, day, code, say }) {
     return {
         key: `piece:${view.roundId}`,
         title: `${say('hub.sneak_title')} · ${say('sneak.round', { no: view.roundNo })}`,
-        lines: [lead(view.prompt, true), story, say('sneak.your_place', { rank, total: result.players })].filter(Boolean),
+        lines: [
+            lead(view.prompt, true),
+            story,
+            say('sneak.your_place', { rank, total: result.players }),
+            clockLine(say, mine),
+            clockLine(say, { timedMinutes: mine.readTimedMinutes, clockSeconds: mine.readClockSeconds }, 'clock.read_line')
+        ].filter(Boolean),
         fields: [field(say, 'duel.score', mine.score), field(say, 'sneak.result_smuggled', mine.smuggled), field(say, 'sneak.result_caught', mine.caught)],
         withFriends: true,
         noImage: true,
@@ -298,7 +349,7 @@ async function siegePiece(db, { userId, day, code, say }) {
     return {
         key: `piece:${view.code}:${day}`,
         title: say('hub.siege_title'),
-        lines: [lead(view.prompt), story, say('siege.your_place', { rank, total: result.players })].filter(Boolean),
+        lines: [lead(view.prompt), story, say('siege.your_place', { rank, total: result.players }), clockLine(say, mine)].filter(Boolean),
         fields: [field(say, 'duel.score', mine.score), field(say, 'duel.hits', mine.hits, false), field(say, 'duel.misses', mine.misses, false), field(say, 'siege.bonus', mine.bonus)],
         withFriends: true,
         noImage: true,

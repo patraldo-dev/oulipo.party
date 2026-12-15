@@ -26,6 +26,7 @@
 
 import { analyze, defaultPolicy, isLang, markText, normalizeText } from '#lib/oulipo/engine.js';
 import { SIEGE, isCode, newCode, normalizeCode, scoreSiege, siegeTable } from '#lib/oulipo/siege-rules.js';
+import { ROOM_CLOCK, roomClockOf } from '#lib/oulipo/clock-rules.js';
 import { ensurePrompt, PromptError, readPrompt } from './daily-prompt.js';
 import { guestLabel, overAddressLimit } from './guest.js';
 import { generateDraft } from './oulipo-sappho.js';
@@ -40,7 +41,8 @@ import {
     parseJson,
     validateStory
 } from './oulipo-duel.js';
-import { clockMarks, clockOf, closeClock } from './clock.js';
+import { closeClock, closeRoundClocks, clockMarks, clockOf } from './clock.js';
+import { lightRoomClock, putOutRoomClock, roomClockView } from './room-clock.js';
 
 /** The game's day, as every function here counts it unless given one. */
 const today = () => duelDay();
@@ -99,6 +101,29 @@ const lockedIn = async (db, roundId) =>
             await db
                 .prepare('SELECT COUNT(*) AS n FROM siege_entries WHERE round_id = ? AND locked_at IS NOT NULL')
                 .bind(roundId)
+                .first()
+        )?.n ?? 0
+    );
+
+/**
+ * Whether the clock the room lit for a round has run out. From then on the
+ * round is written no more: nobody is counted in to write.
+ * @param {Row} round
+ */
+const ranOut = (round) => {
+    const clock = roomClockOf(round);
+    return clock !== null && Date.now() >= clock.endsAt;
+};
+/** Writers counted in whose page asked after the room a moment ago: those at their sheet with the room open now. @param {Db} db @param {string} roundId */
+const writingHere = async (db, roundId) =>
+    Number(
+        (
+            await db
+                .prepare(
+                    `SELECT COUNT(*) AS n FROM siege_entries WHERE round_id = ? AND present = 1 AND locked_at IS NULL
+                        AND datetime(updated_at) >= datetime('now', ?)`
+                )
+                .bind(roundId, `-${ROOM_CLOCK.openSeconds} seconds`)
                 .first()
         )?.n ?? 0
     );
@@ -199,7 +224,8 @@ async function openToday(db, room, userId, day) {
         round = await roundOf(db, room.id, day);
         if (!round) throw new DuelError(503, 'no_round');
     }
-    if (round.status === 'writing') {
+    // After the clock the room lit has run out nobody is counted in to write: not a newcomer, nor whoever sat out.
+    if (round.status === 'writing' && !ranOut(round)) {
         await db
             .prepare(
                 `INSERT INTO siege_entries (id, round_id, user_id, present) VALUES (?, ?, ?, 1)
@@ -451,6 +477,8 @@ async function viewOf(db, room, userId, day, known) {
     const mine = entries.find((entry) => entry.user_id === userId) ?? null;
     const over = Boolean(round) && round?.status !== 'writing';
     const prompt = await readPrompt(db, day, /** @type {Lang} */ (room.locale));
+    /** The moment this view is true at: the room's clock is read against it. */
+    const now = Date.now();
 
     /** @type {SiegeView} */
     const view = {
@@ -472,8 +500,19 @@ async function viewOf(db, room, userId, day, known) {
                 mine: entry.user_id === userId
             })),
         result: null,
-        earlier: []
+        earlier: [],
+        clock: null,
+        canOpenClock: false,
+        canDropClock: false,
+        serverNow: now
     };
+    // The clock of the room, kept by the day's round itself. While the round is written and has none, anyone at their sheet may light it — two at least with the room open. Once it is lit, only whoever lit it may put it out, before its sheet opens.
+    const clock = round ? roomClockOf(round) : null;
+    view.clock = roomClockView(clock, now);
+    if (clock) view.canDropClock = now < clock.startsAt - ROOM_CLOCK.lastSeconds * 1000 && clock.by === userId;
+    else if (round && !over && mine?.present && !mine.locked_at) {
+        view.canOpenClock = (await writingHere(db, String(round.id))) >= ROOM_CLOCK.minPlayers;
+    }
     if (round?.status === 'resolved') {
         view.result = await resultOf(db, round, locked, userId, view.locale, defaultPolicy(view.locale));
     }
@@ -642,8 +681,10 @@ export async function lockSiege(db, ai, { userId, code, day = today(), story, ro
 
     const locale = /** @type {Lang} */ (room.locale);
     const policy = defaultPolicy(locale);
-    // Under the clock — a clock open for this round — the piece is not held to the least length.
-    const clock = await clockOf(db, { userId, game: 'siege', roundKey: siegeClockKey(String(round.id)), timed });
+    // Under the clock the piece is not held to the least length: under the room's, which the round keeps once the room has lit it — it is the clock every piece was written under — or under the player's own, open for this round.
+    const roomClock = roomClockOf(round);
+    const own = roomClock ? null : await clockOf(db, { userId, game: 'siege', roundKey: siegeClockKey(String(round.id)), timed });
+    const clock = roomClock ?? own;
     validateStory(story, { underClock: Boolean(clock) });
     if (!Array.isArray(ropes)) throw new DuelError(400, 'ropes_missing');
     const available = new Set(analyze(story, locale, policy).types.map((type) => type.key));
@@ -687,10 +728,44 @@ export async function lockSiege(db, ai, { userId, code, day = today(), story, ro
         .run();
     // Someone else's tab locked first, or this word was already in.
     if (saved.meta?.changes !== 1) throw new DuelError(409, 'already_locked');
-    if (clock) await closeClock(db, clock);
+    // A clock of the player's own is closed with the piece; the room's stays with its round.
+    if (own) await closeClock(db, own);
 
     await settleIfReady(db, round);
     return viewOf(db, room, userId, day);
+}
+
+/**
+ * Light the clock of today's round, for every sheet in the room: two at least
+ * must be writing with the room open. The clock a player had opened on their
+ * own for the round is closed: from now on the round has the room's.
+ * @param {Db} db @param {{ userId: string, code: unknown, day?: string, minutes: unknown }} input
+ * @returns {Promise<SiegeView>}
+ */
+export async function openClock(db, { userId, code, day = today(), minutes }) {
+    const room = await memberRoom(db, userId, code);
+    const round = await openToday(db, room, userId, day);
+    if (round.status !== 'writing') throw new DuelError(409, 'already_resolved');
+    const mine = await db.prepare('SELECT present, locked_at FROM siege_entries WHERE round_id = ? AND user_id = ?').bind(round.id, userId).first();
+    if (!mine?.present || mine.locked_at) throw new DuelError(403, 'not_in');
+    if ((await writingHere(db, String(round.id))) < ROOM_CLOCK.minPlayers) throw new DuelError(409, 'clock_room_alone');
+    await lightRoomClock(db, 'siege_rounds', String(round.id), { userId, minutes });
+    await closeRoundClocks(db, { game: 'siege', roundKey: siegeClockKey(String(round.id)) });
+    return viewOf(db, room, userId, day, (await roundById(db, String(round.id))) ?? undefined);
+}
+
+/**
+ * Put out the clock of today's round before its sheet opens. Only whoever
+ * lit it may.
+ * @param {Db} db @param {{ userId: string, code: unknown, day?: string }} input
+ * @returns {Promise<SiegeView>}
+ */
+export async function dropClock(db, { userId, code, day = today() }) {
+    const room = await memberRoom(db, userId, code);
+    const round = await roundOf(db, room.id, day);
+    if (!round) throw new DuelError(404, 'no_round');
+    await putOutRoomClock(db, 'siege_rounds', String(round.id), { userId, mayAlso: null });
+    return viewOf(db, room, userId, day, (await roundById(db, String(round.id))) ?? undefined);
 }
 
 /**

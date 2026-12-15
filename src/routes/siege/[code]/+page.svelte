@@ -10,9 +10,10 @@
     import GameIcon from '#lib/components/GameIcon.svelte';
     import SiegeResult from '#lib/components/SiegeResult.svelte';
     import WordPicker from '#lib/components/WordPicker.svelte';
+    import WritingClock from '#lib/components/WritingClock.svelte';
     import WritingSpace from '#lib/components/WritingSpace.svelte';
     import { DUEL } from '#lib/oulipo/duel-rules.js';
-    import { clockReadout } from '#lib/oulipo/clock-rules.js';
+    import { ROOM_CLOCK, clockReadout } from '#lib/oulipo/clock-rules.js';
     import { SIEGE, normalizeCode } from '#lib/oulipo/siege-rules.js';
     import { post } from '#lib/api.js';
     import { pieceView, savedPiece } from '#lib/piece.js';
@@ -20,7 +21,7 @@
 
     /** @typedef {import('#lib/oulipo/types.js').SiegeView} SiegeView */
     /** @typedef {'error' | 'noRoom' | 'join' | 'preparing' | 'write' | 'out' | 'waiting' | 'resolved' | 'lapsed' | 'late'} Stage */
-    /** @typedef {'' | 'open' | 'join' | 'prepare' | 'lock' | 'rewrite'} Busy */
+    /** @typedef {'' | 'open' | 'join' | 'prepare' | 'lock' | 'rewrite' | 'clock'} Busy */
 
     let { data } = $props();
 
@@ -61,7 +62,12 @@
         no_room: 'siege.no_room',
         too_many_attempts: 'siege.too_many_attempts',
         too_many_rooms: 'siege.too_many_rooms',
-        not_a_member: 'siege.not_a_member'
+        not_a_member: 'siege.not_a_member',
+        clock_room_alone: 'clock.room_alone',
+        clock_room_taken: 'clock.room_taken',
+        clock_room_started: 'clock.room_started',
+        clock_room_not_yours: 'clock.room_not_yours',
+        clock_room_over: 'clock.room_over_siege'
     };
 
     /** Where this room's piece is kept in the member's own browser. */
@@ -108,14 +114,18 @@
     const held = $derived(busy !== '' || importing);
     const news = new Set(['siege.link_copied', 'siege.code_copied']);
 
+    /** The room's clock has run out and this player is not in today's round: nobody comes in to write after zero. */
+    const clockOver = $derived(Boolean(view && view.status === 'writing' && (view.you === 'out' || view.you === 'none') && view.clock?.phase === 'out'));
+
     const stage = $derived.by(() => {
         if (failure) return 'error';
         if (!view) return start.preview ? 'join' : 'noRoom';
         if (view.status !== 'writing') return view.status === 'resolved' ? (view.you === 'late' ? 'late' : 'resolved') : 'lapsed';
         if (view.you === 'locked') return 'waiting';
-        if (view.you === 'out') return 'out';
+        // Out of the round once the room's clock has run out, there is no coming back into it: only the wait.
+        if (view.you === 'out') return clockOver ? 'waiting' : 'out';
         // Until the page's first ask has counted the player in, there is nothing to write in yet.
-        return prepared && view.you === 'writing' ? 'write' : 'preparing';
+        return prepared && view.you === 'writing' ? 'write' : clockOver ? 'waiting' : 'preparing';
     });
 
     /** Those counted in who have not locked yet. */
@@ -158,6 +168,9 @@
         pollTimer = undefined;
     };
 
+    /** How long till the next ask: every second while the room's clock counts, so every sheet hears at once of the clock taken off; then as often as the room asks. */
+    const tillNext = () => (view?.clock?.phase === 'count' ? ROOM_CLOCK.countPollMs : SIEGE.pollMs);
+
     /**
      * Ask how the room stands, and go on asking while anyone is still to
      * lock. A hidden tab does not ask; it starts again when it is shown.
@@ -179,10 +192,10 @@
                 asking = false;
             }
         }
-        pollTimer = window.setTimeout(poll, SIEGE.pollMs);
+        pollTimer = window.setTimeout(poll, tillNext());
     }
     const startPolling = () => {
-        if (pollTimer === undefined) pollTimer = window.setTimeout(poll, SIEGE.pollMs);
+        if (pollTimer === undefined) pollTimer = window.setTimeout(poll, tillNext());
     };
 
     /** The page's first ask: it counts the member in, and settles what is ready. */
@@ -230,6 +243,23 @@
         } else {
             notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
         }
+    }
+
+    /** Light the clock of the room for today's round: the same minutes for every sheet. @param {number} minutes */
+    async function lightRoom(minutes) {
+        busy = 'clock';
+        notice = '';
+        const { ok, payload } = await call('clock', { code: CODE, minutes });
+        busy = '';
+        if (ok && payload?.code) take(payload);
+        else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+    }
+
+    /** Put out the clock of the room before the sheets open. Only whoever lit it may; the server says so. */
+    async function putOutRoom() {
+        const { ok, payload } = await call('clock/drop', { code: CODE });
+        if (ok && payload?.code) take(payload);
+        else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
     }
 
     async function lock() {
@@ -485,7 +515,16 @@
                     </details>
                 </section>
 
-                <WritingSpace saveKey={PIECE_KEY} bind:story bind:working={importing} disabled={busy !== ''} oninput={() => (notice = '')} clock={{ game: 'siege', key: view?.date ?? '', code: CODE }} bind:timed={clockOn} />
+                <WritingSpace
+                    saveKey={PIECE_KEY}
+                    bind:story
+                    bind:working={importing}
+                    disabled={busy !== ''}
+                    oninput={() => (notice = '')}
+                    clock={{ game: 'siege', key: view?.date ?? '', code: CODE }}
+                    roomClock={{ clock: view.clock, serverNow: view.serverNow, canOpen: view.canOpenClock, canRemove: view.canDropClock, onpick: lightRoom, onremove: putOutRoom }}
+                    bind:timed={clockOn}
+                />
 
                 {#if candidates.length}
                     <WordPicker {lang} {candidates} bind:chosen disabled={held}>
@@ -524,10 +563,20 @@
             {/if}
         {:else if stage === 'waiting'}
             <section class="glass-surface card center">
-                <p class="locked"><GameIcon icon="score" size={36} />{$t('siege.waiting')}</p>
-                <p class="lead">{waitingLine}</p>
-                <p class="note">{$t('siege.waiting_note')}</p>
-                <p class="note">{$t('siege.can_leave')}</p>
+                {#if clockOver}
+                    <!-- Nobody comes in to write once the room's clock has run out. -->
+                    <p class="locked"><GameIcon icon="score" size={36} />{$t('clock.room_over')}</p>
+                    <p class="lead">{$t('clock.room_over_siege')}</p>
+                {:else}
+                    <p class="locked"><GameIcon icon="score" size={36} />{$t('siege.waiting')}</p>
+                    <p class="lead">{waitingLine}</p>
+                    {#if view.clock && view.clock.phase !== 'out'}
+                        <!-- The room's clock, ticking while the others write; once it has run out, it is not shown standing still. -->
+                        <WritingClock game="siege" room={view.clock} serverNow={view.serverNow} roundKey={view.date} />
+                    {/if}
+                    <p class="note">{$t('siege.waiting_note')}</p>
+                    <p class="note">{$t('siege.can_leave')}</p>
+                {/if}
             </section>
         {:else if stage === 'lapsed'}
             <section class="glass-surface card center">

@@ -11,15 +11,17 @@ import { analyze } from '../src/lib/oulipo/engine.js';
 import { CATEGORIES, dailyLetter } from '../src/lib/oulipo/basta-rules.js';
 import { pickFiveWords } from '../src/lib/oulipo/smuggle-rules.js';
 import { dailyLetters, findSlips } from '../src/lib/oulipo/vanish-rules.js';
+import { CLOCK, clockReadout } from '../src/lib/oulipo/clock-rules.js';
 import { submitBasta } from '../src/lib/server/basta.js';
 import { closeSheet, createRoom as openBastaRoom, joinRoom as joinBastaRoom, openRound, stateOf as bastaState } from '../src/lib/server/basta-room.js';
 import { SHARE, cardMessage, cleanName, cleanProse, webhookAddress } from '../src/lib/server/discord.js';
-import { lockDuel, prepareDuel } from '../src/lib/server/oulipo-duel.js';
-import { createRoom, guessSneak, joinRoom, lockSneak, prepareSneak } from '../src/lib/server/sneak.js';
+import { openClock } from '../src/lib/server/clock.js';
+import { getBoard, lockDuel, prepareDuel } from '../src/lib/server/oulipo-duel.js';
+import { createRoom, getSneakBoard, guessSneak, joinRoom, lockSneak, openClock as lightSneakClock, prepareSneak, sneakReadClockKey, stateOf as sneakState } from '../src/lib/server/sneak.js';
 import { PIECE_GAMES, SHARED_GAMES, resultCard, shareResult } from '../src/lib/server/share.js';
-import { createRoom as openSiegeRoom, joinRoom as joinSiegeRoom, lockSiege, prepareSiege, stateOf as siegeState } from '../src/lib/server/siege.js';
-import { submitSmuggle } from '../src/lib/server/smuggle.js';
-import { submitVanish } from '../src/lib/server/vanish.js';
+import { createRoom as openSiegeRoom, joinRoom as joinSiegeRoom, lockSiege, openClock as lightSiegeClock, prepareSiege, stateOf as siegeState } from '../src/lib/server/siege.js';
+import { getSmuggleBoard, smuggleClockKey, submitSmuggle } from '../src/lib/server/smuggle.js';
+import { getVanishBoard, submitVanish } from '../src/lib/server/vanish.js';
 import { SCENES, SqliteD1, addPrompt, addUser, fakeAi } from './helpers.js';
 
 // A day safely in the past: the cards are told the day, as the games are.
@@ -654,5 +656,185 @@ describe('posting a member’s piece to Discord', () => {
         assert.equal(sgJson.includes(siege.code), false);
         assert.equal(sgJson.includes('BO'), false);
         assert.equal(sgJson.includes(SCENES.en.draft.slice(0, 30)), false, 'Gulliver draft must not appear');
+    });
+});
+
+// ── The clock: its time on the cards, and on the tables ─────────────────
+
+/** A card's lines, as its description lays them. @param {Awaited<ReturnType<typeof resultCard>>} made */
+const linesOf = (made) => made?.description.split('\n') ?? [];
+/** A piece's parts: its lines are two line breaks apart, for a piece holds prose. @param {Awaited<ReturnType<typeof resultCard>>} made */
+const partsOf = (made) => made?.description.split('\n\n') ?? [];
+
+/** A room of Sneakle with two players, its round resolved: written under the room's clock, to its end, and read by Ana under a clock of her own. @returns {Promise<{ db: ReturnType<typeof SqliteD1>, code: string, hands: Record<string, string[]> }>} */
+async function sneakRoomUnderTheClocks() {
+    const db = new SqliteD1();
+    for (const id of ['ana', 'bo']) addUser(db, id, { name: id.toUpperCase() });
+    await addSmuggleDay(db);
+    const { code } = await createRoom(db, { userId: 'ana', locale: 'en', day: DAY });
+    await joinRoom(db, { userId: 'bo', code, day: DAY });
+    /** @type {Record<string, string[]>} */
+    const hands = {};
+    for (const id of ['ana', 'bo']) {
+        hands[id] = (await prepareSneak(db, fakeAi(), { userId: id, code, day: DAY })).words;
+        await sneakState(db, id, code, DAY);
+    }
+    // Bo lights the room's clock, two minutes; it is carried to its end before a piece is locked.
+    assert.ok((await lightSneakClock(db, { userId: 'bo', code, day: DAY, minutes: 2 })).clock);
+    const now = Date.now();
+    db.db
+        .prepare('UPDATE sneak_rounds SET clock_starts_at = ?, clock_ends_at = ? WHERE clock_minutes IS NOT NULL')
+        .run(new Date(now - CLOCK.countSeconds * 1000 - 2 * 60_000).toISOString(), new Date(now - 2000).toISOString());
+    for (const id of ['ana', 'bo']) await lockSneak(db, { userId: id, code, day: DAY, story: pieceFor(hands[id]) });
+    const roundId = String((await sneakState(db, 'ana', code, DAY)).roundId);
+    // Ana read under a clock of three minutes, to its end; Bo read as ever.
+    assert.ok(await openClock(db, { userId: 'ana', game: 'sneak-read', roundKey: sneakReadClockKey(roundId), minutes: 3, now: Date.now() - CLOCK.countSeconds * 1000 - 3 * 60_000 - 1000 }));
+    await guessSneak(db, { userId: 'bo', code, day: DAY, target: 'ana', words: [hands.ana[0], hands.ana[2], ...BAIT] });
+    assert.equal((await guessSneak(db, { userId: 'ana', code, day: DAY, target: 'bo', words: [hands.bo[1], ...BAIT, 'bench'], timed: true })).status, 'resolved');
+    return { db, code, hands };
+}
+
+describe('the clock on the cards', () => {
+    it('Smuggle: a round written under the clock says how long it was given and how much of it went by — on the card and on the piece; a round without the clock says nothing of one', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'ana', { name: 'Ana' });
+        addUser(db, 'bo', { name: 'Bo' });
+        const { words, story } = await smuggled(db, 'bo');
+        // Ana's sheet opened thirty-seven seconds ago, under a clock of three minutes.
+        const round = { userId: 'ana', game: 'smuggle', roundKey: smuggleClockKey(DAY, 'en') };
+        assert.ok(await openClock(db, { ...round, minutes: 3, now: Date.now() - CLOCK.countSeconds * 1000 - 37_000 }));
+        await submitSmuggle(db, fakeAi([JSON.stringify({ guesses: ['nowhere', 'nothing', 'nobody', 'none', 'nope'] }), 'A note of his.']), { userId: 'ana', locale: 'en', day: DAY, story, timed: true });
+
+        const card = (/** @type {string} */ userId, /** @type {'result' | 'piece'} */ kind) =>
+            resultCard(db, { userId, name: userId === 'ana' ? 'Ana' : 'Bo', locale: 'en', game: 'smuggle', kind, origin: ORIGIN, say: speaker('en'), day: DAY });
+        const [ana, anaPiece, bo, boPiece] = await Promise.all([card('ana', 'result'), card('ana', 'piece'), card('bo', 'result'), card('bo', 'piece')]);
+        const score = `5/5 smuggled past Gulliver · ${story.split(' ').length} words`;
+        assert.deepEqual([linesOf(ana).length, linesOf(bo).length], [3, 2], 'a line for the clock, and only for the round that had one');
+        assert.match(linesOf(ana).at(-1) ?? '', /^With the clock: 3 min · 0:3[78]$/);
+        assert.equal(linesOf(anaPiece).at(-1), `${score} · ${linesOf(ana).at(-1)}`);
+        assert.equal(linesOf(boPiece).at(-1), score);
+        // The time is on the day's board too, and on no row that did not have a clock.
+        const board = await getSmuggleBoard(db, 'en', DAY);
+        const anaRow = board.find((row) => row.name === 'Ana');
+        const boRow = board.find((row) => row.name === 'Bo');
+        assert.equal(anaRow?.timedMinutes, 3);
+        assert.ok(anaRow && anaRow.clockSeconds !== null && anaRow.clockSeconds >= 37 && anaRow.clockSeconds <= 39, `Ana's seconds: ${anaRow?.clockSeconds}`);
+        assert.deepEqual(boRow && [boRow.timedMinutes, boRow.clockSeconds], [null, null]);
+        // Nothing of the day's words reaches a card of a result. (A piece holds the prose, and so the words.)
+        const text = JSON.stringify([ana, bo]);
+        for (const word of words) assert.equal(text.includes(word), false, `the day’s word "${word}" is in a card`);
+    });
+
+    it('Vanish: the card gives the time of each step written under the clock, and nothing for a step written without one; a piece gives that of its own step', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'ana', { name: 'Ana' });
+        for (const [i, letter] of dailyLetters(DAY, 'en').entries()) await submitVanish(db, { userId: 'ana', locale: 'en', day: DAY, step: i + 1, story: without(letter) });
+        // The first step went under a clock of five minutes, the third under one of two; the second had none.
+        db.db.prepare('UPDATE vanish_entries SET timed_minutes = 5, clock_seconds = 64 WHERE step = 1').run();
+        db.db.prepare('UPDATE vanish_entries SET timed_minutes = 2, clock_seconds = 150 WHERE step = 3').run();
+        const card = (/** @type {'result' | 'piece'} */ kind, /** @type {number} */ step = 0) =>
+            resultCard(db, { userId: 'ana', name: 'Ana', locale: 'en', game: 'vanish', kind, step, origin: ORIGIN, say: speaker('en'), day: DAY });
+        const result = await card('result');
+        assert.ok(result);
+        assert.deepEqual(linesOf(result).slice(2), ['Step 1 with the clock: 5 min · 1:04', 'Step 3 with the clock: 2 min · 2:30']);
+        assert.equal(linesOf(await card('piece', 3)).at(-1), 'With the clock: 2 min · 2:30');
+        assert.equal((await card('piece', 2))?.description.includes('With the clock'), false, 'a step without the clock says nothing of one');
+        assert.deepEqual(
+            (await getVanishBoard(db, 'en', DAY)).map((row) => [row.name, row.steps, row.clocks]),
+            [
+                [
+                    'Ana',
+                    3,
+                    [
+                        { step: 1, timedMinutes: 5, clockSeconds: 64 },
+                        { step: 3, timedMinutes: 2, clockSeconds: 150 }
+                    ]
+                ]
+            ]
+        );
+    });
+
+    it('Duel: the card gives the time of each exchange written under the clock, numbered as the day counts them; a piece gives that of its own exchange', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'ana', { name: 'Ana' });
+        addPrompt(db, DAY, 'en', 'The prompt of the day');
+        const { story } = SCENES.en;
+        const ropes = analyze(story, 'en').types.map((type) => type.key);
+        for (let exchange = 0; exchange < 2; exchange++) {
+            await prepareDuel(db, fakeAi(['Write about a door left open on the last night of winter, and what walks in.', SCENES.en.draft]), 'ana', 'en', DAY);
+            await lockDuel(db, fakeAi(), { userId: 'ana', locale: 'en', day: DAY, story, ropes });
+        }
+        const rounds = db.rows("SELECT id FROM oulipo_duel_rounds WHERE user_id = 'ana' ORDER BY locked_at ASC, rowid ASC");
+        assert.equal(rounds.length, 2, 'two exchanges today');
+        // The second was written under a clock of three minutes; the first had none.
+        db.db.prepare('UPDATE oulipo_duel_rounds SET timed_minutes = 3, clock_seconds = 19 WHERE id = ?').run(rounds[1].id);
+        const card = (/** @type {'result' | 'piece'} */ kind) => resultCard(db, { userId: 'ana', name: 'Ana', locale: 'en', game: 'duel', kind, origin: ORIGIN, say: speaker('en'), day: DAY });
+        const result = await card('result');
+        assert.ok(result);
+        assert.deepEqual(linesOf(result).slice(1), ['Exchange 2 with the clock: 3 min · 0:19']);
+        assert.equal(linesOf(await card('piece')).at(-1), `${linesOf(result)[0]} · With the clock: 3 min · 0:19`);
+        assert.deepEqual(
+            (await getBoard(db, 'en', DAY)).map((row) => [row.name, row.rounds, row.clocks]),
+            [['Ana', 2, [{ exchange: 2, timedMinutes: 3, clockSeconds: 19 }]]],
+            'the mark is named by its exchange in the day, not by its place among those that had a clock'
+        );
+    });
+
+    it('Sneakle: the card and the piece give the room’s clock of the round, and the clock of the sharer’s own reading when it had one — in the sharer’s language', async () => {
+        const { db, code } = await sneakRoomUnderTheClocks();
+        const card = (/** @type {string} */ userId, /** @type {'result' | 'piece'} */ kind, /** @type {'en' | 'es'} */ locale = 'en') =>
+            resultCard(db, { userId, name: userId.toUpperCase(), locale, game: 'sneak', kind, code, origin: ORIGIN, say: speaker(locale), day: DAY });
+        const ana = await card('ana', 'result');
+        const bo = await card('bo', 'result');
+        assert.ok(ana && bo);
+        assert.deepEqual(linesOf(ana).slice(-2), ['With the clock: 2 min · 2:00', 'Reading with the clock: 3 min · 3:00']);
+        assert.deepEqual(linesOf(bo).slice(-1), ['With the clock: 2 min · 2:00'], 'Bo read without a clock: nothing is said of one');
+        assert.deepEqual(partsOf(await card('ana', 'piece')).slice(-2), linesOf(ana).slice(-2));
+        assert.deepEqual(partsOf(await card('bo', 'piece')).slice(-1), ['With the clock: 2 min · 2:00']);
+        assert.deepEqual(linesOf(await card('bo', 'result', 'es')).slice(-1), ['Con reloj: 2 min · 2:00']);
+    });
+
+    it('Siege: the card and the piece give the room’s clock of the round, and the room’s table says it of each player', async () => {
+        const db = new SqliteD1();
+        for (const id of ['ana', 'bo']) addUser(db, id, { name: id.toUpperCase() });
+        addPrompt(db, DAY, 'en', PROMPT);
+        const { code } = await openSiegeRoom(db, { userId: 'ana', locale: 'en', day: DAY });
+        await joinSiegeRoom(db, { userId: 'bo', code, day: DAY });
+        await prepareSiege(db, fakeAi([SCENES.en.draft]), { userId: 'ana', code, day: DAY });
+        for (const id of ['ana', 'bo']) await siegeState(db, id, code, DAY);
+        // Ana lights the room's clock, two minutes; it is carried to its end before a box is locked.
+        assert.ok((await lightSiegeClock(db, { userId: 'ana', code, day: DAY, minutes: 2 })).clock);
+        const now = Date.now();
+        db.db
+            .prepare('UPDATE siege_rounds SET clock_starts_at = ?, clock_ends_at = ? WHERE clock_minutes IS NOT NULL')
+            .run(new Date(now - CLOCK.countSeconds * 1000 - 2 * 60_000).toISOString(), new Date(now - 2000).toISOString());
+        for (const id of ['ana', 'bo']) await lockSiege(db, fakeAi(), { userId: id, code, day: DAY, story: SCENES.en.story, ropes: SCENES.en.ropes });
+        const table = (await siegeState(db, 'ana', code, DAY)).result?.table ?? [];
+        assert.equal(table.length, 2, 'the round is scored');
+        assert.deepEqual(
+            table.map((row) => [row.name, row.timedMinutes, row.clockSeconds]).sort(),
+            [
+                ['ANA', 2, 120],
+                ['BO', 2, 120]
+            ]
+        );
+        const card = (/** @type {'result' | 'piece'} */ kind) => resultCard(db, { userId: 'ana', name: 'ANA', locale: 'en', game: 'siege', kind, code, origin: ORIGIN, say: speaker('en'), day: DAY });
+        assert.match((await card('result'))?.description ?? '', /\nWith the clock: 2 min · 2:00$/);
+        assert.match((await card('piece'))?.description ?? '', /\nWith the clock: 2 min · 2:00$/);
+    });
+});
+
+describe('the clock on the tables', () => {
+    it('Sneakle: a row says how many of the day’s rounds the member wrote under the clock, and a room that played without one counts none', async () => {
+        const { db } = await sneakRoomUnderTheClocks();
+        assert.deepEqual(
+            (await getSneakBoard(db, 'en', DAY)).map((row) => [row.name, row.timed]).sort(),
+            [
+                ['ANA', 1],
+                ['BO', 1]
+            ]
+        );
+        const plain = await sneakRoom();
+        assert.ok((await getSneakBoard(plain.db, 'en', DAY)).every((row) => row.timed === 0));
     });
 });

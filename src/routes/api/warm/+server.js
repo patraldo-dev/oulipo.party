@@ -1,9 +1,11 @@
 // POST /api/warm — Gulliver writes the new day's pages before anyone asks for
 // them: the Smuggle page, the day's prompt and his Basta sheet of every
-// variant that is played, in each of the three languages. The Worker's schedule calls it a few minutes after midnight
+// variant that is played, in each of the three languages; and then the day's
+// cleaning runs (src/lib/server/prune.js): old clocks, old day counters, and
+// the solo prose guests never brought to an account. The Worker's schedule calls it a few minutes after midnight
 // in Mexico City (scripts/with-scheduled.mjs). Anyone may call it; once the
 // day is written it costs a few reads. It always answers 200, and says what it
-// wrote.
+// wrote and what it threw away.
 import { json } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
 import { gulliver } from '#lib/server/budget.js';
@@ -12,6 +14,7 @@ import { ensureBastaDay } from '#lib/server/basta.js';
 import { ensurePrompt } from '#lib/server/daily-prompt.js';
 import { duelDay } from '#lib/server/oulipo-duel.js';
 import { ensureSmuggleDay } from '#lib/server/smuggle.js';
+import { prune } from '#lib/server/prune.js';
 
 /** @type {readonly ('en' | 'es' | 'fr')[]} */
 const LANGUAGES = ['en', 'es', 'fr'];
@@ -44,5 +47,7 @@ export async function POST({ locals }) {
             console.error(`[warm] ${locale} was not written:`, pages[locale]);
         }
     }
-    return json({ day, pages, written: ai.refused ? !ai.refused() : true });
+    // After the pages: what the day no longer keeps.
+    const swept = await prune(locals.db, Date.now());
+    return json({ day, pages, written: ai.refused ? !ai.refused() : true, pruned: { clocks: swept.clocks, counters: swept.counters, guests: swept.guests } });
 }

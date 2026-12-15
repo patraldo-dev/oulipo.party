@@ -1,8 +1,10 @@
 <script>
     import '../app.css';
+    import { onMount } from 'svelte';
     import { page } from '$app/state';
     import { setLocale, t } from '#lib/i18n/index.js';
     import HelpPopover from '#lib/components/HelpPopover.svelte';
+    import { listenForTouch, ring, setSound, soundOn, unlock } from '#lib/sound.js';
     /** @type {{ data: import('./$types').LayoutData, children?: import('svelte').Snippet }} */
     let { data, children } = $props();
 
@@ -34,6 +36,22 @@
         const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
         document.documentElement.setAttribute('data-theme', next);
         document.cookie = `theme=${next}; path=/; max-age=31536000; samesite=lax`;
+    }
+
+    /** Whether the timers may ring in this browser; on until they are muted. */
+    let sound = $state(true);
+
+    // The first touch of the page wakes the browser's tones, as browsers ask. What this browser remembers of them is read once the page is its own: drawn, it says "on", so that the server's page and the browser's are the same.
+    onMount(() => {
+        sound = soundOn();
+        listenForTouch();
+    });
+
+    /** Mute the timers or let them ring again; turning them on says what they sound like. */
+    function toggleSound() {
+        sound = !sound;
+        setSound(sound);
+        if (sound) unlock()?.resume().then(() => ring('open')).catch(() => {});
     }
 
     // What a link to a game's page shows where it is shared: a still of that
@@ -88,6 +106,16 @@
                         stroke-width="1.9"
                         stroke-linecap="round"
                     />
+                </svg>
+            </button>
+            <button class="chip" onclick={toggleSound} title={$t(sound ? 'nav.sound_on' : 'nav.sound_off')} aria-label={$t('nav.sound')} aria-pressed={sound}>
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                    <path d="M4 9.4v5.2h3.3l3.9 3.3V6.1L7.3 9.4H4z" fill="currentColor" />
+                    {#if sound}
+                        <path d="M14.4 9.3a3.9 3.9 0 0 1 0 5.4M16.8 7a7.2 7.2 0 0 1 0 10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none" />
+                    {:else}
+                        <path d="M14.8 9.7l4.6 4.6M19.4 9.7l-4.6 4.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none" />
+                    {/if}
                 </svg>
             </button>
             <HelpPopover />
