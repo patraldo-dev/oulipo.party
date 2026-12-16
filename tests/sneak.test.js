@@ -153,8 +153,8 @@ test('a round is scored by what got past each reader, and by what each reader pi
     });
     // Ana kept three of hers from Bo, and lost more on bait than she won on his.
     assert.deepEqual(scored.players, [
-        { userId: 'ana', words: ana, story: pieceFor(ana), smuggled: 3, caught: -3, score: 0 },
-        { userId: 'bo', words: bo, story: pieceFor(bo), smuggled: 4, caught: -1, score: 3 }
+        { userId: 'ana', words: ana, story: pieceFor(ana), smuggled: 3, caught: -3, bonus: 0, score: 0 },
+        { userId: 'bo', words: bo, story: pieceFor(bo), smuggled: 4, caught: -1, bonus: 0, score: 3 }
     ]);
     const anaPiece = scored.pieces[0];
     assert.deepEqual(
@@ -171,7 +171,7 @@ test('a round is scored by what got past each reader, and by what each reader pi
 
     // A piece nobody read gives its writer nothing, and costs nobody anything.
     const unread = scoreSneak({ entries: [{ userId: 'ana', words: ana, story: pieceFor(ana) }], guesses: [], lang: 'en' });
-    assert.deepEqual(unread.players[0], { userId: 'ana', words: ana, story: pieceFor(ana), smuggled: 0, caught: 0, score: 0 });
+    assert.deepEqual(unread.players[0], { userId: 'ana', words: ana, story: pieceFor(ana), smuggled: 0, caught: 0, bonus: 0, score: 0 });
 
     // The table: by score, then by what was smuggled; a tie shares a place.
     const names = [
@@ -191,9 +191,9 @@ test('a round is scored by what got past each reader, and by what each reader pi
     const tied = sneakTable(
         {
             players: [
-                { userId: 'ana', words: [], story: '', smuggled: 2, caught: 0, score: 2 },
-                { userId: 'bo', words: [], story: '', smuggled: 0, caught: 2, score: 2 },
-                { userId: 'cleo', words: [], story: '', smuggled: 1, caught: 0, score: 1 }
+                { userId: 'ana', words: [], story: '', smuggled: 2, caught: 0, bonus: 0, score: 2 },
+                { userId: 'bo', words: [], story: '', smuggled: 0, caught: 2, bonus: 0, score: 2 },
+                { userId: 'cleo', words: [], story: '', smuggled: 1, caught: 0, bonus: 0, score: 1 }
             ]
         },
         names
@@ -316,7 +316,7 @@ test('a round from deal to table: each is dealt five words of their own, locks, 
     assert.equal(view.status, 'resolved');
     assert.equal(view.you, 'done');
     assert.equal(view.result?.players, 2);
-    assert.deepEqual(view.result?.mine, { smuggled: 3, caught: -3, score: 0, timedMinutes: null, clockSeconds: null, readTimedMinutes: null, readClockSeconds: null });
+    assert.deepEqual(view.result?.mine, { smuggled: 3, caught: -3, score: 0, bonus: 0, timedMinutes: null, clockSeconds: null, readTimedMinutes: null, readClockSeconds: null });
     assert.deepEqual(
         view.result?.table.map((row) => [row.name, row.rank, row.smuggled, row.caught, row.score, row.mine]),
         [
@@ -630,7 +630,7 @@ test('guests play under a label, are capped by address, stay off the board, and 
     const mine = await look(db, 'member-sneak', code);
     assert.equal(mine.you, 'done');
     assert.equal(mine.host, true, 'and the account runs the room the guest started');
-    assert.deepEqual(mine.result?.mine, { smuggled: 4, caught: 5, score: 9, timedMinutes: null, clockSeconds: null, readTimedMinutes: null, readClockSeconds: null });
+    assert.deepEqual(mine.result?.mine, { smuggled: 4, caught: 5, score: 9, bonus: 0, timedMinutes: null, clockSeconds: null, readTimedMinutes: null, readClockSeconds: null });
     assert.equal(mine.result?.pieces.find((one) => one.userId === 'member-sneak')?.name, 'Marta');
     assert.deepEqual(
         (await getSneakBoard(db, 'es', DAY, { userId: 'member-sneak' })).map((row) => [row.name, row.score, row.mine]),

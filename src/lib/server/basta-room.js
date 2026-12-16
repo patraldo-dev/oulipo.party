@@ -48,7 +48,7 @@ import { bastaDay, writeGulliverSheet } from './basta.js';
 import { guestLabel } from './guest.js';
 import { DuelError, parseJson } from './oulipo-duel.js';
 import { oneWrites } from './once.js';
-import { GAMES, enterRoom, handRoom, hostOf, isHere, lookAtRoom, memberCount, memberRoom, membersOf, seen, startRoom, takeOut, withRoomOpen } from './rooms.js';
+import { GAMES, dropVoice, enterRoom, handRoom, hostOf, isHere, lookAtRoom, memberCount, memberRoom, membersOf, seen, startRoom, takeOut, withRoomOpen } from './rooms.js';
 
 /** The game's day, as every function here counts it unless given one. */
 const today = () => bastaDay();
@@ -875,6 +875,7 @@ export async function makeHost(db, { userId, code, target, day = today() }) {
 export async function leaveRoom(db, { userId, code, day = today() }) {
     const room = await memberRoom(db, userId, code, GAMES.basta);
     await db.prepare('DELETE FROM sneak_members WHERE room_id = ? AND user_id = ?').bind(room.id, userId).run();
+    await dropVoice(db, room, userId);
     await dropOpenSheet(db, String(room.id), userId);
 }
 

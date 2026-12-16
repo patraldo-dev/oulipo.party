@@ -1,9 +1,14 @@
 <script>
     import '../app.css';
     import { onMount } from 'svelte';
+    import { afterNavigate } from '$app/navigation';
     import { page } from '$app/state';
     import { setLocale, t } from '#lib/i18n/index.js';
     import HelpPopover from '#lib/components/HelpPopover.svelte';
+    import Toaster from '#lib/components/Toaster.svelte';
+    import Wave from '#lib/components/Wave.svelte';
+    import Confetti from '#lib/components/Confetti.svelte';
+    import { arrivedHere, watchResults } from '#lib/announce.js';
     import { listenForTouch, ring, setSound, soundOn, unlock } from '#lib/sound.js';
     /** @type {{ data: import('./$types').LayoutData, children?: import('svelte').Snippet }} */
     let { data, children } = $props();
@@ -45,7 +50,11 @@
     onMount(() => {
         sound = soundOn();
         listenForTouch();
+        // The tiles of a result turn in when they come, and are heard when the page was open already.
+        return watchResults();
     });
+    // Each page arrived at is the start of what counts as "already there" for a result.
+    afterNavigate(arrivedHere);
 
     /** Mute the timers or let them ring again; turning them on says what they sound like. */
     function toggleSound() {
@@ -144,6 +153,11 @@
         <a href="/terms">{$t('footer.terms')}</a>
     </p>
 </footer>
+
+<!-- Beyond its words: what the page says for a moment, the wave of a sheet opening, the shower of a first place. -->
+<Toaster />
+<Wave />
+<Confetti />
 
 <style>
     .site-head {

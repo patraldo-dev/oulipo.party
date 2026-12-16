@@ -43,6 +43,7 @@ import {
 } from './oulipo-duel.js';
 import { closeClock, closeRoundClocks, clockMarks, clockOf } from './clock.js';
 import { lightRoomClock, putOutRoomClock, roomClockView } from './room-clock.js';
+import { dropVoice } from './rooms.js';
 
 /** The game's day, as every function here counts it unless given one. */
 const today = () => duelDay();
@@ -812,6 +813,7 @@ export async function leaveRoom(db, { userId, code, day = today() }) {
         await db.prepare('DELETE FROM siege_entries WHERE round_id = ? AND user_id = ?').bind(round.id, userId).run();
     }
     await db.prepare('DELETE FROM siege_members WHERE room_id = ? AND user_id = ?').bind(room.id, userId).run();
+    await dropVoice(db, room, userId);
     if (round) await settleIfReady(db, round);
 }
 

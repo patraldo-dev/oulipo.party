@@ -4,7 +4,7 @@
      * simple glyph drawn as geometry, so it stays crisp from a phone up to
      * the hero. Decorative unless a label is given: the heading beside it
      * says what it is.
-     * @type {{ icon: 'duel' | 'siege' | 'sneak' | 'smuggle' | 'vanish' | 'basta' | 'prompt' | 'write' | 'send' | 'score' | 'sappho' | 'board' | 'coin', size?: number, label?: string }}
+     * @type {{ icon: 'duel' | 'siege' | 'sneak' | 'smuggle' | 'vanish' | 'basta' | 'prompt' | 'write' | 'send' | 'score' | 'sappho' | 'board' | 'coin' | 'chat' | 'voice', size?: number, label?: string }}
      */
     let { icon, size = 40, label = '' } = $props();
 
@@ -35,7 +35,11 @@
         /** The day's board: Spelling Bee gold trophy. */
         board: ['#f7da21', '#121212'],
         /** The purse: soft sage. */
-        coin: ['#a8d5a2', '#121212']
+        coin: ['#a8d5a2', '#121212'],
+        /** The chat of a room: periwinkle blue. */
+        chat: ['#9ec2ff', '#121212'],
+        /** The voice of a room: dusty lilac. */
+        voice: ['#cbb2e8', '#121212']
     };
     const [background, glyph] = $derived(TILES[icon]);
     const across = $derived(Math.round(size * 0.72));
@@ -134,6 +138,19 @@
             <circle cx="32" cy="32" r="18" fill="currentColor" />
             <circle cx="32" cy="32" r="12" fill="none" stroke={background} stroke-width="2.5" opacity="0.8" />
             <path d="M32 24 V40 M27 28 H37 M27 36 H37" stroke={background} stroke-width="3" stroke-linecap="round" />
+        {:else if icon === 'chat'}
+            <!-- A speech bubble with three words in it: the chat of a room. -->
+            <rect x="8" y="11" width="48" height="34" rx="9" fill="currentColor" />
+            <path d="M19 44 L14 56 L31 45 Z" fill="currentColor" />
+            <circle cx="22" cy="28" r="3" fill={background} />
+            <circle cx="32" cy="28" r="3" fill={background} />
+            <circle cx="42" cy="28" r="3" fill={background} />
+        {:else if icon === 'voice'}
+            <!-- A microphone standing on its holder: the voice of a room. -->
+            <rect x="24" y="8" width="16" height="27" rx="8" fill="currentColor" />
+            <path d="M24 15 H40" stroke={background} stroke-width="2.6" stroke-linecap="round" />
+            <path d="M16 30 C16 40 23 45 32 45 C41 45 48 40 48 30" stroke="currentColor" stroke-width="5" fill="none" stroke-linecap="round" />
+            <path d="M32 45 V56" stroke="currentColor" stroke-width="5" stroke-linecap="round" />
         {/if}
     </svg>
 </span>

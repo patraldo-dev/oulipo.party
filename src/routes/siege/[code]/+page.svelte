@@ -7,6 +7,8 @@
     import { goto } from '$app/navigation';
     import { fill, t } from '#lib/i18n/index.js';
     import GameCards from '#lib/components/GameCards.svelte';
+    import RoomChat from '#lib/components/RoomChat.svelte';
+    import RoomVoice from '#lib/components/RoomVoice.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import SiegeResult from '#lib/components/SiegeResult.svelte';
     import WordPicker from '#lib/components/WordPicker.svelte';
@@ -17,6 +19,8 @@
     import { SIEGE, normalizeCode } from '#lib/oulipo/siege-rules.js';
     import { post } from '#lib/api.js';
     import { pieceView, savedPiece } from '#lib/piece.js';
+    import { newlyLocked, nothingLocked } from '#lib/announce.js';
+    import { toast } from '#lib/toasts.js';
 	import { suspiciousWords } from '#lib/spell.js';
 
     /** @typedef {import('#lib/oulipo/types.js').SiegeView} SiegeView */
@@ -153,10 +157,14 @@
     /** Call one of the siege's endpoints. @param {string} path @param {unknown} [body] */
     const call = (path, body) => post(`/api/siege/${path}`, body);
 
+    /** Who has locked a piece, as this page has seen it: a piece locked while the page is open is said at the foot of the page. */
+    const lockedSeen = nothingLocked();
+
     /** Take the room as the server now gives it, and give it back as what it is.
      *  @param {any} payload */
     function take(payload) {
         view = payload;
+        for (const name of newlyLocked(payload?.players ?? [], lockedSeen, String(payload?.roundId ?? ''))) toast(fill($t('toast.locked'), { name }));
         return /** @type {SiegeView} */ (payload);
     }
 
@@ -387,6 +395,11 @@
 <div class="game-page">
     <GameCards active="siege" />
 
+    <!-- Whoever is in the room has its chat at hand. -->
+    {#if view}
+        <RoomChat code={CODE} locale={lang} />
+    {/if}
+
     <header class="head">
         <GameIcon icon="siege" size={96} />
         <div>
@@ -401,6 +414,11 @@
 
     {#if (stage !== 'write' || news.has(notice) || notice === 'siege.copy_failed') && notice}
         <p class="notice" class:news={news.has(notice)} aria-live="polite">{noticeText(notice)}</p>
+    {/if}
+
+    <!-- Whoever is in the room may speak and hear the others (RoomVoice.svelte), through every stage of a round. -->
+    {#if view && !failure}
+        <RoomVoice code={CODE} />
     {/if}
 
     {#if stage === 'noRoom' || stage === 'error'}

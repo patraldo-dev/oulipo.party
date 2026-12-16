@@ -676,6 +676,46 @@ html[data-theme='dark'] .game-page {
   cursor: not-allowed;
   transform: none;
 }
+/* Stopping the clock of a room is the bee's: gold, beside the piece's own button. */
+.game-page .btn-primary.stop:not(:disabled) {
+  background: #f7da21;
+  color: #121212;
+}
+/* Gulliver's ruling on a piece brought to him: mint when he let it stand, coral when he took it from the round; under it his one sentence. */
+.game-page .ruling {
+  margin: 0.35rem 0 0.85rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: 12px;
+  font-size: 0.98rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.game-page .ruling .said {
+  display: block;
+  margin-top: 0.15rem;
+  font-family: var(--font-reading);
+  font-size: 1.02rem;
+  font-style: italic;
+  font-weight: 400;
+}
+.game-page .ruling.in {
+  background: #b5e0d5;
+  color: #16302a;
+}
+.game-page .ruling.out {
+  background: #f0a198;
+  color: #3a1612;
+}
+.game-page .card.voided > .smuggle-prose {
+  opacity: 0.55;
+}
+.game-page .challenges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+  margin: 0.75rem 0 0.35rem;
+}
 /* ── The words sent: the slider and its cord ───────────────────── */
 /* The slider is drawn here rather than left to the browser, so that its
    track takes the colour of the cord: filled as far as it stands (--fill)
@@ -1101,6 +1141,42 @@ html[data-theme='dark'] .game-page {
 .game-page .tiles .tile.bonus {
   background: #cbb2e8;
   color: #121212;
+}
+/* A result's tiles come in one by one, turning as the letters of a word game do: announce.js adds `turn` when they come onto the page. */
+.game-page .tiles.turn .tile {
+  --i: 1;
+  transform-origin: 50% 100%;
+  animation: tile-turn 0.56s cubic-bezier(0.2, 0.7, 0.3, 1.1) both;
+  animation-delay: calc((var(--i) - 1) * 0.11s);
+}
+.game-page .tiles.turn .tile:nth-child(2) {
+  --i: 2;
+}
+.game-page .tiles.turn .tile:nth-child(3) {
+  --i: 3;
+}
+.game-page .tiles.turn .tile:nth-child(4) {
+  --i: 4;
+}
+@keyframes tile-turn {
+  from {
+    opacity: 0;
+    transform: rotateX(-90deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* A first place: the score's tile takes the bee's gold. */
+.game-page .tiles .tile.won {
+  background: #f7da21;
+  color: #121212;
+}
+@media (prefers-reduced-motion: reduce) {
+  .game-page .tiles.turn .tile {
+    animation: none;
+  }
 }
 .game-page .tiles .tile dt {
   font-size: 0.7rem;

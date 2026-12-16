@@ -500,7 +500,7 @@
     {/if}
     {#if entry}
         <!-- ── Reveal stage: today's Smuggle is scored ── -->
-        <section class="smuggle-reveal">
+        <section class="smuggle-reveal" data-win={entry.smuggled === SMUGGLE.wordCount ? 'true' : 'false'}>
             <InkHand text="Smuggle" tag="p" write={false} />
 
             <p class="paper-date">{formatDay(entry.date)}</p>

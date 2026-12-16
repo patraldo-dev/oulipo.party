@@ -11,10 +11,12 @@ import { env } from 'cloudflare:workers';
 import { gulliver } from '#lib/server/budget.js';
 import { LIVE_VARIANTS } from '#lib/oulipo/basta-rules.js';
 import { ensureBastaDay } from '#lib/server/basta.js';
+import { clearChats } from '#lib/server/chat.js';
 import { ensurePrompt } from '#lib/server/daily-prompt.js';
 import { duelDay } from '#lib/server/oulipo-duel.js';
 import { ensureSmuggleDay } from '#lib/server/smuggle.js';
 import { prune } from '#lib/server/prune.js';
+import { clearVoice } from '#lib/server/voice.js';
 
 /** @type {readonly ('en' | 'es' | 'fr')[]} */
 const LANGUAGES = ['en', 'es', 'fr'];
@@ -49,5 +51,19 @@ export async function POST({ locals }) {
     }
     // After the pages: what the day no longer keeps.
     const swept = await prune(locals.db, Date.now());
-    return json({ day, pages, written: ai.refused ? !ai.refused() : true, pruned: { clocks: swept.clocks, counters: swept.counters, guests: swept.guests } });
+    // And the chat of the rooms, which goes with the rooms: whatever was left when the night came.
+    let chats = 0;
+    try {
+        chats = await clearChats(locals.db);
+    } catch (error) {
+        console.error('[warm] the chat of the rooms was not cleared:', error instanceof Error ? error.message : error);
+    }
+    // And the voice of the rooms, which holds nobody in the morning whatever a page left behind.
+    let voices = 0;
+    try {
+        voices = await clearVoice(locals.db);
+    } catch (error) {
+        console.error('[warm] the voice of the rooms was not cleared:', error instanceof Error ? error.message : error);
+    }
+    return json({ day, pages, written: ai.refused ? !ai.refused() : true, pruned: { clocks: swept.clocks, counters: swept.counters, guests: swept.guests, chats, voices } });
 }

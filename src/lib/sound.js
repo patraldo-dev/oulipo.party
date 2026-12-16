@@ -6,26 +6,77 @@
 // silent until the player has touched the page, as browsers insist. A timer
 // that cannot be heard still runs and still shows.
 
-/** What is rung: 'open' when a sheet opens, 'end' when a clock runs out. @typedef {'open' | 'end'} Ring */
+/**
+ * What is rung: 'open' when a sheet opens; 'end' when a clock runs out;
+ * 'stop' when a hand stops the clock of a room; 'won' and 'lost' when Gulliver
+ * rules on a challenge; 'join' when someone comes into the voice of a room;
+ * 'pop' when a message comes; 'resolve' when a result comes; 'win' when it is
+ * a first place.
+ * @typedef {'open' | 'end' | 'stop' | 'won' | 'lost' | 'join' | 'pop' | 'resolve' | 'win'} Ring
+ */
 /** One tone: when it starts after the ring begins, how long it sounds, how high, how loud. @typedef {{ at: number, seconds: number, hz: number, gain: number }} Tone */
 
 /** Where the browser keeps whether the timers may ring: '0' for never. */
 const KEY = 'oulipo.party:sound';
 
 /**
- * The tones of a ring, counted in seconds from when it begins. Each is a
- * note with its octave under it, which is what makes a ding a ding. Pure:
- * nothing here is the browser's.
+ * The notes of each ring, counted in seconds from when it begins: when each
+ * is struck, how long it sounds, how high, how loud. Each is a note with its
+ * octave under it, which is what makes a ding a ding.
+ * @type {Record<Ring, [number, number, number, number][]>}
+ */
+const NOTES = {
+    open: [[0, 0.26, 1174.66, 0.085]],
+    end: [
+        [0, 0.22, 880, 0.1],
+        [0.27, 0.22, 880, 0.1],
+        [0.54, 0.22, 880, 0.1]
+    ],
+    // The clock of a room, stopped by a hand: a fifth falling, and done.
+    stop: [
+        [0, 0.12, 880, 0.09],
+        [0.11, 0.28, 659.25, 0.1]
+    ],
+    won: [
+        [0, 0.14, 659.25, 0.085],
+        [0.12, 0.3, 880, 0.1]
+    ],
+    lost: [
+        [0, 0.16, 392, 0.08],
+        [0.15, 0.3, 329.63, 0.08]
+    ],
+    join: [
+        [0, 0.1, 987.77, 0.07],
+        [0.09, 0.22, 1318.51, 0.08]
+    ],
+    pop: [[0, 0.12, 1174.66, 0.06]],
+    // A result that comes: three notes up.
+    resolve: [
+        [0, 0.26, 523.25, 0.08],
+        [0.13, 0.26, 659.25, 0.085],
+        [0.26, 0.4, 783.99, 0.09]
+    ],
+    // A first place: four, to the octave.
+    win: [
+        [0, 0.24, 523.25, 0.08],
+        [0.11, 0.24, 659.25, 0.08],
+        [0.22, 0.24, 783.99, 0.085],
+        [0.33, 0.5, 1046.5, 0.1]
+    ]
+};
+
+/**
+ * The tones of a ring. Pure: nothing here is the browser's.
  * @param {Ring} kind
  * @returns {{ at: number, seconds: number, hz: number, gain: number }[]}
  */
 export function tones(kind) {
-    /** @param {number} at @param {number} seconds @param {number} hz @param {number} gain */
-    const note = (at, seconds, hz, gain) => [
+    /** @param {[number, number, number, number]} note */
+    const voice = ([at, seconds, hz, gain]) => [
         { at, seconds, hz, gain },
         { at, seconds: seconds * 0.7, hz: hz * 2, gain: gain * 0.28 }
     ];
-    return kind === 'end' ? [0, 0.27, 0.54].flatMap((at) => note(at, 0.22, 880, 0.1)) : note(0, 0.26, 1174.66, 0.085);
+    return (NOTES[kind] ?? NOTES.open).flatMap(voice);
 }
 
 /** Whether the timers may ring in this browser: on until the player turns them off. */

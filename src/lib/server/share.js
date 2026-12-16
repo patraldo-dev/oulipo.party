@@ -202,7 +202,8 @@ async function sneakCard(db, { userId, day, code, say }) {
             say('sneak.resolved', { n: result.players }),
             say('sneak.your_place', { rank, total: result.players }),
             clockLine(say, mine),
-            clockLine(say, { timedMinutes: mine.readTimedMinutes, clockSeconds: mine.readClockSeconds }, 'clock.read_line')
+            clockLine(say, { timedMinutes: mine.readTimedMinutes, clockSeconds: mine.readClockSeconds }, 'clock.read_line'),
+            mine.bonus ? say('sneak.bonus_line', { n: mine.bonus }) : ''
         ].filter(Boolean),
         fields: [field(say, 'duel.score', mine.score), field(say, 'sneak.result_smuggled', mine.smuggled), field(say, 'sneak.result_caught', mine.caught)],
         withFriends: true
@@ -326,7 +327,8 @@ async function sneakPiece(db, { userId, day, code, say }) {
             story,
             say('sneak.your_place', { rank, total: result.players }),
             clockLine(say, mine),
-            clockLine(say, { timedMinutes: mine.readTimedMinutes, clockSeconds: mine.readClockSeconds }, 'clock.read_line')
+            clockLine(say, { timedMinutes: mine.readTimedMinutes, clockSeconds: mine.readClockSeconds }, 'clock.read_line'),
+            mine.bonus ? say('sneak.bonus_line', { n: mine.bonus }) : ''
         ].filter(Boolean),
         fields: [field(say, 'duel.score', mine.score), field(say, 'sneak.result_smuggled', mine.smuggled), field(say, 'sneak.result_caught', mine.caught)],
         withFriends: true,

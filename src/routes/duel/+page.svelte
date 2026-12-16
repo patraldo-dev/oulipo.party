@@ -581,7 +581,7 @@
             </p>
             <ExchangeStrip {duel} />
 
-            <dl class="tiles three">
+            <dl class="tiles three" data-win={exchangeWon ? 'true' : undefined}>
                 <div class="tile hit">
                     <dt>{$t('duel.hits')}</dt>
                     <dd class="hit">{round.hits}</dd>

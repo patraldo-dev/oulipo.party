@@ -14,6 +14,8 @@
     import ReadablePiece from '#lib/components/ReadablePiece.svelte';
     import SneakPiece from '#lib/components/SneakPiece.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
+    import RoomChat from '#lib/components/RoomChat.svelte';
+    import RoomVoice from '#lib/components/RoomVoice.svelte';
     import RoomClock from '#lib/components/RoomClock.svelte';
     import WritingClock from '#lib/components/WritingClock.svelte';
     import { countWords } from '#lib/oulipo/engine.js';
@@ -22,12 +24,15 @@
     import { SNEAK, normalizeCode } from '#lib/oulipo/sneak-rules.js';
     import { post } from '#lib/api.js';
     import { savedPiece } from '#lib/piece.js';
+    import { justArrived, newlyLocked, nothingLocked } from '#lib/announce.js';
+    import { toast } from '#lib/toasts.js';
+    import { ring } from '#lib/sound.js';
 
     /** @typedef {import('#lib/oulipo/types.js').SneakView} SneakView */
     /** @typedef {import('#lib/oulipo/types.js').SneakMember} SneakMember */
     /** @typedef {import('#lib/oulipo/types.js').Lang} Lang */
     /** @typedef {'error' | 'noRoom' | 'removed' | 'join' | 'preparing' | 'write' | 'out' | 'waiting' | 'read' | 'readDone' | 'lateWait' | 'resolved' | 'lateRead' | 'lapsed'} Stage */
-    /** @typedef {'' | 'open' | 'join' | 'prepare' | 'lock' | 'guess' | 'next' | 'clock'} Busy */
+    /** @typedef {'' | 'open' | 'join' | 'prepare' | 'lock' | 'stop' | 'guess' | 'challenge' | 'next' | 'clock'} Busy */
 
     let { data } = $props();
 
@@ -85,7 +90,13 @@
         clock_room_taken: 'clock.room_taken',
         clock_room_started: 'clock.room_started',
         clock_room_not_yours: 'clock.room_not_yours',
-        clock_room_over: 'clock.room_over_sneak'
+        clock_room_over: 'clock.room_over_sneak',
+        clock_room_not_running: 'clock.room_not_running',
+        clock_room_stopped: 'clock.room_stopped',
+        already_challenged: 'sneak.error_already_challenged',
+        already_ruled: 'sneak.error_already_ruled',
+        piece_taken: 'sneak.error_piece_taken',
+        verdict_failed: 'sneak.error_verdict_failed'
     };
 
     /** Where the piece of a round is kept in the player's own browser, one round apart from the next. @param {string} roundId */
@@ -106,6 +117,8 @@
     /** The round under the clock (src/lib/components/WritingClock.svelte), and the sheet held by it: the count before it opens, and after the clock has run out. */
     let clockOn = $state(false);
     let clockHeld = $state(false);
+    /** The room's clock runs: true the moment its sheet opens, without waiting for the page's next ask. */
+    let clockRunning = $state(false);
     /** The reading's clock — the same line under its own name — and whether it holds the picks: once it has run out, no pick changes. */
     let readClockOn = $state(false);
     let readHeld = $state(false);
@@ -192,6 +205,22 @@
     const canSitOut = $derived(
         view?.status === 'writing' ? view.you === 'writing' : view?.status === 'guessing' && view.you === 'guessing'
     );
+    /** Whether the round left this player in first place, with others at the table: the result then comes in gold. */
+    const firstPlace = $derived((view?.result?.players ?? 0) > 1 && Boolean(view?.result?.table.some((row) => row.mine && row.rank === 1)));
+    /** The clock of the room runs and nobody stopped it: a sheet holding a whole piece may stop it. */
+    const canStop = $derived(
+        Boolean(view?.clock && view.clock.phase !== 'out' && view.clock.stoppedBy === null && (clockRunning || view.clock.phase === 'run' || view.clock.phase === 'low') && view.you === 'writing')
+    );
+    /** The name of whoever stopped the clock of the room, if anyone did. */
+    const stoppedName = $derived.by(() => {
+        const by = view?.clock?.stoppedBy ?? null;
+        return by ? (view?.players.find((one) => one.userId === by)?.name ?? '') : '';
+    });
+    /** Whether the clock of the round was stopped by this player's own hand. */
+    const stoppedByMe = $derived.by(() => {
+        const by = view?.clock?.stoppedBy ?? null;
+        return Boolean(by && view?.players.some((one) => one.mine && one.userId === by));
+    });
     const canLeave = $derived(view?.status !== 'writing' && view?.status !== 'guessing' ? true : view?.you === 'writing' || view?.you === 'out');
 
     /** A number with its sign, the way the games show one. @param {number} n */
@@ -210,6 +239,83 @@
     /** Call one of the game's endpoints. @param {string} path @param {unknown} [body] */
     const call = (path, body) => post(`/api/sneak/${path}`, body);
 
+    /** Who has locked a piece, as this page has seen it: a piece locked while the page is open is said at the foot of the page. */
+    const lockedSeen = nothingLocked();
+
+    /** The rulings Gulliver has given that this page has spoken of, each by the round and who brought the piece. @type {Set<string>} */
+    const rulingsSeen = new Set();
+
+    /**
+     * A piece was brought to Gulliver while the page was open: his line is
+     * said at the foot of the page. Whoever brought it hears the answer when
+     * they ask for it; the others hear of it here.
+     * @param {any} next
+     */
+    function saidRulings(next) {
+        const round = String(next?.roundId ?? '');
+        let heard = false;
+        for (const one of /** @type {{ challenger: string, target: string, mine?: boolean, verdict: 'in' | 'out', why: string }[]} */ (next?.challenges ?? [])) {
+            const key = `${round}:${one.challenger}`;
+            if (rulingsSeen.has(key)) continue;
+            rulingsSeen.add(key);
+            if (one.mine || justArrived()) continue;
+            const writer = (/** @type {{ userId: string, name: string }[]} */ (next?.players ?? [])).find((player) => player.userId === one.target);
+            sayRuling(one, writer?.name ?? '', 'pop');
+            heard = true;
+        }
+        return heard;
+    }
+
+    /**
+     * Gulliver's line at the foot of the page, in his colour, with a sound of its own.
+     * @param {{ verdict: 'in' | 'out', why: string }} ruling
+     * @param {string} name
+     * @param {'won' | 'lost' | 'pop'} sound
+     */
+    function sayRuling(ruling, name, sound) {
+        toast(fill($t(ruling.verdict === 'out' ? 'sneak.toast_verdict_out' : 'sneak.toast_verdict_in'), { name, why: ruling.why ? ` — “${ruling.why}”` : '' }), ruling.verdict === 'out' ? 'good' : 'bad');
+        ring(sound);
+    }
+
+    /**
+     * Bring a piece to Gulliver: the reader holds that it does not answer the
+     * stimulus of the round. He rules on that alone; the answer is the room as
+     * it stands, and his line is said at once.
+     * @param {string} whose
+     */
+    async function challengeOne(whose) {
+        busy = 'challenge';
+        notice = '';
+        const { ok, payload } = await call('challenge', { code: CODE, target: whose });
+        busy = '';
+        if (ok && payload?.code) {
+            const mine = (/** @type {any[]} */ (payload.challenges ?? [])).find((one) => one.mine && one.target === whose) ?? null;
+            const name = (/** @type {{ userId: string, name: string }[]} */ (payload.pieces ?? [])).find((one) => one.userId === whose)?.name ?? '';
+            take(payload);
+            if (mine) sayRuling(mine, name, mine.verdict === 'out' ? 'won' : 'lost');
+            return;
+        }
+        notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+    }
+
+    /** The pieces still to be brought to Gulliver, while the round is read: none that he has ruled on. */
+    const openToGulliver = $derived(view?.pieces.filter((piece) => !piece.voided && !piece.challenge) ?? []);
+
+    /** Gulliver's line on a piece, as it stands on the piece: who brought it, and what he said. @param {{ verdict: 'in' | 'out', by: string, why: string }} ruling */
+    const verdictLine = (ruling) => fill($t(ruling.verdict === 'out' ? 'sneak.verdict_out' : 'sneak.verdict_in'), { name: ruling.by });
+
+    /**
+     * Another player stopped the clock of the room with a whole piece: the
+     * page says who. The stop itself is heard by the clock.
+     * @param {any} next
+     */
+    function saidWhoStopped(next) {
+        const by = next?.clock?.stoppedBy ?? null;
+        if (!by || by === view?.clock?.stoppedBy) return;
+        const who = (/** @type {{ userId: string, name: string, mine?: boolean }[]} */ (next?.players ?? [])).find((one) => one.userId === by);
+        if (who && !who.mine && !justArrived()) toast(fill($t('toast.stopped'), { name: who.name }));
+    }
+
     /**
      * Take the room as the server now gives it, and give it back as what it is.
      * A round of another number starts from nothing: no pick, no piece and no
@@ -224,7 +330,10 @@
             story = savedPiece(pieceKey(round));
             notice = '';
         }
+        saidWhoStopped(payload);
+        saidRulings(payload);
         view = payload;
+        for (const name of newlyLocked(payload?.players ?? [], lockedSeen, round)) toast(fill($t('toast.locked'), { name }));
         return /** @type {SneakView} */ (payload);
     }
 
@@ -363,6 +472,29 @@
         return lock(true);
     }
 
+    /** Stop the clock of the room with this whole piece: the piece is locked, the clock ends for every sheet, and the bonus is this player's. */
+    async function stopTheClock() {
+        const text = story.trim();
+        if (busy || !check.ready) return;
+        busy = 'stop';
+        notice = '';
+        const { ok, payload } = await call('clock/stop', { code: CODE, story: text });
+        busy = '';
+        if (ok && payload?.code) {
+            saidWhoStopped(payload);
+            view = /** @type {SneakView} */ (payload);
+            ring('stop');
+            try {
+                localStorage.removeItem(pieceKey(roundShown));
+            } catch {
+                // nothing was kept
+            }
+            story = '';
+            return;
+        }
+        notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+    }
+
     /**
      * Pick a word in a piece, or take a pick back. Five at the most.
      * @param {string} whose The player whose piece it is
@@ -402,7 +534,7 @@
     async function sendRestUnderClock() {
         let outcome = /** @type {'sent' | 'nothing' | 'error'} */ ('nothing');
         for (const piece of view?.pieces ?? []) {
-            if (piece.guessed) continue;
+            if (piece.guessed || piece.voided) continue;
             const went = await sendPicks(piece.userId, true);
             outcome = went === 'error' ? 'error' : outcome === 'error' ? 'error' : 'sent';
         }
@@ -548,7 +680,19 @@
 </svelte:head>
 
 <div class="game-page">
+    <!-- Gulliver's ruling on a piece brought to him: what became of the piece, and under it his one sentence. -->
+    {#snippet rulingLine(/** @type {import('#lib/oulipo/types.js').SneakRuling} */ ruling)}
+        <p class="ruling {ruling.verdict}">
+            {verdictLine(ruling)}
+            {#if ruling.why}<span class="said">“{ruling.why}”</span>{/if}
+        </p>
+    {/snippet}
     <GameCards active="sneak" />
+
+    <!-- Whoever is in the room has its chat at hand. -->
+    {#if view}
+        <RoomChat code={CODE} locale={lang} />
+    {/if}
 
     <header class="head">
         <GameIcon icon="sneak" size={96} />
@@ -564,6 +708,11 @@
 
     {#if stage !== 'write' && notice && !news.has(notice)}
         <p class="notice" aria-live="assertive">{noticeText(notice)}</p>
+    {/if}
+
+    <!-- Whoever is in the room may speak and hear the others (RoomVoice.svelte), through every stage of a round. -->
+    {#if view && !apart && !failure}
+        <RoomVoice code={CODE} />
     {/if}
 
     {#if stage === 'noRoom' || stage === 'error' || stage === 'removed'}
@@ -705,6 +854,7 @@
                         onexpire={sendUnderClock}
                         bind:on={clockOn}
                         bind:blocked={clockHeld}
+                        bind:running={clockRunning}
                     />
                 {:else}
                     <!-- No clock for the room yet: anyone at their sheet may light one, and each sheet may keep a clock of its own. -->
@@ -738,6 +888,12 @@
                     <button class="btn-primary big" type="button" onclick={() => lock(clockOn)} disabled={busy !== '' || !(clockOn ? check.fits && story.trim().length > 0 : check.ready)}>
                         {busy === 'lock' ? '…' : $t('sneak.lock')}
                     </button>
+                    {#if canStop}
+                        <!-- With the five words in the piece: it goes in, and the clock of the room ends for every sheet. -->
+                        <button class="btn-primary big stop" type="button" onclick={stopTheClock} disabled={busy !== '' || !check.ready} title={$t('sneak.stop_hint')}>
+                            {busy === 'stop' ? '…' : fill($t('sneak.stop_clock'), { n: SNEAK.stopBonus })}
+                        </button>
+                    {/if}
                     <!-- Beside the button: why it is off, while it is off; what it does, once it is on. -->
                     <span class="note">
                         {#if !check.fits}
@@ -755,7 +911,7 @@
             <section class="glass-surface card center">
                 {#if clockOver}
                     <!-- Nobody comes in to write once the room's clock has run out. -->
-                    <p class="locked"><GameIcon icon="score" size={36} />{$t('clock.room_over')}</p>
+                    <p class="locked"><GameIcon icon="score" size={36} />{stoppedName ? fill($t('sneak.stopped_by'), { name: stoppedName }) : $t('clock.room_over')}</p>
                     <p class="lead">{$t('clock.room_over_sneak')}</p>
                 {:else}
                     <p class="locked"><GameIcon icon="score" size={36} />{$t('sneak.waiting')}</p>
@@ -787,7 +943,14 @@
                     {#if !readClockOn}<p class="note">{$t('clock.read_hint')}</p>{/if}
                 </section>
                 {#each view.pieces as piece (piece.userId)}
-                    {#if !piece.guessed}
+                    {#if piece.voided}
+                        <!-- A piece Gulliver took from the round on a challenge: there to be read, and earning nobody anything. -->
+                        <section class="glass-surface card voided">
+                            <h2>{fill($t('sneak.piece_of'), { name: piece.name })}</h2>
+                            {#if piece.challenge}{@render rulingLine(piece.challenge)}{/if}
+                            <ReadablePiece story={piece.story} {lang} picked={[]} onpick={() => {}} disabled />
+                        </section>
+                    {:else if !piece.guessed}
                         <section class="glass-surface card">
                             <h2>{fill($t('sneak.piece_of'), { name: piece.name })}</h2>
                             <ReadablePiece story={piece.story} {lang} picked={picks[piece.userId] ?? []} onpick={(form) => toggle(piece.userId, form)} disabled={busy !== '' || readHeld} />
@@ -810,11 +973,27 @@
                                 </button>
                             </div>
                             <p class="note">{(picks[piece.userId] ?? []).length === SNEAK.wordsPerPlayer ? $t('sneak.send_hint') : $t('sneak.picked_note')}</p>
+                            {#if piece.challenge}
+                                <!-- Somebody brought it to Gulliver, and he let it stand: it is read like the others, and cannot be brought again. -->
+                                {@render rulingLine(piece.challenge)}
+                            {:else if view.canChallenge}
+                                <button class="btn-secondary small challenge" type="button" onclick={() => challengeOne(piece.userId)} disabled={busy !== '' || readHeld}>
+                                    {busy === 'challenge' ? '…' : $t('sneak.challenge')}
+                                </button>
+                                <p class="note">{fill($t('sneak.challenge_hint'), { n: SNEAK.challengeWon, m: -SNEAK.challengeLost })}</p>
+                            {/if}
                         </section>
                     {:else}
                         <section class="glass-surface card">
                             <h2>{fill($t('sneak.piece_of'), { name: piece.name })}</h2>
                             <p class="note"><GameIcon icon="score" size={26} />{$t('sneak.picks_locked')}</p>
+                            {#if piece.challenge}
+                                {@render rulingLine(piece.challenge)}
+                            {:else if view.canChallenge}
+                                <button class="btn-secondary small challenge" type="button" onclick={() => challengeOne(piece.userId)} disabled={busy !== '' || readHeld}>
+                                    {busy === 'challenge' ? '…' : fill($t('sneak.challenge_of'), { name: piece.name })}
+                                </button>
+                            {/if}
                         </section>
                     {/if}
                 {/each}
@@ -822,6 +1001,17 @@
                 <section class="glass-surface card center">
                     <p class="locked"><GameIcon icon="score" size={36} />{$t('sneak.read_done')}</p>
                     <p class="lead">{readingLine}</p>
+                    {#if view.canChallenge && openToGulliver.length}
+                        <!-- While the others read, a piece may still be brought to Gulliver. -->
+                        <div class="challenges">
+                            {#each openToGulliver as piece (piece.userId)}
+                                <button class="btn-secondary small challenge" type="button" onclick={() => challengeOne(piece.userId)} disabled={busy !== ''}>
+                                    {busy === 'challenge' ? '…' : fill($t('sneak.challenge_of'), { name: piece.name })}
+                                </button>
+                            {/each}
+                        </div>
+                        <p class="note">{fill($t('sneak.challenge_hint'), { n: SNEAK.challengeWon, m: -SNEAK.challengeLost })}</p>
+                    {/if}
                     <p class="note">{$t('sneak.read_wait_note')}</p>
                     <p class="note">{$t('sneak.can_leave')}</p>
                 </section>
@@ -845,7 +1035,7 @@
                 <section class="glass-surface card">
                     <p class="locked"><GameIcon icon="sneak" size={36} />{fill($t('sneak.resolved'), { n: view.result.players })}</p>
                     {#if view.result.mine}
-                        <dl class="tiles">
+                        <dl class="tiles" data-win={firstPlace ? 'true' : undefined}>
                             <div class="tile score">
                                 <dt>{$t('duel.score')}</dt>
                                 <dd>{signed(view.result.mine.score)}</dd>
@@ -858,6 +1048,12 @@
                                 <dt>{$t('sneak.result_caught')}</dt>
                                 <dd>{signed(view.result.mine.caught)}</dd>
                             </div>
+                            {#if view.result.mine.bonus !== 0}
+                                <div class="tile restrain">
+                                    <dt>{$t('sneak.result_bonus')}</dt>
+                                    <dd>{signed(view.result.mine.bonus)}</dd>
+                                </div>
+                            {/if}
                         </dl>
                         <p class="caption">
                             {fill($t('sneak.your_place'), {
@@ -865,6 +1061,11 @@
                                 total: view.result.players
                             })}
                         </p>
+                        {#if view.clock?.stoppedBy}
+                            <p class="caption">
+                                {stoppedByMe ? fill($t('sneak.stopped_line'), { n: SNEAK.stopBonus }) : fill($t('sneak.stopped_by'), { name: stoppedName })}
+                            </p>
+                        {/if}
                         <div class="discord-actions">
                             <ShareDiscord game="sneak" code={CODE} resetKey={view.roundId} />
                             <ShareDiscord game="sneak" kind="piece" code={CODE} resetKey={view.roundId} />
@@ -909,15 +1110,24 @@
 
                 {#each view.result.pieces as piece, i (piece.userId)}
                     {@const segments = smuggleSegments(piece.story, piece.smuggled, piece.spotted, piece.decoys, lang)}
-                    <section class="glass-surface card">
+                    <section class="glass-surface card" class:voided={piece.voided}>
                         <h2>{fill($t('sneak.piece_of'), { name: piece.name })}</h2>
+                        {#if piece.challenge}
+                            {@render rulingLine(piece.challenge)}
+                            {#if piece.challenge.mine}
+                                <p class="caption">{fill($t(piece.challenge.verdict === 'out' ? 'sneak.challenge_line_won' : 'sneak.challenge_line_lost'), { n: piece.challenge.verdict === 'out' ? SNEAK.challengeWon : SNEAK.challengeLost })}</p>
+                            {/if}
+                        {/if}
                         <SneakPiece {segments} />
                         <div class="chips">
                             {#each piece.caughtBy as one (one.word)}
                                 {@const gone = piece.absent.includes(one.word)}
-                                <span class="chip static" class:smuggled={one.names.length === 0 && !gone} class:caught={one.names.length > 0} class:absent={gone}>
+                                <!-- A piece taken from the round: its words are shown plain, neither past everybody nor caught. -->
+                                <span class="chip static" class:smuggled={!piece.voided && one.names.length === 0 && !gone} class:caught={!piece.voided && one.names.length > 0} class:absent={gone}>
                                     {one.word}
-                                    <small> · {gone ? $t('sneak.word_absent') : one.names.length ? fill($t('sneak.caught_by'), { names: one.names.join(', ') }) : $t('sneak.past_everyone')}</small>
+                                    {#if !piece.voided || gone || one.names.length}
+                                        <small> · {gone ? $t('sneak.word_absent') : one.names.length ? fill($t('sneak.caught_by'), { names: one.names.join(', ') }) : $t('sneak.past_everyone')}</small>
+                                    {/if}
                                 </span>
                             {/each}
                         </div>
@@ -940,6 +1150,7 @@
                         <p class="caption">
                             {fill($t('sneak.smuggled_line'), { n: piece.smuggled.length, total: piece.words.length })}
                         </p>
+                        {#if piece.voided}<p class="caption">{$t('sneak.voided_note')}</p>{/if}
                     </section>
                 {/each}
             {/if}

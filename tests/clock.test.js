@@ -8,15 +8,16 @@ import assert from 'node:assert/strict';
 import { CLOCK, ROOM_CLOCK, clockLeft, clockMinutes, clockPhase, clockReadout, roomClockOf } from '../src/lib/oulipo/clock-rules.js';
 import { analyze, countWords } from '../src/lib/oulipo/engine.js';
 import { SMUGGLE, pickFiveWords, scoreGuesses } from '../src/lib/oulipo/smuggle-rules.js';
-import { scoreSneak } from '../src/lib/oulipo/sneak-rules.js';
+import { SNEAK, scoreSneak } from '../src/lib/oulipo/sneak-rules.js';
 import { DUEL } from '../src/lib/oulipo/duel-rules.js';
 import { dailyLetters } from '../src/lib/oulipo/vanish-rules.js';
 import { clockMarks, clockView, closeClock, dropClock, openClock, readClock } from '../src/lib/server/clock.js';
-import { DuelError, duelClockKey, duelClockRound, lockDuel, prepareDuel } from '../src/lib/server/oulipo-duel.js';
+import { DuelError, duelClockKey, duelClockRound, duelDay, lockDuel, prepareDuel } from '../src/lib/server/oulipo-duel.js';
 import { ensureSmuggleDay, readSmuggleEntry, smuggleClockKey, submitSmuggle } from '../src/lib/server/smuggle.js';
 import { getVanishBoard, readVanishEntries, submitVanish, vanishClockKey, vanishStatus } from '../src/lib/server/vanish.js';
 import { createRoom as startSiege, dropClock as putOutSiegeClock, joinRoom as joinSiege, lockSiege, openClock as lightSiegeClock, prepareSiege, siegeClockKey, siegeClockRound, sitOut as siegeSitOut, stateOf as siegeState } from '../src/lib/server/siege.js';
-import { createRoom as startSneak, dropClock as putOutSneakClock, guessSneak, joinRoom as joinSneak, lockSneak, nextRound as nextSneakRound, openClock as lightSneakClock, prepareSneak, sneakClockKey, sneakClockRound, sneakReadClockKey, stateOf as sneakState } from '../src/lib/server/sneak.js';
+import { createRoom as startSneak, dropClock as putOutSneakClock, guessSneak, joinRoom as joinSneak, lockSneak, nextRound as nextSneakRound, openClock as lightSneakClock, prepareSneak, sneakClockKey, sneakClockRound, sneakReadClockKey, stateOf as sneakState, stopClock } from '../src/lib/server/sneak.js';
+import { POST as stopRoute } from '../src/routes/api/sneak/clock/stop/+server.js';
 import { lightRoomClock, putOutRoomClock } from '../src/lib/server/room-clock.js';
 import { POST as guessRoute } from '../src/routes/api/sneak/guess/+server.js';
 import { SqliteD1, SCENES, addPrompt, addUser, fakeAi } from './helpers.js';
@@ -127,7 +128,7 @@ describe('a dealt word the piece does not hold', () => {
         ];
         const scored = scoreSneak({ entries, guesses, lang: 'en' });
         // Of Ana's five, one was caught and two were never in the piece: only brass got past Bo. Ana caught two of Bo's words as she read.
-        assert.deepEqual(scored.players.find((one) => one.userId === 'ana'), { userId: 'ana', words, story: part, smuggled: 1, caught: 2, score: 3 });
+        assert.deepEqual(scored.players.find((one) => one.userId === 'ana'), { userId: 'ana', words, story: part, smuggled: 1, caught: 2, bonus: 0, score: 3 });
         const anaPiece = scored.pieces.find((one) => one.userId === 'ana');
         assert.deepEqual(anaPiece?.words.map((one) => [one.word, one.absent]), [
             ['lantern', false],
@@ -568,8 +569,11 @@ describe('the clock of a room', () => {
             minutes: 5,
             startsAt: at,
             endsAt: at + 5 * MINUTE,
-            by: 'ana'
+            by: 'ana',
+            stoppedBy: null
         });
+        // Kept on the round too: whoever stopped it with a whole piece.
+        assert.equal(roomClockOf({ clock_minutes: 5, clock_starts_at: '2026-11-20T00:00:10.000Z', clock_ends_at: '2026-11-20T00:00:40.000Z', clock_by: 'ana', clock_stopped_by: 'bo' })?.stoppedBy, 'bo');
         assert.equal(roomClockOf({ clock_minutes: 5, clock_starts_at: '2026-11-20T00:00:10.000Z', clock_ends_at: '2026-11-20T00:05:10.000Z' })?.by, '');
     });
 
@@ -601,7 +605,7 @@ describe('the clock of a room', () => {
         assert.equal(lit.canDropClock, true, 'whoever lit it may put it out');
         assert.equal(lit.canOpenClock, false);
         assert.equal(await readClock(db, own), null);
-        assert.deepEqual(await kept(db, 'sneak', roundId), { minutes: 3, startsAt: lit.clock.startsAt, endsAt: lit.clock.endsAt, by: 'bo' });
+        assert.deepEqual(await kept(db, 'sneak', roundId), { minutes: 3, startsAt: lit.clock.startsAt, endsAt: lit.clock.endsAt, by: 'bo', stoppedBy: null });
 
         // The other sheets are told at their next ask: the same clock, wherever it stands.
         view = await sneakState(db, 'ana', code, DAY);
@@ -702,6 +706,105 @@ describe('the clock of a room', () => {
         assert.equal((await sneakState(db, 'bo', code, DAY)).you, 'late');
     });
 
+    it('Sneakle: the clock of the room is stopped only while it runs, and only with a whole piece', async () => {
+        const { db, code, roundId, words } = await sneakTable(['ana', 'bo', 'cleo']);
+        // No clock of the room: nothing to stop.
+        await refuses(stopClock(db, { userId: 'ana', code, day: DAY, story: pieceFor(words.ana) }), 409, 'clock_room_not_running');
+        // Its sheet is not open yet.
+        await lightRoomClock(db, 'sneak_rounds', roundId, { userId: 'bo', minutes: 2, now: Date.now() - 2_000 });
+        await refuses(stopClock(db, { userId: 'ana', code, day: DAY, story: pieceFor(words.ana) }), 409, 'clock_room_not_running');
+        // It runs: a piece without the five words is not whole, nor is one too short.
+        await db
+            .prepare('UPDATE sneak_rounds SET clock_starts_at = ?, clock_ends_at = ? WHERE id = ?')
+            .bind(new Date(Date.now() - COUNT - 30_000).toISOString(), new Date(Date.now() + 60_000).toISOString(), roundId)
+            .run();
+        await refuses(stopClock(db, { userId: 'ana', code, day: DAY, story: pieceFor([...words.ana.slice(0, 4), 'teapot']) }), 400, 'words_missing');
+        await refuses(stopClock(db, { userId: 'ana', code, day: DAY, story: SHORT }), 400, 'story_too_short');
+        // Whoever sat out of the round is not in it to stop anything.
+        await db.prepare("UPDATE sneak_entries SET sat_out = 1 WHERE round_id = ? AND user_id = 'cleo'").bind(roundId).run();
+        await refuses(stopClock(db, { userId: 'cleo', code, day: DAY, story: pieceFor(words.cleo) }), 403, 'not_in');
+        assert.equal(db.rows('SELECT clock_stopped_by FROM sneak_rounds WHERE id = ?', roundId)[0].clock_stopped_by, null, 'nothing was stopped');
+    });
+
+    it('Sneakle: a whole piece stops the clock of the room, once; the others keep what they hold, and the round is scored with the bonus', async () => {
+        const { db, code, roundId, words } = await sneakTable(['ana', 'bo', 'cleo']);
+        // Bo lit a clock of two minutes; the sheets opened half a minute ago.
+        await lightRoomClock(db, 'sneak_rounds', roundId, { userId: 'bo', minutes: 2, now: Date.now() - COUNT - 30_000 });
+        const before = Date.now();
+        let view = await stopClock(db, { userId: 'ana', code, day: DAY, story: pieceFor(words.ana) });
+        const round = db.rows('SELECT clock_ends_at, clock_stopped_by FROM sneak_rounds WHERE id = ?', roundId)[0];
+        assert.equal(round.clock_stopped_by, 'ana');
+        assert.ok(Math.abs(Date.parse(round.clock_ends_at) - before) < 5_000, `the clock ends at the instant of the stop: ${round.clock_ends_at}`);
+        assert.equal(view.status, 'writing', 'the others are still waited for, for the moment the room gives');
+        assert.equal(view.locked, 1);
+        assert.equal(view.clock?.phase, 'out');
+        assert.equal(view.clock?.stoppedBy, 'ana');
+        const own = db.rows('SELECT bonus, timed_minutes, clock_seconds, locked_at FROM sneak_entries WHERE round_id = ? AND user_id = ?', roundId, 'ana')[0];
+        assert.deepEqual([own.bonus, own.timed_minutes, own.locked_at !== null], [SNEAK.stopBonus, 2, true]);
+        assert.ok(Math.abs(Number(own.clock_seconds) - 30) <= 2, `written under the clock to its stop: ${own.clock_seconds}`);
+
+        // Nobody stops it twice.
+        await refuses(stopClock(db, { userId: 'bo', code, day: DAY, story: pieceFor(words.bo) }), 409, 'clock_room_not_running');
+        // Bo’s sheet sends what it holds, as at zero; Cleo holds nothing.
+        view = await lockSneak(db, { userId: 'bo', code, day: DAY, story: pieceFor([...words.bo.slice(0, 3), 'teapot', 'oboe']) });
+        assert.equal(view.locked, 2);
+        // The moment the room gives has passed: Cleo is left out, and the round opens for reading.
+        await db.prepare('UPDATE sneak_rounds SET clock_ends_at = ? WHERE id = ?').bind(new Date(Date.now() - (ROOM_CLOCK.graceSeconds + 1) * SECOND).toISOString(), roundId).run();
+        assert.equal((await sneakState(db, 'cleo', code, DAY)).you, 'out');
+        assert.equal((await sneakState(db, 'ana', code, DAY)).status, 'guessing');
+
+        // Read and scored: the bonus stands with what the words earned, in the table and in the player's own numbers.
+        const picksFor = (id) => [words[id][0], ...BAIT, 'bench'];
+        await guessSneak(db, { userId: 'ana', code, day: DAY, target: 'bo', words: picksFor('bo') });
+        view = await guessSneak(db, { userId: 'bo', code, day: DAY, target: 'ana', words: picksFor('ana') });
+        assert.equal(view.status, 'resolved');
+        assert.equal(view.result?.players, 2);
+        assert.equal(view.result?.mine.bonus, 0, 'Bo stopped nothing');
+        const ana = (await sneakState(db, 'ana', code, DAY)).result;
+        assert.equal(ana?.mine?.bonus, SNEAK.stopBonus);
+        const row = ana?.table.find((one) => one.userId === 'ana');
+        assert.equal(row?.bonus, SNEAK.stopBonus);
+        assert.equal(row?.score, (row?.smuggled ?? 0) + (row?.caught ?? 0) + SNEAK.stopBonus);
+        assert.equal(db.rows('SELECT score FROM sneak_entries WHERE round_id = ? AND user_id = ?', roundId, 'ana')[0].score, row?.score, 'and so it is kept');
+    });
+
+    it('the score carries a player’s bonus, and a piece taken from the round earns nobody anything', () => {
+        const scored = scoreSneak({
+            entries: [
+                { userId: 'a', words: ['alpha', 'beta', 'gamma', 'delta', 'epsilon'], story: 'alpha beta gamma delta epsilon', bonus: 3 },
+                { userId: 'b', words: ['zeta', 'eta', 'theta', 'iota', 'kappa'], story: 'zeta eta theta iota kappa', voided: true }
+            ],
+            guesses: [
+                { entryUserId: 'a', readerId: 'b', words: ['alpha', 'beta'] },
+                { entryUserId: 'b', readerId: 'a', words: ['zeta', 'eta'] }
+            ],
+            lang: 'en'
+        });
+        const a = scored.players.find((one) => one.userId === 'a');
+        const b = scored.players.find((one) => one.userId === 'b');
+        assert.deepEqual([a?.smuggled, a?.caught, a?.bonus, a?.score], [3, 0, 3, 6], 'two of the five were caught; the picks in the taken piece are nothing');
+        assert.deepEqual([b?.smuggled, b?.caught, b?.bonus, b?.score], [0, 2, 0, 2], 'taken from the round: its words earned it nothing');
+        assert.deepEqual(scored.pieces.map((one) => one.voided), [false, true]);
+    });
+
+    it('Sneakle: the route of a stop passes the piece on, as the page asks it', async () => {
+        const { db, code, roundId, words } = await sneakTable(['ana', 'bo']);
+        await lightRoomClock(db, 'sneak_rounds', roundId, { userId: 'bo', minutes: 2, now: Date.now() - COUNT - 10_000 });
+        // The page asks with no day, so the server takes today's: the round is today's, then.
+        await db.prepare('UPDATE sneak_rounds SET duel_date = ? WHERE id = ?').bind(duelDay(), roundId).run();
+        /** As the page asks the route: a member at a local address. */
+        const ask = (/** @type {Record<string, unknown>} */ body) =>
+            stopRoute({
+                locals: { db, user: { id: 'ana' } },
+                cookies: { get: () => undefined },
+                request: new Request('http://127.0.0.1:8788/api/sneak/clock/stop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+                url: new URL('http://127.0.0.1:8788/api/sneak/clock/stop')
+            });
+        const sent = await ask({ code, story: pieceFor(words.ana) });
+        assert.equal(sent.status, 200, 'a whole piece, while the clock runs');
+        assert.equal((await sent.json()).clock?.stoppedBy, 'ana');
+    });
+
     it('Sneakle: a round left with one piece when the room’s clock ran out is going nowhere, and whoever is left may open another', async () => {
         const { db, code, roundId } = await sneakTable(['ana', 'bo']);
         await lightRoomClock(db, 'sneak_rounds', roundId, { userId: 'ana', minutes: 2, now: Date.now() - COUNT - 2 * MINUTE - (ROOM_CLOCK.graceSeconds + 2) * SECOND });
@@ -752,7 +855,7 @@ describe('the clock of a room', () => {
         assert.equal(lit.canDropClock, true, 'whoever lit it may put it out');
         assert.equal(lit.canOpenClock, false);
         assert.equal(await readClock(db, { userId: 'ana', game: 'siege', roundKey: siegeClockKey(roundId) }), null);
-        assert.deepEqual(await kept(db, 'siege', roundId), { minutes: 3, startsAt: lit.clock.startsAt, endsAt: lit.clock.endsAt, by: 'bo' });
+        assert.deepEqual(await kept(db, 'siege', roundId), { minutes: 3, startsAt: lit.clock.startsAt, endsAt: lit.clock.endsAt, by: 'bo', stoppedBy: null });
         view = await siegeState(db, 'ana', code, DAY);
         assert.deepEqual(view.clock, lit.clock);
         assert.equal(view.canDropClock, false, 'and nobody else');

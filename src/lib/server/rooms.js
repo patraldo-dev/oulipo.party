@@ -34,6 +34,39 @@ const count = async (db, sql, ...args) => Number((await db.prepare(sql).bind(...
 /** @param {Db} db @param {string} code */
 export const roomByCode = (db, code) => db.prepare('SELECT * FROM sneak_rooms WHERE code = ?').bind(code).first();
 
+/**
+ * The room a code names, of any game that has rooms, for whoever is in it:
+ * a code of nobody's is no room, and a player not in the room may do nothing
+ * in it. Sneakle and Basta keep their rooms in one table, Siege in another;
+ * the chat and the voice of a room begin here.
+ * @param {Db} db @param {string} userId @param {unknown} code
+ * @returns {Promise<Row>}
+ */
+export async function roomOf(db, userId, code) {
+    const wanted = normalizeCode(code);
+    if (!isCode(wanted)) throw new DuelError(404, 'no_room');
+    const room =
+        (await roomByCode(db, wanted)) ??
+        (await db.prepare("SELECT id, code, locale, 'siege' AS game FROM siege_rooms WHERE code = ?").bind(wanted).first()) ??
+        null;
+    if (!room) throw new DuelError(404, 'no_room');
+    const members = room.game === 'siege' ? 'siege_members' : 'sneak_members';
+    const inIt = await db.prepare(`SELECT 1 AS one FROM ${members} WHERE room_id = ? AND user_id = ?`).bind(room.id, userId).first();
+    if (!inIt) throw new DuelError(403, 'not_a_member');
+    return room;
+}
+
+/** The room a code names, of any game that has rooms, whoever asks: the room itself, or nothing. @param {Db} db @param {unknown} code @returns {Promise<Row | null>} */
+export async function anyRoomByCode(db, code) {
+    const wanted = normalizeCode(code);
+    if (!isCode(wanted)) return null;
+    return (
+        (await db.prepare('SELECT id, code, locale, game FROM sneak_rooms WHERE code = ?').bind(wanted).first()) ??
+        (await db.prepare("SELECT id, code, locale, 'siege' AS game FROM siege_rooms WHERE code = ?").bind(wanted).first()) ??
+        null
+    );
+}
+
 /** @param {Db} db @param {string} roomId @param {string} userId */
 export const isMember = async (db, roomId, userId) =>
     Boolean(await db.prepare('SELECT 1 FROM sneak_members WHERE room_id = ? AND user_id = ?').bind(roomId, userId).first());
@@ -259,8 +292,19 @@ export async function takeOut(db, room, { userId, target }) {
     if ((await hostOf(db, room.id)) !== userId) throw new DuelError(403, 'not_host');
     if (!(await isMember(db, room.id, whose))) throw new DuelError(404, 'no_member');
     await db.prepare('DELETE FROM sneak_members WHERE room_id = ? AND user_id = ?').bind(room.id, whose).run();
+    await dropVoice(db, room, whose);
     return whose;
 }
+
+/**
+ * Whoever leaves a room, or is taken out of it, is out of its voice at
+ * once: their row goes from the room's voice, and with it their name from
+ * «En la voz». Their page, told it is no longer in the room, closes what it
+ * holds. Called wherever the membership goes.
+ * @param {Db} db @param {Row} room @param {string} userId
+ */
+export const dropVoice = (db, room, userId) =>
+    db.prepare('DELETE FROM room_voice WHERE game = ? AND room_code = ? AND user_id = ?').bind(String(room.game ?? 'siege'), String(room.code), userId).run();
 
 /**
  * Hand the room to another of its members, as whoever runs it may; or, with

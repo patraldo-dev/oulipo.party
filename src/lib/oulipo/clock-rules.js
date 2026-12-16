@@ -41,15 +41,22 @@ export const ROOM_CLOCK = Object.freeze({
 /**
  * The clock a round keeps for its room, from the round's own columns; null
  * when the room has lit none.
- * @param {{ clock_minutes?: unknown, clock_starts_at?: unknown, clock_ends_at?: unknown, clock_by?: unknown } | null | undefined} row
- * @returns {{ minutes: number, startsAt: number, endsAt: number, by: string } | null}
+ * @param {{ clock_minutes?: unknown, clock_starts_at?: unknown, clock_ends_at?: unknown, clock_by?: unknown, clock_stopped_by?: unknown } | null | undefined} row
+ * @returns {{ minutes: number, startsAt: number, endsAt: number, by: string, stoppedBy: string | null } | null}
  */
 export function roomClockOf(row) {
     if (!row || !row.clock_minutes || typeof row.clock_starts_at !== 'string' || typeof row.clock_ends_at !== 'string') return null;
     const startsAt = Date.parse(row.clock_starts_at);
     const endsAt = Date.parse(row.clock_ends_at);
     if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt)) return null;
-    return { minutes: Number(row.clock_minutes), startsAt, endsAt, by: typeof row.clock_by === 'string' ? row.clock_by : '' };
+    return {
+        minutes: Number(row.clock_minutes),
+        startsAt,
+        endsAt,
+        by: typeof row.clock_by === 'string' ? row.clock_by : '',
+        // Whoever stopped it with a whole piece, while it ran; null while it runs its course.
+        stoppedBy: typeof row.clock_stopped_by === 'string' && row.clock_stopped_by ? row.clock_stopped_by : null
+    };
 }
 
 /**

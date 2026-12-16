@@ -326,8 +326,10 @@ export interface RoomClockView {
     minutes: number;
     startsAt: number;
     endsAt: number;
-    /** count: the sheet is covered and ten is counted. run: the sheet takes text. low: the last seconds. out: it ran out. */
+    /** count: the sheet is covered and ten is counted. run: the sheet takes text. low: the last seconds. out: it ran out, or a whole piece stopped it. */
     phase: 'count' | 'run' | 'low' | 'out';
+    /** Whoever stopped the clock with a whole piece, while it ran; null while it runs its course. */
+    stoppedBy: string | null;
 }
 
 // ── Smuggle ────────────────────────────────────────────────────────────
@@ -407,6 +409,8 @@ export interface SneakRow {
     smuggled: number;
     /** Points won and lost by what this player picked in the others' pieces. */
     caught: number;
+    /** Points besides the words: for stopping the clock of the room, or for a challenge. */
+    bonus: number;
     score: number;
 }
 
@@ -425,6 +429,22 @@ export interface SneakPieceView {
     decoys: string[];
     caughtBy: { word: string; names: string[] }[];
     reads: { readerId: string; name: string; mine: boolean; hits: string[]; decoys: string[]; points: number }[];
+    /** Gulliver took this piece out of the round on a challenge: its words earned nobody anything. */
+    voided: boolean;
+    /** Brought to Gulliver in the reading: who brought it, and what he said. */
+    challenge: SneakRuling | null;
+}
+
+/** Gulliver's ruling on a piece brought to him in a round's reading: whether it answers the round's stimulus, and nothing else. */
+export interface SneakRuling {
+    /** 'out': he took the piece from the round. 'in': he let it stand. */
+    verdict: 'in' | 'out';
+    /** His one line: what in the piece meets the stimulus, or what it goes on about instead. */
+    why: string;
+    /** Who brought the piece to him. */
+    by: string;
+    /** This player brought it. */
+    mine: boolean;
 }
 
 /** A Sneakle room as one player sees it. */
@@ -442,7 +462,20 @@ export interface SneakView {
     present: number;
     players: { userId: string; name: string; locked: boolean; mine: boolean; guessed: boolean }[];
     /** The others' pieces, once the round is open for reading. Never before. */
-    pieces: { userId: string; name: string; story: string; guessed: boolean }[];
+    pieces: {
+        userId: string;
+        name: string;
+        story: string;
+        guessed: boolean;
+        /** Gulliver took it from the round on a challenge: read by nobody, earning nobody anything. */
+        voided: boolean;
+        /** Brought to Gulliver in the reading: who brought it, and what he said. */
+        challenge: SneakRuling | null;
+    }[];
+    /** The rulings Gulliver has given in the round, each by who brought the piece. */
+    challenges: { target: string; challenger: string; verdict: 'in' | 'out'; why: string; mine: boolean }[];
+    /** While the round is read, this player may still bring one piece to Gulliver: once each. */
+    canChallenge: boolean;
     result: {
         players: number;
         table: SneakRow[];
@@ -450,6 +483,8 @@ export interface SneakView {
             smuggled: number;
             caught: number;
             score: number;
+            /** Points besides the words: for stopping the clock of the room, or for a challenge. */
+            bonus: number;
             /** The minutes this piece's round was given under the clock, and the seconds of writing it took; null without the clock. */
             timedMinutes: number | null;
             clockSeconds: number | null;

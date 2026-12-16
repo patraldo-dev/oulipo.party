@@ -7,6 +7,37 @@ import assert from 'node:assert/strict';
 import { tones } from '../src/lib/sound.js';
 
 describe('the sound of the timers', () => {
+    /** The notes of a ring, without their octaves: one per strike. @param {import('../src/lib/sound.js').Ring} kind */
+    const notes = (kind) => tones(kind).filter((_, i) => i % 2 === 0);
+
+    it('a clock stopped by a hand falls, and a challenge won rises', () => {
+        const stop = notes('stop');
+        assert.equal(stop.length, 2);
+        assert.ok(stop[1].hz < stop[0].hz, 'the stop falls');
+        const won = notes('won');
+        assert.equal(won.length, 2);
+        assert.ok(won[1].hz > won[0].hz, 'the challenge won rises');
+        const lost = notes('lost');
+        assert.ok(lost[1].hz < lost[0].hz, 'the challenge lost falls');
+    });
+
+    it('a result rises in three notes, a first place in four, each to a higher note than the last', () => {
+        const resolve = notes('resolve');
+        assert.equal(resolve.length, 3);
+        assert.ok(resolve.every((one, i) => i === 0 || one.hz > resolve[i - 1].hz), 'three notes up');
+        const win = notes('win');
+        assert.equal(win.length, 4);
+        assert.ok(win.every((one, i) => i === 0 || one.hz > win[i - 1].hz), 'four notes up');
+        assert.ok(win.at(-1).hz > resolve.at(-1).hz, 'and higher than a result');
+    });
+
+    it('a message and an arrival are said once, softly, and in that order of loudness', () => {
+        assert.equal(notes('pop').length, 1);
+        assert.equal(notes('join').length, 2);
+        assert.ok(notes('pop')[0].gain < notes('join')[0].gain, 'a message is softer than an arrival');
+        assert.ok(notes('join')[0].gain < notes('open')[0].gain, 'and an arrival softer than a sheet opening');
+    });
+
     it('a sheet that opens is one note with its octave under it', () => {
         const open = tones('open');
         assert.equal(open.length, 2);
@@ -25,9 +56,9 @@ describe('the sound of the timers', () => {
     });
 
     it('every tone is short, soft and audible', () => {
-        for (const kind of /** @type {const} */ (['open', 'end'])) {
+        for (const kind of /** @type {const} */ (['open', 'end', 'stop', 'won', 'lost', 'join', 'pop', 'resolve', 'win'])) {
             for (const one of tones(kind)) {
-                assert.ok(one.seconds > 0.05 && one.seconds < 0.4, `${kind}: ${one.seconds}s`);
+                assert.ok(one.seconds > 0.05 && one.seconds < 0.6, `${kind}: ${one.seconds}s`);
                 assert.ok(one.gain > 0.001 && one.gain < 0.2, `${kind}: gain ${one.gain}`);
                 assert.ok(one.hz > 200 && one.hz < 5000, `${kind}: ${one.hz} Hz`);
                 assert.ok(one.at >= 0);

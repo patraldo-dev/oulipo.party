@@ -27,6 +27,7 @@
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import { post } from '#lib/api.js';
     import { ring } from '#lib/sound.js';
+    import { sheetOpened } from '#lib/announce.js';
     import { BASTA, LIVE_VARIANTS, fullSheet, keyOf, linesOf, namedVariant } from '#lib/oulipo/basta-rules.js';
 
     /** @typedef {import('#lib/oulipo/types.js').BastaEntryView} BastaEntryView */
@@ -164,6 +165,7 @@
         window.clearInterval(ticker);
         ticker = window.setInterval(readClock, 200);
         ring('open');
+        sheetOpened();
         void sheet?.begin();
         tick().then(() => {
             // Where the sheet does not fit on one screen — a phone, with its keyboard — the letter and the clock go to the top of it.
@@ -307,7 +309,7 @@
 
     {#if stage === 'done' && entry}
         <!-- ── The closed round: what stood, what the table wrote, the points ── -->
-        <section class="glass-surface card basta-result" aria-label={$t('basta.total')}>
+        <section class="glass-surface card basta-result" aria-label={$t('basta.total')} data-win="false">
             <div class="basta-result-head">
                 <span class="basta-tile" aria-hidden="true"><span>{entry.letter}</span></span>
                 <div>

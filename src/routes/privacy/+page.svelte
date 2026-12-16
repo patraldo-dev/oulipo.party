@@ -23,6 +23,8 @@
             <li>{@html $t('legal.privacy.li2b')}</li>
             <li>{@html $t('legal.privacy.li2c')}</li>
             <li>{@html $t('legal.privacy.li2d')}</li>
+            <li>{@html $t('legal.privacy.li2e')}</li>
+            <li>{@html $t('legal.privacy.li2f')}</li>
         </ul>
     </section>
     <section>
@@ -32,6 +34,8 @@
     <section>
         <h2>{$t('legal.privacy.h4')}</h2>
         <p>{@html $t('legal.privacy.p4')}</p>
+        <p>{@html $t('legal.privacy.p4b')}</p>
+        <p>{@html $t('legal.privacy.p4c')}</p>
     </section>
     <section>
         <h2>{$t('legal.privacy.h5')}</h2>

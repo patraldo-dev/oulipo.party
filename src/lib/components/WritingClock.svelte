@@ -21,6 +21,7 @@
     import { countWords } from '#lib/oulipo/engine.js';
     import { CLOCK, clockLeft, clockPhase, clockReadout } from '#lib/oulipo/clock-rules.js';
     import { ring } from '#lib/sound.js';
+    import { sheetOpened } from '#lib/announce.js';
 
     /** What became of a piece the clock sent: sent; nothing to send; there, but not a piece's length; refused for another reason, which the page says. */
     /** @typedef {'sent' | 'nothing' | 'length' | 'error'} Outcome */
@@ -57,7 +58,8 @@
      *   onexpire?: () => Promise<Outcome>,
      *   on?: boolean,
      *   blocked?: boolean,
-     *   room?: { minutes: number, startsAt: number, endsAt: number } | null,
+     *   running?: boolean,
+     *   room?: { minutes: number, startsAt: number, endsAt: number, stoppedBy?: string | null } | null,
      *   serverNow?: number,
      *   canRemove?: boolean,
      *   onremove?: () => void,
@@ -78,6 +80,8 @@
         onexpire = () => Promise.resolve(/** @type {Outcome} */ ('sent')),
         on = $bindable(false),
         blocked = $bindable(false),
+        // True the instant the sheet opens under the clock, and until the clock is out or off: a page need not wait for its next ask to know the clock runs.
+        running = $bindable(false),
         room = undefined,
         serverNow = 0,
         canRemove = false,
@@ -180,6 +184,7 @@
     function enter(where) {
         const before = phase;
         phase = where;
+        running = where === 'run' || where === 'low';
         if (where === 'count') {
             // A reading keeps its texts in view, and its picks open, through the count.
             blocked = cover;
@@ -187,9 +192,10 @@
         }
         if (where === 'run' || where === 'low') {
             blocked = false;
-            // The sheet opens under the pen, and says so aloud once in its life.
+            // The sheet opens under the pen, and says so aloud once in its life; where a veil was over it, a wave goes down the page.
             if (before === 'count') {
                 ring('open');
+                if (cover) sheetOpened();
                 const box = sheet?.querySelector('textarea');
                 if (box) box.focus();
             }
@@ -201,7 +207,8 @@
         // The end is called out and rung only for a clock this page watched run. One found already run out — a page that came back, a card that drew again — is acted on in silence.
         if (before !== '') {
             speak($t('clock.out'));
-            ring('end');
+            // A clock stopped by a hand is heard as that, and not as one that ran out.
+            ring(room?.stoppedBy ? 'stop' : 'end');
         }
         void expire();
     }
@@ -211,6 +218,7 @@
         asking++;
         phase = '';
         on = false;
+        running = false;
         blocked = false;
     }
 

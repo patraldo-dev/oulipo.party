@@ -255,15 +255,19 @@ export function refereePrompt(locale, variant = 'classico') {
 }
 
 /** Extract text from either `{ response }` or OpenAI-style `{ choices }`. @param {unknown} answer */
-function textOf(answer) {
+export function textOf(answer) {
     const direct = responseText(answer);
     if (direct) return direct;
     const out = /** @type {any} */ (answer);
     return String(out?.choices?.[0]?.message?.content ?? out?.choices?.[0]?.text ?? '').trim();
 }
 
-/** Take a model's `why` as it may be written: one line, a reasonable length. @param {unknown} raw */
-export function cleanWhy(raw) {
+/**
+ * Take a model's `why` as it may be written: one line, no longer than `at` characters.
+ * @param {unknown} raw
+ * @param {number} [at]
+ */
+export function cleanWhy(raw, at = 90) {
     if (typeof raw !== 'string') return '';
     const line = raw
         .replace(/^```(?:json)?\s*/i, '')
@@ -275,7 +279,7 @@ export function cleanWhy(raw) {
         .replace(/^["'«“]+|["'»”]+$/g, '')
         .trim();
     if (!line || line.startsWith('{') || line.startsWith('[')) return '';
-    return line.slice(0, 90);
+    return line.slice(0, at);
 }
 
 /**
@@ -284,7 +288,7 @@ export function cleanWhy(raw) {
  * @param {string} raw
  * @returns {any}
  */
-function jsonIn(raw) {
+export function jsonIn(raw) {
     const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
     for (const candidate of [cleaned.match(/\{[\s\S]*\}/)?.[0], cleaned.match(/\[[\s\S]*\]/)?.[0], cleaned]) {
         if (!candidate) continue;

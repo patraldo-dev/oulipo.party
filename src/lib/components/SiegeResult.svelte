@@ -31,6 +31,8 @@
     const mine = $derived(result.mine);
     /** The player's own place in the table. */
     const place = $derived(result.table.find((row) => row.mine)?.rank ?? 0);
+    /** A first place with others at the table — or, alone, a word that went in: the result then comes in gold. */
+    const won = $derived(result.table.length > 1 ? place === 1 : (mine?.hits ?? 0) > 0);
     /** What each tag is called. @type {Record<import('#lib/oulipo/types.js').WordTag, string>} */
     const TAG = { plain: '', original: 'siege.tag.original', unanimous: 'siege.tag.unanimous', prompt: 'siege.tag.prompt' };
 
@@ -42,7 +44,7 @@
     <p class="locked"><GameIcon icon="siege" size={36} />{fill($t('siege.resolved'), { union: result.unionSize })}</p>
 
     {#if mine}
-        <dl class="tiles">
+        <dl class="tiles" data-win={won ? 'true' : undefined}>
             <div class="tile score">
                 <dt>{$t('duel.score')}</dt>
                 <dd>{signed(mine.score)}</dd>

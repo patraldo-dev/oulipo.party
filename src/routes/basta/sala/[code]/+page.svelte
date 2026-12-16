@@ -16,6 +16,8 @@
     import { goto } from '$app/navigation';
     import { fill, t } from '#lib/i18n/index.js';
     import GameCards from '#lib/components/GameCards.svelte';
+    import RoomChat from '#lib/components/RoomChat.svelte';
+    import RoomVoice from '#lib/components/RoomVoice.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import RoomMembers from '#lib/components/RoomMembers.svelte';
     import BastaSheet from '#lib/components/BastaSheet.svelte';
@@ -24,6 +26,8 @@
     import { SNEAK } from '#lib/oulipo/sneak-rules.js';
     import { post } from '#lib/api.js';
     import { ring } from '#lib/sound.js';
+    import { newlyLocked, nothingLocked, sheetOpened } from '#lib/announce.js';
+    import { toast } from '#lib/toasts.js';
 
     /** @typedef {import('#lib/oulipo/types.js').BastaRoomView} BastaRoomView */
     /** @typedef {import('#lib/oulipo/types.js').BastaRoomLine} BastaRoomLine */
@@ -197,6 +201,9 @@
     /** Call one of the room's endpoints. @param {string} path @param {unknown} [body] */
     const call = (path, body) => post(`/api/basta/room/${path}`, body);
 
+    /** Who has closed a sheet, as this page has seen it: a sheet closed while the page is open is said at the foot of the page. */
+    const lockedSeen = nothingLocked();
+
     /**
      * Take the room as the server now gives it, and give it back as what it
      * is. A round of another number starts from nothing but what was kept of
@@ -211,6 +218,16 @@
             notice = '';
         }
         view = payload;
+        // A sheet closed by another while this page is open is said at the foot of the page.
+        /** @type {{ userId: string, name: string, mine?: boolean }[]} */
+        const others = payload?.members ?? [];
+        /** @type {{ userId: string, closed?: boolean }[]} */
+        const played = payload?.round?.players ?? [];
+        const sheets = played.map((one) => {
+            const who = others.find((member) => member.userId === one.userId);
+            return { userId: String(one.userId), name: String(who?.name ?? ''), locked: Boolean(one.closed), mine: Boolean(who?.mine) };
+        });
+        for (const name of newlyLocked(sheets, lockedSeen, id)) toast(fill($t('toast.closed'), { name }));
         offset = Number(payload?.now ?? Date.now()) - Date.now();
         clock = Date.now();
         return /** @type {BastaRoomView} */ (payload);
@@ -441,6 +458,7 @@
     $effect(() => {
         if (phase !== 'write') return;
         ring('open');
+        sheetOpened();
         void sheet?.begin();
         tick().then(() => {
             const box = stageEl?.getBoundingClientRect();
@@ -470,6 +488,11 @@
 <div class="game-page basta-page">
     <GameCards active="basta" />
 
+    <!-- Whoever is in the room has its chat at hand. -->
+    {#if view}
+        <RoomChat code={CODE} locale={view.locale ?? start.locale} />
+    {/if}
+
     <header class="head basta-head">
         <GameIcon icon="basta" size={96} />
         <div>
@@ -484,6 +507,11 @@
 
     {#if stage === 'join' && notice}
         <p class="notice" aria-live="polite">{noticeText(notice)}</p>
+    {/if}
+
+    <!-- Whoever is in the room may speak and hear the others (RoomVoice.svelte), through every stage of a round. -->
+    {#if view && !apart && !failure}
+        <RoomVoice code={CODE} />
     {/if}
 
     {#if stage === 'noRoom' || stage === 'error' || stage === 'removed'}
@@ -621,7 +649,7 @@
                         <p class="basta-score">{$t('basta.room_standings')}</p>
                     </div>
                 </div>
-                <ol class="board by-room">
+                <ol class="board by-room" data-win={table.standings.length > 1 && table.standings[0]?.mine ? 'true' : 'false'}>
                     {#each table.standings as one, i (one.userId)}
                         <li class:mine={one.mine} data-rank={i + 1}>
                             <span class="rank">{i + 1}</span>

@@ -32,7 +32,29 @@ export async function lightRoomClock(db, rounds, roundId, { userId, minutes, now
         .run();
     // Two at the table lit it at once: the one that got there first lit the room's clock.
     if (saved.meta?.changes !== 1) throw new DuelError(409, 'clock_room_taken');
-    return { minutes: length, startsAt, endsAt, by: userId };
+    return { minutes: length, startsAt, endsAt, by: userId, stoppedBy: null };
+}
+
+/**
+ * Stop the clock of a round while it runs: it ends at this instant for every
+ * sheet, and the round keeps who stopped it. Once — two who stopped it
+ * together, the one who got there first stopped the clock of the room — and
+ * never after it ran out by itself.
+ * @param {Db} db
+ * @param {string} rounds The game's table of rounds
+ * @param {string} roundId
+ * @param {{ userId: string, now?: number }} input
+ */
+export async function stopRoomClock(db, rounds, roundId, { userId, now = Date.now() }) {
+    const at = new Date(now).toISOString();
+    const saved = await db
+        .prepare(
+            `UPDATE ${rounds} SET clock_ends_at = ?, clock_stopped_by = ?, updated_at = datetime('now')
+              WHERE id = ? AND status = 'writing' AND clock_minutes IS NOT NULL AND clock_stopped_by IS NULL AND clock_ends_at > ?`
+        )
+        .bind(at, userId, roundId, at)
+        .run();
+    if (saved.meta?.changes !== 1) throw new DuelError(409, 'clock_room_stopped');
 }
 
 /**
@@ -62,9 +84,9 @@ export async function putOutRoomClock(db, rounds, roundId, { userId, mayAlso, no
  * Null while the room has lit none.
  * @param {RoomClock | null} clock
  * @param {number} now
- * @returns {{ minutes: number, startsAt: number, endsAt: number, phase: 'count' | 'run' | 'low' | 'out' } | null}
+ * @returns {{ minutes: number, startsAt: number, endsAt: number, phase: 'count' | 'run' | 'low' | 'out', stoppedBy: string | null } | null}
  */
 export function roomClockView(clock, now) {
     if (!clock) return null;
-    return { minutes: clock.minutes, startsAt: clock.startsAt, endsAt: clock.endsAt, phase: clockPhase(clock, now) };
+    return { minutes: clock.minutes, startsAt: clock.startsAt, endsAt: clock.endsAt, phase: clockPhase(clock, now), stoppedBy: clock.stoppedBy };
 }

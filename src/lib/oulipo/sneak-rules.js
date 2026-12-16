@@ -51,7 +51,12 @@ export const SNEAK = Object.freeze({
     /** Points to a reader for every dealt word they pick. */
     caughtEach: 1,
     /** Points to a reader for every word picked that was not dealt. */
-    missedEach: -1
+    missedEach: -1,
+    /** Points to whoever stops the clock of the room with a whole piece: the five words in it. */
+    stopBonus: 3,
+    /** Points to a reader whose challenge Gulliver upholds, and what one he does not takes from them. */
+    challengeWon: 2,
+    challengeLost: -1
 });
 
 /** A 32-bit hash of a string. @param {string} text */
@@ -111,18 +116,26 @@ export function dealWords(pool, players, seedKey) {
 }
 
 /**
+ * A player's numbers in a round. `bonus` is what they earned besides the
+ * words: for stopping the clock of the room, or for a challenge.
  * @typedef {{
  *   userId: string,
  *   words: string[],
  *   story: string,
  *   smuggled: number,
  *   caught: number,
+ *   bonus: number,
  *   score: number
  * }} SneakPlayer
+ */
+/**
+ * A piece after a round. `voided` says it was taken from the round on a
+ * challenge Gulliver upheld: its words earned nobody anything.
  * @typedef {{
  *   userId: string,
  *   words: { word: string, absent: boolean, caughtBy: string[] }[],
- *   reads: { readerId: string, hits: string[], decoys: string[], points: number }[]
+ *   reads: { readerId: string, hits: string[], decoys: string[], points: number }[],
+ *   voided: boolean
  * }} SneakPiece
  */
 
@@ -130,21 +143,24 @@ export function dealWords(pool, players, seedKey) {
  * Score a round. A word is caught when a reader picks it or any form of it.
  * A writer earns from the readers who read their piece and missed the word; a
  * reader earns and loses by what they picked. A dealt word the piece does not
- * hold earns nobody anything.
- * @param {{ entries: { userId: string, words: string[], story: string }[], guesses: { entryUserId: string, readerId: string, words: string[] }[], lang: Lang }} input
+ * hold earns nobody anything. A piece taken from the round on a challenge
+ * (`voided`) earns its writer and its readers nothing, whatever was picked in
+ * it. A player's `bonus` — for stopping the clock of the room, or for a
+ * challenge — is added to what their words earned.
+ * @param {{ entries: { userId: string, words: string[], story: string, bonus?: number, voided?: boolean }[], guesses: { entryUserId: string, readerId: string, words: string[] }[], lang: Lang }} input
  * @returns {{ players: SneakPlayer[], pieces: SneakPiece[] }}
  */
 export function scoreSneak({ entries, guesses, lang }) {
-    const tally = new Map(entries.map((entry) => [entry.userId, { userId: entry.userId, words: entry.words, story: entry.story, smuggled: 0, caught: 0, score: 0 }]));
+    const tally = new Map(entries.map((entry) => [entry.userId, { userId: entry.userId, words: entry.words, story: entry.story, smuggled: 0, caught: 0, bonus: entry.bonus ?? 0, score: 0 }]));
     /** @type {SneakPiece[]} */
     const pieces = entries.map((entry) => {
         const reads = guesses
             .filter((guess) => guess.entryUserId === entry.userId)
             .map((guess) => {
                 const scored = scoreGuesses(entry.story, entry.words, guess.words, lang);
-                const points = scored.spotted.length * SNEAK.caughtEach + scored.decoys.length * SNEAK.missedEach;
+                const points = entry.voided ? 0 : scored.spotted.length * SNEAK.caughtEach + scored.decoys.length * SNEAK.missedEach;
                 const reader = tally.get(guess.readerId);
-                if (reader) reader.caught += points;
+                if (reader && !entry.voided) reader.caught += points;
                 return { readerId: guess.readerId, hits: scored.spotted, decoys: scored.decoys, points };
             });
         // A dealt word the piece does not hold is nobody's: a round under the clock need not use all five.
@@ -155,10 +171,10 @@ export function scoreSneak({ entries, guesses, lang }) {
             caughtBy: reads.filter((read) => read.hits.includes(word)).map((read) => read.readerId)
         }));
         const writer = tally.get(entry.userId);
-        if (writer) writer.smuggled = words.reduce((sum, one) => sum + (one.absent ? 0 : (reads.length - one.caughtBy.length) * SNEAK.smuggledEach), 0);
-        return { userId: entry.userId, words, reads };
+        if (writer) writer.smuggled = entry.voided ? 0 : words.reduce((sum, one) => sum + (one.absent ? 0 : (reads.length - one.caughtBy.length) * SNEAK.smuggledEach), 0);
+        return { userId: entry.userId, words, reads, voided: Boolean(entry.voided) };
     });
-    for (const player of tally.values()) player.score = player.smuggled + player.caught;
+    for (const player of tally.values()) player.score = player.smuggled + player.caught + player.bonus;
     return { players: [...tally.values()], pieces };
 }
 
@@ -186,6 +202,7 @@ export function sneakTable(score, names, me = null) {
             rank: above && above.score === player.score ? above.rank : i + 1,
             smuggled: player.smuggled,
             caught: player.caught,
+            bonus: player.bonus,
             score: player.score
         });
     });

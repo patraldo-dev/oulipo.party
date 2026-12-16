@@ -49,6 +49,7 @@
     <section>
         <h2>{$t('legal.terms.h6')}</h2>
         <p>{@html $t('legal.terms.p6')}</p>
+        <p>{@html $t('legal.terms.p6b')}</p>
     </section>
     <section>
         <h2>{$t('legal.terms.h7')}</h2>

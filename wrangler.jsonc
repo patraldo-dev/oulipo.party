@@ -5,7 +5,10 @@
 // them. Secrets live on each Worker, not here: BETTER_AUTH_SECRET, the OAuth
 // client secrets (GOOGLE_CLIENT_SECRET, GITHUB_CLIENT_SECRET,
 // DISCORD_CLIENT_SECRET) and DISCORD_SHARE_WEBHOOK (the webhook of the site's
-// Discord channel, which "Share to Discord" posts with), set with
+// Discord channel, which "Share to Discord" posts with); and, for the
+// voice of the rooms through Cloudflare's Realtime SFU, REALTIME_SFU_APP_ID,
+// REALTIME_SFU_BEARER_TOKEN, TURN_KEY_ID and TURN_KEY_API_TOKEN — the voice is
+// offered only where the first two are set. All set with
 // `wrangler secret put NAME [--env staging]`.
 {
 	"$schema": "node_modules/wrangler/config-schema.json",

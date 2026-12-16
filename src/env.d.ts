@@ -12,6 +12,14 @@ declare global {
 			DISCORD_CLIENT_SECRET?: string;
 			/** The webhook of the site's Discord channel. "Share to Discord" is offered only where it is set. */
 			DISCORD_SHARE_WEBHOOK?: string;
+			/** The voice of the rooms, carried by Cloudflare's Realtime SFU: offered only where its app and its secret are both set. */
+			REALTIME_SFU_APP_ID?: string;
+			REALTIME_SFU_BEARER_TOKEN?: string;
+			/** The TURN key of the SFU: how a page reaches the voice from behind a strict network. Without it, STUN alone. */
+			TURN_KEY_ID?: string;
+			TURN_KEY_API_TOKEN?: string;
+			/** Another SFU than Cloudflare's: for the walks' stand-in alone, never set on the site. */
+			REALTIME_SFU_ORIGIN?: string;
 		}
 	}
 }
