@@ -1,20 +1,22 @@
 // src/lib/server/oulipo-duel.js
 // The solitaire duel, in exchanges.
 //
-// The day is one duel (2026-12-02). Each round is an exchange: prepare —
+// The day's duel is one match (2026-12-02). Each round is an exchange: prepare —
 // Sappho writes a fresh hidden piece for it against its own stimulus — then
 // the member writes a piece of their own and sends some of its words against
 // hers. The exchange is settled at the lock: DUEL.pinHits of her words or
 // more take it for the member, fewer for her. She then rewrites her piece
 // without the sent words — the consequence shown, never the verdict — and
 // every word locked today holds all day, so a later rewrite has to get
-// around the whole day's take. First to two exchanges takes the day, three
-// rounds at most.
+// around the whole day's take. First to two exchanges takes the duel, three
+// rounds at most. Once the day's duel is decided, another may be played
+// (2026-12-16, while few people play): it is saved and does not score — the
+// board, the card and the copied line count the first alone.
 //
 // The points are an older layer, kept behind the page's Advanced door: the
-// round's score is banked to the member's purse, which stakes side bets on
-// the next round's hidden piece, and every hit word still in her rewrite
-// when she is pinned pays its dividend.
+// round's score is banked to the member's purse — in the day's duel only —
+// which stakes side bets on the next round's hidden piece, and every hit word
+// still in her rewrite when she is pinned pays its dividend.
 //
 // Everything here takes `db` and `ai` as arguments and imports nothing from
 // the runtime, so the whole flow runs under node:test against SQLite.
@@ -31,6 +33,7 @@
 /** @typedef {import('#lib/oulipo/types.js').RoundView} RoundView */
 /** @typedef {import('#lib/oulipo/types.js').BoardRow} BoardRow */
 /** @typedef {import('#lib/oulipo/types.js').DayDuel} DayDuel */
+/** @typedef {import('#lib/oulipo/types.js').CurrentDuel} CurrentDuel */
 /** @typedef {import('#lib/oulipo/types.js').ExchangeOutcome} ExchangeOutcome */
 
 import {
@@ -197,8 +200,8 @@ export async function readStreak(db, userId, day) {
 }
 
 /**
- * The member's standing tally: rounds locked and points earned, over every
- * day. Derived, never stored.
+ * The member's standing tally: rounds locked and points earned over every
+ * day's duel — a duel played again is not on it. Derived, never stored.
  * @param {Db} db @param {string} userId
  * @returns {Promise<{ rounds: number, points: number }>}
  */
@@ -206,7 +209,7 @@ export async function readTally(db, userId) {
     const row = await db
         .prepare(
             `SELECT COUNT(*) AS rounds, COALESCE(SUM(score), 0) AS points
-               FROM oulipo_duel_rounds WHERE user_id = ? AND status = 'locked'`
+               FROM oulipo_duel_rounds WHERE user_id = ? AND status = 'locked' AND duel_no = 1`
         )
         .bind(userId)
         .first();
@@ -247,21 +250,22 @@ export function foldDay(rounds) {
 }
 
 /**
- * The day's duel for one member: how many exchanges each side has taken, and
- * whether the day is decided. Derived from the rounds themselves, never
+ * One duel of a member's day, by its number: how many exchanges each side has
+ * taken, and whether it is decided. Derived from the rounds themselves, never
  * stored. Each exchange is listed in the order it was locked, with its sent
- * words as marks, so the day can be shown and shared as it went.
- * @param {Db} db @param {string} userId @param {string} day
+ * words as marks, so the duel can be shown and shared as it went. The first
+ * is the day's duel: the board, the card and the copied line count it alone.
+ * @param {Db} db @param {string} userId @param {string} day @param {number} [no] 1, the day's duel
  * @returns {Promise<DayDuel>}
  */
-export async function readDayDuel(db, userId, day) {
+export async function readDayDuel(db, userId, day, no = 1) {
     const { results } = await db
         .prepare(
             `SELECT hits, ropes FROM oulipo_duel_rounds
-              WHERE user_id = ? AND duel_date = ? AND status = 'locked'
+              WHERE user_id = ? AND duel_date = ? AND status = 'locked' AND duel_no = ?
               ORDER BY locked_at ASC, rowid ASC`
         )
-        .bind(userId, day)
+        .bind(userId, day, no)
         .all();
     return foldDay(
         (results ?? []).map((row) => ({
@@ -271,6 +275,22 @@ export async function readDayDuel(db, userId, day) {
                 .join('')
         }))
     );
+}
+
+/**
+ * The duel being played: the last one the member opened today — the day's,
+ * until it is decided and another is asked for — with its number. Before any
+ * round, it is the first, unplayed.
+ * @param {Db} db @param {string} userId @param {string} day
+ * @returns {Promise<CurrentDuel>}
+ */
+export async function readCurrentDuel(db, userId, day) {
+    const row = await db
+        .prepare('SELECT MAX(duel_no) AS no FROM oulipo_duel_rounds WHERE user_id = ? AND duel_date = ?')
+        .bind(userId, day)
+        .first();
+    const no = Math.max(1, Number(row?.no ?? 0));
+    return { no, ...(await readDayDuel(db, userId, day, no)) };
 }
 
 /**
@@ -373,14 +393,15 @@ async function ensureRoundDraft(db, ai, round, locale, day) {
  * fresh one with its own hidden piece. Open rounds left over from earlier
  * days are voided — their wagers refunded, their empty rows removed. Returns
  * what a player may know before locking: the prompt, that the piece is
- * ready, and the round's id.
+ * ready, the round's id, and the duel under way — another one may have just
+ * opened, and the page must show that duel's score, and none of its stakes.
  * @param {Db} db
  * @param {Engine | null | undefined} ai
  * @param {string} userId
  * @param {unknown} locale
  * @param {string} day
  * @param {{ addressKey?: string | null }} [options]
- * @returns {Promise<{ prompt: { id: string | null, text: string }, draftReady: boolean, roundId: string }>}
+ * @returns {Promise<{ prompt: { id: string | null, text: string }, draftReady: boolean, roundId: string, duel: CurrentDuel }>}
  */
 export async function prepareDuel(db, ai, userId, locale, day, { addressKey = null } = {}) {
     if (!isLang(locale)) throw new DuelError(400, 'bad_language', String(locale));
@@ -400,7 +421,12 @@ export async function prepareDuel(db, ai, userId, locale, day, { addressKey = nu
         const open = await readOpenRound(db, userId, day);
         if (open) {
             const draft = await ensureRoundDraft(db, ai, open, /** @type {Lang} */ (locale), day);
-            return { prompt: { id: draft.prompt_id ?? null, text: draft.prompt_text }, draftReady: true, roundId: String(open.id) };
+            return {
+                prompt: { id: draft.prompt_id ?? null, text: draft.prompt_text },
+                draftReady: true,
+                roundId: String(open.id),
+                duel: await readCurrentDuel(db, userId, day)
+            };
         }
     } catch (error) {
         if (error instanceof DuelError) throw error;
@@ -408,15 +434,16 @@ export async function prepareDuel(db, ai, userId, locale, day, { addressKey = nu
         throw new DuelError(503, 'draft_failed', reason(error));
     }
 
-    // The day is one duel, first to two exchanges. Once one side has taken
-    // two, the day is decided and nothing more opens — said first, because
-    // it is the truth of the day; the round limit stands behind it.
-    const duel = await readDayDuel(db, userId, day);
-    if (duel.decided) throw new DuelError(409, 'duel_decided');
+    // The duel under way is the last one opened. Once it is decided, another
+    // may be asked for: its own stimulus, its own hidden piece, saved and not
+    // scoring — the first stays the day's. Behind that stands the day's
+    // longest day, the same for a guest's address.
+    const current = await readCurrentDuel(db, userId, day);
+    const duelNo = current.decided ? current.no + 1 : current.no;
     if ((await readLockedCount(db, userId, day)) >= DUEL.roundsPerDay) {
         throw new DuelError(429, 'round_limit', `${DUEL.roundsPerDay} rounds a day`);
     }
-    if (addressKey && (await overAddressLimit(db, addressKey, day, DUEL.anonDuelsPerDay * DUEL.roundsPerDay))) {
+    if (addressKey && (await overAddressLimit(db, addressKey, day, DUEL.roundsPerDay))) {
         throw new DuelError(429, 'round_limit');
     }
 
@@ -436,24 +463,30 @@ export async function prepareDuel(db, ai, userId, locale, day, { addressKey = nu
         misses: 0,
         score: 0,
         muzzle_pct: 0,
-        draft_tokens: 0
+        draft_tokens: 0,
+        duel_no: duelNo
     };
     await db
         .prepare(
             `INSERT INTO oulipo_duel_rounds
                (id, user_id, locale, duel_date, draft_id, story, policy, ropes, rope_count,
-                story_types, hits, misses, score, muzzle_pct, draft_tokens, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'writing')`
+                story_types, hits, misses, score, muzzle_pct, draft_tokens, duel_no, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'writing')`
         )
         .bind(
             round.id, round.user_id, round.locale, round.duel_date, round.draft_id, round.story, round.policy,
             round.ropes, round.rope_count, round.story_types, round.hits, round.misses, round.score,
-            round.muzzle_pct, round.draft_tokens
+            round.muzzle_pct, round.draft_tokens, round.duel_no
         )
         .run();
     try {
         const draft = await ensureRoundDraft(db, ai, round, /** @type {Lang} */ (locale), day);
-        return { prompt: { id: draft.prompt_id ?? null, text: draft.prompt_text }, draftReady: true, roundId: round.id };
+        return {
+            prompt: { id: draft.prompt_id ?? null, text: draft.prompt_text },
+            draftReady: true,
+            roundId: round.id,
+            duel: await readCurrentDuel(db, userId, day)
+        };
     } catch (error) {
         if (error instanceof DuelError) throw error;
         console.error('[duel] draft failed:', reason(error));
@@ -501,6 +534,8 @@ export async function roundView(db, row, draft, { purse = null } = {}) {
     const ropes = /** @type {Rope[]} */ (parseJson(row.ropes, []));
     const ropeKeys = ropes.map((rope) => rope.key);
     const pot = potFor(countWords(row.story));
+    // Which duel of the day the round belongs to: 1 is the day's, later ones were played again.
+    const duelNo = Number(row.duel_no ?? 1);
     return {
         id: row.id,
         date: row.duel_date,
@@ -533,7 +568,7 @@ export async function roundView(db, row, draft, { purse = null } = {}) {
         /** The minutes this round was given under the clock, and the seconds of writing it took; null without the clock. */
         timedMinutes: row.timed_minutes == null ? null : Number(row.timed_minutes),
         clockSeconds: row.clock_seconds == null ? null : Number(row.clock_seconds),
-        duel: await readDayDuel(db, String(row.user_id), String(row.duel_date)),
+        duel: { no: duelNo, ...(await readDayDuel(db, String(row.user_id), String(row.duel_date), duelNo)) },
         draft: {
             text: draftText,
             tokens: row.draft_tokens,
@@ -555,8 +590,10 @@ export async function roundView(db, row, draft, { purse = null } = {}) {
  * words and none of the prompt's. The piece is graded for craft (advisory:
  * kept and shown, multiplying nothing), the score is hits × pot ÷ sent plus
  * the echo, the round's side bets are settled against the hidden piece, and
- * the score is banked to the purse. If the member had no open round, one is
- * made — an old client is answered, not refused.
+ * the score is banked to the purse — in the day's duel; one played again is
+ * saved and scores nothing. If the member had no open round, one is made —
+ * an old client is answered, not refused — unless the duel under way is
+ * decided: a lock never opens another duel.
  * @param {Db} db
  * @param {Engine | null | undefined} ai
  * @param {{ userId: string, locale: unknown, day: string, story: unknown, ropes: unknown, addressKey?: string | null, timed?: boolean }} input
@@ -580,16 +617,15 @@ export async function lockDuel(db, ai, { userId, locale, day, story, ropes, addr
     }
     if (!wanted.length) throw new DuelError(400, 'ropes_missing');
 
-    // The day is one duel; once one side has taken two exchanges, it is over.
-    if ((await readDayDuel(db, userId, day)).decided) {
-        throw new DuelError(409, 'duel_decided');
-    }
+    // The day's longest day stands behind everything.
     if ((await readLockedCount(db, userId, day)) >= DUEL.roundsPerDay) {
         throw new DuelError(429, 'round_limit', `${DUEL.roundsPerDay} rounds a day`);
     }
 
     let open = await readOpenRound(db, userId, day);
     if (!open) {
+        // A lock never opens another duel: it is asked for.
+        if ((await readCurrentDuel(db, userId, day)).decided) throw new DuelError(409, 'duel_decided');
         if (!ai) throw new DuelError(503, 'no_engine');
         await prepareDuel(db, ai, userId, locale, day, { addressKey });
         open = await readOpenRound(db, userId, day);
@@ -597,6 +633,7 @@ export async function lockDuel(db, ai, { userId, locale, day, story, ropes, addr
     }
     const draft = (await readRoundDraft(db, String(open.id))) ?? (open.draft_id ? await readDraftById(db, String(open.draft_id)) : null);
     if (!draft) throw new DuelError(503, 'draft_missing');
+    const duelNo = Number(open.duel_no ?? 1);
 
     // The prompt's words are hers already: the picker greys them out, and the
     // server refuses them however the ask was made. The same folding decides,
@@ -675,10 +712,14 @@ export async function lockDuel(db, ai, { userId, locale, day, story, ropes, addr
     }
 
     // The round's side bets settle against the hidden piece, then the score
-    // banks to the purse.
-    const usedKeys = new Set(analyze(draft.content, locale, policy).types.map((type) => type.key));
-    await settleWagers(db, { roundId: String(open.id), userId, usedKeys });
-    const purse = await addPurse(db, userId, score);
+    // banks to the purse — in the day's duel. A duel played again is saved
+    // and does not score: nothing is staked on it, and nothing banks.
+    let purse = null;
+    if (duelNo === 1) {
+        const usedKeys = new Set(analyze(draft.content, locale, policy).types.map((type) => type.key));
+        await settleWagers(db, { roundId: String(open.id), userId, usedKeys });
+        purse = await addPurse(db, userId, score);
+    }
 
     // The stored row is the truth: it carries the rewrite defaults too.
     return roundView(db, (await readRoundById(db, String(open.id))) ?? { ...open, ...verdict, score, craft }, draft, { purse });
@@ -874,7 +915,8 @@ export async function rewriteDuel(db, ai, { userId, day, roundId = null, pause =
                 .prepare('UPDATE oulipo_duel_rounds SET hostage_bonus = ? WHERE id = ? AND hostage_bonus IS NULL')
                 .bind(bonus, String(row.id))
                 .run();
-            if (bonus > 0) await addPurse(db, userId, bonus);
+            // The dividend is the day's duel's: a duel played again does not score.
+            if (bonus > 0 && Number(fresh.duel_no ?? 1) === 1) await addPurse(db, userId, bonus);
         }
     }
     return again();

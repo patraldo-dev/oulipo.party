@@ -31,6 +31,8 @@ export async function POST({ locals, cookies, request, url }) {
         if (!isLang(locale)) throw new DuelError(400, 'bad_language', String(locale));
         const open = await readOpenRound(db, userId, duelDay());
         if (!open) throw new DuelError(409, 'round_missing');
+        // A duel played again does not score: nothing is staked on it.
+        if (Number(open.duel_no ?? 1) > 1) throw new DuelError(409, 'replay');
         const policy = defaultPolicy(locale);
         const storyText = String(open.story ?? '');
         const source = storyText.trim() ? storyText : String(body.story ?? '');

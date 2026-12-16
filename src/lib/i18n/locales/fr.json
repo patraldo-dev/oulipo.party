@@ -217,7 +217,7 @@
   "duel.contract.4": "le grand filet",
   "duel.contract.5": "tout le gréement",
   "duel.play_again": "Échange suivant",
-  "duel.round_limit": "Un duel, c’est trois échanges. Reviens demain pour le prochain.",
+  "duel.round_limit": "Tu as déjà verrouillé {n} échanges aujourd’hui : c’est la plus longue journée possible. Reviens demain pour continuer.",
   "duel.craft.0": "plate",
   "duel.craft.1": "habile",
   "duel.craft.2": "vive",
@@ -319,7 +319,7 @@
   "duel.exchange_line": "Échanges — toi {mine} · lui {his}",
   "duel.verdict_you": "Tu l’as épinglé {mine}–{his}.",
   "duel.verdict_him": "Il s’est dégagé de tes cordes {his}–{mine}.",
-  "duel.decided": "Le duel du jour est décidé. Reviens demain pour le prochain.",
+  "duel.decided": "Le duel du jour est décidé. C’est celui que compte le tableau.",
   "duel.advanced": "Avancé — mises et bourse",
   "duel.advanced_result": "Mises et bourse",
   "hub.duel_verdict_you": "Aujourd’hui, tu l’as épinglé {mine}–{his}",
@@ -815,5 +815,10 @@
   "voice.lost": "La connexion de la voix a été perdue.",
   "legal.privacy.li2f": "<strong>Qui est dans la voix d’une salle :</strong> ton nom et celui des autres de l’appel, une minute à la fois, tant que la page le demande. La voix elle-même n’est pas gardée.",
   "legal.privacy.p4c": "Quand tu entres dans la voix d’une salle, ta voix passe par les serveurs de Cloudflare jusqu’aux autres joueurs de la salle, et la leur jusqu’à toi ; elle n’est jamais enregistrée ni gardée.",
-  "share.discord_piece_confirm": "Ton texte va être publié dans le canal Discord du site, où tout le monde peut le lire. Le publier ?"
+  "share.discord_piece_confirm": "Ton texte va être publié dans le canal Discord du site, où tout le monde peut le lire. Le publier ?",
+  "duel.another": "Jouer un autre duel",
+  "duel.replay_line": "Duel {n} du jour : il est gardé, mais ne compte pas. Le tableau compte le premier.",
+  "duel.replay_share": "Le résultat copié ou partagé est celui du premier duel, celui qui compte.",
+  "duel.replay_no_stakes": "Un duel rejoué ne prend pas de mises : il ne compte pas.",
+  "duel.replay_card": "Duel {n} du jour · {standing}"
 }

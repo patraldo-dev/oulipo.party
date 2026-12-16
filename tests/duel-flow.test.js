@@ -14,6 +14,7 @@ import {
     getBoard,
     lockDuel,
     prepareDuel,
+    readCurrentDuel,
     readDayDuel,
     readDraftById,
     readLatestLocked,
@@ -84,7 +85,8 @@ test('prepare makes a round with its own hidden piece, and reuses the one being 
     assert.equal(first.prompt.text, PROMPTS.es);
     assert.equal(typeof first.prompt.id, 'string');
     assert.equal(first.draftReady, true);
-    assert.deepEqual(Object.keys(first).sort(), ['draftReady', 'prompt', 'roundId']);
+    assert.deepEqual(Object.keys(first).sort(), ['draftReady', 'duel', 'prompt', 'roundId']);
+    assert.deepEqual(first.duel, { no: 1, mine: 0, his: 0, rounds: 0, decided: false, winner: null, exchanges: [] }, 'the day’s duel, unplayed');
     assert.ok(!JSON.stringify(first).includes('hidden piece'), 'the draft must not leak before locking');
 
     // Preparing again keeps the round already being written: no second piece.
@@ -204,6 +206,7 @@ test('lock and rewrite run the same way in fr, en and es', async () => {
         assert.equal(view.tier, 0, lang);
         // Settled at the lock: three hits, under the five that take an exchange.
         assert.deepEqual(view.duel, {
+            no: 1,
             mine: 0,
             his: 1,
             rounds: 1,
@@ -364,7 +367,7 @@ test('misses cost nothing but their slot, and the ledger remembers every word', 
     assert.equal(db.rows('SELECT COUNT(*) AS n FROM duel_ledger')[0].n, 3);
 });
 
-// ── A day is one duel ──────────────────────────────────────────────────
+// ── The day's duel, and duels played again ─────────────────────────────
 
 /** Settle the latest locked exchange with four passes that all keep a word of his choosing. */
 const pin = (db, lines) => rewriteUntilSettled(db, fakeAi(lines));
@@ -424,10 +427,13 @@ test('a day is first to two: two exchanges under five hits and the day is his', 
             { outcome: 'him', marks: '🟢' }
         ]
     });
-    // Nothing more opens today, on either path.
-    await rejectsCode(prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY), 409, 'duel_decided');
+    // The day's duel stays as it is, and a lock never opens another one.
     await rejectsCode(lock(db, { ropes: ['padre'] }), 409, 'duel_decided');
-    assert.equal(db.rows('SELECT COUNT(*) AS n FROM oulipo_duel_rounds')[0].n, 2, 'the third exchange is never even prepared');
+    assert.equal(db.rows('SELECT COUNT(*) AS n FROM oulipo_duel_rounds')[0].n, 2, 'a third exchange is never even prepared');
+    // Asked for, another duel opens: saved, and not the day's.
+    const again = await prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY);
+    assert.equal(db.rows(`SELECT duel_no FROM oulipo_duel_rounds WHERE id = '${again.roundId}'`)[0].duel_no, 2);
+    assert.equal((await readDayDuel(db, 'player', DAY)).his, 2, 'the day is still the first duel');
     // Tomorrow is another duel.
     await prepareDuel(
         db,
@@ -467,7 +473,7 @@ test('two exchanges of five or more take the day before a third is played', asyn
         duel.exchanges.map((exchange) => exchange.outcome),
         ['you', 'you']
     );
-    await rejectsCode(prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY), 409, 'duel_decided');
+    assert.equal((await readCurrentDuel(db, 'player', DAY)).no, 1, 'until another is asked for, the day’s duel is the one under way');
 });
 
 test('one apiece, and the third exchange decides it', async () => {
@@ -486,13 +492,74 @@ test('one apiece, and the third exchange decides it', async () => {
         duel.exchanges.map((exchange) => exchange.outcome),
         ['him', 'you', 'him']
     );
-    // Three exchanges are the most a day holds; the round limit stands behind the verdict.
-    assert.equal(DUEL.roundsPerDay, 3);
-    await rejectsCode(prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY), 409, 'duel_decided');
-    assert.equal(db.rows(`SELECT COUNT(*) AS n FROM oulipo_duel_rounds WHERE status = 'locked'`)[0].n, DUEL.roundsPerDay);
+    // Three exchanges are the most a duel holds; asked for, another opens.
+    assert.equal(db.rows(`SELECT COUNT(*) AS n FROM oulipo_duel_rounds WHERE status = 'locked'`)[0].n, 3);
+    const again = await prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY);
+    assert.notEqual(again.roundId, third.id);
+    assert.equal((await readCurrentDuel(db, 'player', DAY)).no, 2, 'the third exchange decided the day’s duel: this one is another');
 });
 
-test('the next exchange opens at once after a lock, and never once the day is decided', async () => {
+test('a duel played again the same day is saved and does not score: the first stays the day’s', async () => {
+    const db = await setup();
+    // The day's duel, taken two exchanges to none.
+    await lock(db);
+    await prepareDuel(db, fakeAi([PROMPT, SCENES.es.draft]), 'player', 'es', DAY);
+    await lock(db);
+    const day = await readDayDuel(db, 'player', DAY);
+    assert.deepEqual([day.mine, day.his, day.decided], [2, 0, true]);
+    const purse = await readPurse(db, 'player');
+    const tally = await readTally(db, 'player');
+
+    // Asked for: another duel, with a stimulus and a hidden piece of its own.
+    const again = await prepareDuel(db, fakeAi([PROMPTS.es, SCENES.es.draft]), 'player', 'es', DAY);
+    assert.deepEqual(again.duel, { no: 2, mine: 0, his: 0, rounds: 0, decided: false, winner: null, exchanges: [] }, 'the answer says another duel is under way, from naught');
+    assert.equal(db.rows('SELECT COUNT(*) AS n FROM oulipo_duel_drafts')[0].n, 3, 'a third hidden piece, written for the third exchange');
+    assert.equal(db.rows('SELECT COUNT(*) AS n FROM daily_prompts WHERE round_id IS NOT NULL')[0].n, 3, 'and a third stimulus');
+    assert.deepEqual(await readCurrentDuel(db, 'player', DAY), { no: 2, mine: 0, his: 0, rounds: 0, decided: false, winner: null, exchanges: [] });
+
+    // Every word sent, so that a word of this round's can pin him below.
+    const third = await lock(db);
+    assert.deepEqual([third.duel.no, third.duel.mine, third.duel.his, third.duel.rounds], [2, 1, 0, 1], 'the exchange belongs to the second duel');
+    assert.deepEqual(await readDayDuel(db, 'player', DAY), day, 'the day is still the first duel, as it stood');
+    assert.equal(third.purse, null, 'nothing banks, so no balance is carried back');
+    assert.equal(await readPurse(db, 'player'), purse);
+    assert.deepEqual(await readTally(db, 'player'), tally, 'and the tally does not move');
+
+    // His rewrite may be pinned all the same: the dividend is measured, and never paid.
+    const views = await pin(db, ['La guardiana miraba el mar.', 'La guardiana esperó.', 'La guardiana volvió.', 'La guardiana estaba.']);
+    assert.equal(views.at(-1).rewrite.status, 'escaped');
+    assert.ok(Number(db.rows(`SELECT hostage_bonus FROM oulipo_duel_rounds WHERE id = '${third.id}'`)[0].hostage_bonus) > 0, 'measured');
+    assert.equal(await readPurse(db, 'player'), purse, 'not paid');
+    assert.equal(views.at(-1).duel.no, 2);
+
+    // The ledger keeps every sent word, the replay's among them.
+    assert.equal(db.rows('SELECT COUNT(*) AS n FROM duel_ledger')[0].n, db.rows('SELECT SUM(rope_count) AS n FROM oulipo_duel_rounds')[0].n);
+    // The board counts the first duel alone.
+    assert.deepEqual(
+        (await getBoard(db, 'es', DAY, { userId: 'player' })).map((row) => [row.taken, row.lost, row.rounds]),
+        [[2, 0, 2]]
+    );
+});
+
+test('the day’s longest day: no exchange opens past thirty, and tomorrow is another day', async () => {
+    assert.equal(DUEL.roundsPerDay, 30);
+    const db = await setup();
+    // Every exchange lost by one word: each duel lasts two.
+    for (let exchange = 0; exchange < DUEL.roundsPerDay; exchange++) {
+        await prepareDuel(db, fakeAi([PROMPTS.es, SCENES.es.draft]), 'player', 'es', DAY);
+        await lock(db, { ropes: ['padre'] });
+    }
+    assert.deepEqual(
+        [db.rows(`SELECT COUNT(*) AS n FROM oulipo_duel_rounds WHERE status = 'locked'`)[0].n, (await readCurrentDuel(db, 'player', DAY)).no],
+        [30, 15],
+        'fifteen duels of two exchanges'
+    );
+    await rejectsCode(prepareDuel(db, fakeAi([PROMPTS.es, SCENES.es.draft]), 'player', 'es', DAY), 429, 'round_limit');
+    assert.equal((await readDayDuel(db, 'player', DAY)).his, 2, 'the day is still the first duel');
+    assert.equal((await prepareDuel(db, fakeAi([PROMPTS.es, SCENES.es.draft]), 'player', 'es', '2026-11-24')).draftReady, true, 'tomorrow opens');
+});
+
+test('the next exchange opens at once after a lock', async () => {
     const db = await setup();
     await lock(db, { ropes: ['padre'] });
     // His rewrite has not been asked for; the next exchange opens all the same.

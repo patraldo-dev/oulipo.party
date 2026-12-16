@@ -1,5 +1,7 @@
 <!-- src/routes/duel/+page.svelte
-     The solitaire duel. A day is one duel, first to two exchanges. In each
+     The solitaire duel. The day's duel is first to two exchanges; once it
+     is decided, another can be played — saved, not scoring: the first stays
+     the day's on the board, the card and the copied line. In each
      exchange Sappho has written a hidden piece for that exchange's stimulus;
      the player writes one and sends some of its words against hers. The
      exchange is settled at the lock: DUEL.pinHits of her words or more take
@@ -28,10 +30,14 @@
 
     /** @typedef {import('#lib/oulipo/types.js').RoundView} RoundView */
     /** @typedef {import('#lib/oulipo/types.js').DayDuel} DayDuel */
+    /** @typedef {import('#lib/oulipo/types.js').CurrentDuel} CurrentDuel */
     /** @typedef {'unavailable' | 'intro' | 'preparing' | 'write' | 'locked'} Stage */
     /** @typedef {'' | 'prepare' | 'lock' | 'rewrite'} Busy */
 
     let { data } = $props();
+
+    /** Nothing locked: how a duel stands before its first exchange. */
+    const NO_DUEL = Object.freeze({ mine: 0, his: 0, rounds: 0, decided: false, winner: null, exchanges: [] });
 
     // The page is rendered per visit, so reading the loader's answer once,
     // to start from, is exactly the intent.
@@ -53,10 +59,10 @@
         prompt: data.prompt?.text ?? '',
         round: /** @type {RoundView | null} */ (data.round ?? null),
         board: data.board ?? [],
-        /** The day's duel, first to two exchanges, as it stands at load. */
-        duel: /** @type {DayDuel} */ (
-            data.duel ?? { mine: 0, his: 0, rounds: 0, decided: false, winner: null, exchanges: [] }
-        ),
+        /** The duel being played — the day's, or one played again — as it stands at load. */
+        duel: /** @type {CurrentDuel} */ (data.duel ?? { no: 1, ...NO_DUEL }),
+        /** The day's duel, the first: the board, the card and the copied line count it alone. */
+        day: /** @type {DayDuel} */ (data.day ?? NO_DUEL),
         /** Whether an exchange stood open at load, ready to be written. */
         openRound: Boolean(data.openRoundId),
         purse: typeof data.purse === 'number' ? data.purse : null,
@@ -85,6 +91,7 @@
         already_locked: 'duel.already_locked',
         round_limit: 'duel.round_limit',
         duel_decided: 'duel.decided',
+        replay: 'duel.replay_no_stakes',
         purse_short: 'duel.purse_short',
         bet_limit: 'duel.bet_limit',
         stake_small: 'duel.bet_stake_small',
@@ -114,8 +121,12 @@
     let writing = $state(String(/** @type {Record<string, unknown>} */ (data).openRoundId ?? ''));
     /** True while the exchange is written under the clock. */
     let clockOn = $state(false);
-    /** The day's duel; every answer from the server carries it as it stands. */
+    /** The duel being played; every answer from the server carries it as it stands. */
     let duel = $state(start.duel);
+    /** The day's duel, the first one: what is copied and shared. */
+    let day = $state(start.day);
+    /** A duel played again: saved, not scoring. */
+    const replay = $derived(duel.no > 1);
     let board = $state(start.board);
     let busy = $state(/** @type {Busy} */ (''));
     /** i18n key of the last message shown. */
@@ -195,7 +206,9 @@
 
     /** The words of a message, with its numbers filled in. @param {string} key */
     function noticeText(key) {
-        return fill($t(key), { n: key === 'duel.too_long' ? DUEL.maxStoryWords : DUEL.minStoryWords });
+        return fill($t(key), {
+            n: key === 'duel.too_long' ? DUEL.maxStoryWords : key === 'duel.round_limit' ? DUEL.roundsPerDay : DUEL.minStoryWords
+        });
     }
 
     /**
@@ -245,6 +258,8 @@
         if (ok && payload?.prompt?.text && payload?.draftReady) {
             prompt = payload.prompt.text;
             writing = String(payload.roundId ?? writing);
+            // The duel under way — another one may have opened just now.
+            if (payload.duel?.no) duel = /** @type {CurrentDuel} */ (payload.duel);
             chosen = [];
             stage = 'write';
         } else {
@@ -282,12 +297,14 @@
         if (ok && payload?.draft) {
             round = /** @type {RoundView} */ (payload);
             duel = round.duel;
+            if (duel.no === 1) day = duel;
             stage = 'locked';
             // The piece stays kept: the next exchange is one edit away.
             myWagers = round.wagers.filter((wager) => wager.status !== 'open');
             if (typeof round.purse === 'number') purse = round.purse;
             streak = streak > 0 ? streak : 1;
-            tally = { rounds: tally.rounds + 1, points: tally.points + (round?.score ?? 0) };
+            // A duel played again is not on the tally.
+            if (duel.no === 1) tally = { rounds: tally.rounds + 1, points: tally.points + (round?.score ?? 0) };
             rewrite();
             loadBoard();
             // Signed-in members get the next exchange pre-warmed in the background;
@@ -315,6 +332,7 @@
         if (ok && payload?.draft) {
             round = /** @type {RoundView} */ (payload);
             duel = round.duel;
+            if (duel.no === 1) day = duel;
             pass = round.rewrite.attempts;
             // The dividend for a pin reaches the purse as the rewrite settles.
             if (typeof round.purse === 'number') purse = round.purse;
@@ -377,11 +395,11 @@
             `${exchange.marks.replaceAll('🔴', '') || '⚪'} ${who[exchange.outcome]}`;
         const text = [
             `${$t('duel.title')} · ${round.date}`,
-            fill($t(duel.decided ? (duel.winner === 'you' ? 'duel.verdict_you' : 'duel.verdict_him') : 'hub.duel_ongoing'), {
-                mine: duel.mine,
-                his: duel.his
+            fill($t(day.decided ? (day.winner === 'you' ? 'duel.verdict_you' : 'duel.verdict_him') : 'hub.duel_ongoing'), {
+                mine: day.mine,
+                his: day.his
             }),
-            ...duel.exchanges.map(taken),
+            ...day.exchanges.map(taken),
             `${location.origin}${HERE}`
         ].join('\n');
         try {
@@ -401,9 +419,9 @@
         if (stage === 'preparing') prepare();
         // Back to a duel whose rewrite is still being asked for elsewhere.
         else if (stage === 'locked' && !settled) rewrite();
-        // Back to a settled exchange, the day not decided and no exchange
-        // open: the next one is written now, so Next exchange has nothing to
-        // wait for.
+        // Back to a settled exchange, the duel under way not decided and no
+        // exchange open: the next one is written now, so Next exchange has
+        // nothing to wait for.
         else if (stage === 'locked' && start.signedIn && !duel.decided && !start.openRound) call('prepare', {}).catch(() => {});
         return () => window.clearTimeout(pollTimer);
     });
@@ -461,8 +479,9 @@
             {/if}
         </section>
     {:else if stage === 'write'}
-        {#if duel.rounds > 0}
+        {#if duel.rounds > 0 || replay}
             <section class="glass-surface card standing">
+                {#if replay}<p class="note replay">{fill($t('duel.replay_line'), { n: duel.no })}</p>{/if}
                 <ExchangeStrip {duel} />
             </section>
         {/if}
@@ -517,7 +536,8 @@
             </WordPicker>
         {/if}
 
-        {#if stakeable.length}
+        <!-- A duel played again takes no stakes: it does not score. -->
+        {#if stakeable.length && !replay}
             <section class="glass-surface card side-bets">
                 <button class="door" type="button" aria-expanded={advanced} onclick={() => setAdvanced(!advanced)}>
                     <GameIcon icon="coin" size={20} />
@@ -576,6 +596,7 @@
                     {fill($t(duel.winner === 'you' ? 'duel.verdict_you' : 'duel.verdict_him'), { mine: duel.mine, his: duel.his })}
                 </p>
             {/if}
+            {#if replay}<p class="note replay">{fill($t('duel.replay_line'), { n: duel.no })}</p>{/if}
             <p class="outcome" class:yours={exchangeWon}>
                 {fill($t(exchangeWon ? 'duel.exchange_won' : 'duel.exchange_lost'), { n: round.hits, m: DUEL.pinHits })}
             </p>
@@ -612,7 +633,11 @@
                 <ShareDiscord game="duel" />
                 <ShareDiscord game="duel" kind="piece" resetKey={round.id} />
                 {#if duel.decided}
-                    <span class="note">{$t('duel.decided')}</span>
+                    <!-- Decided: another duel can be played. The first is the day's. -->
+                    <span class="note">{$t(replay ? 'duel.replay_share' : 'duel.decided')}</span>
+                    <button class="btn-primary small" type="button" onclick={playAgain} disabled={held}>
+                        {busy === 'prepare' ? '…' : $t('duel.another')}
+                    </button>
                 {:else}
                     <button class="btn-primary small" type="button" onclick={playAgain} disabled={held}>
                         {busy === 'prepare' ? '…' : $t('duel.play_again')}
@@ -620,44 +645,47 @@
                 {/if}
             </div>
 
-            <!-- The older layer: points, purse and stakes, for those who want them. -->
-            <button class="door" type="button" aria-expanded={advanced} onclick={() => setAdvanced(!advanced)}>
-                <GameIcon icon="coin" size={20} />
-                {$t('duel.advanced_result')}
-                <span class="caret" aria-hidden="true">{advanced ? '▴' : '▾'}</span>
-            </button>
-            {#if advanced}
-                <div class="door-body">
-                    <p class="caption">
-                        {fill($t('duel.sent_contract'), {
-                            n: round.ropeCount,
-                            name: $t(`duel.contract.${round.contractName}`),
-                            pays: saidPays(round.pays),
-                            score: round.score
-                        })}
-                    </p>
-                    {#if round.purse !== null}
-                        <p class="caption purse-line">{fill($t('duel.purse'), { n: round.purse })}</p>
-                    {/if}
-                    {#if round.echoBonus !== null && round.echoBonus > 0}
-                        <p class="caption echo">{fill($t('duel.echo_line'), { n: round.echoBonus, m: round.echoHits ?? 0 })}</p>
-                    {/if}
-                    {#if round.jailbreak !== null && round.jailbreak > 0}
-                        <p class="caption jailbreak">{fill($t('duel.jailbreak'), { n: round.jailbreak, m: Math.round(round.jailbreak / SIDE_BET.jailbreakPays) })}</p>
-                    {/if}
-                    {#each round.wagers as wager (wager.word + wager.side)}
-                        {#if wager.status === 'won'}
-                            <p class="caption bet won">{fill($t('duel.bet_won'), { word: wager.word, n: wager.payout })}</p>
-                        {:else if wager.status === 'lost'}
-                            <p class="caption bet lost">{fill($t('duel.bet_lost'), { word: wager.word, n: wager.stake })}</p>
-                        {:else if wager.status === 'void'}
-                            <p class="caption bet">{fill($t('duel.bet_void'), { word: wager.word, n: wager.stake })}</p>
+            <!-- A duel played again does not score: the older layer is the day's duel's. -->
+            {#if !replay}
+                <!-- The older layer: points, purse and stakes, for those who want them. -->
+                <button class="door" type="button" aria-expanded={advanced} onclick={() => setAdvanced(!advanced)}>
+                    <GameIcon icon="coin" size={20} />
+                    {$t('duel.advanced_result')}
+                    <span class="caret" aria-hidden="true">{advanced ? '▴' : '▾'}</span>
+                </button>
+                {#if advanced}
+                    <div class="door-body">
+                        <p class="caption">
+                            {fill($t('duel.sent_contract'), {
+                                n: round.ropeCount,
+                                name: $t(`duel.contract.${round.contractName}`),
+                                pays: saidPays(round.pays),
+                                score: round.score
+                            })}
+                        </p>
+                        {#if round.purse !== null}
+                            <p class="caption purse-line">{fill($t('duel.purse'), { n: round.purse })}</p>
                         {/if}
-                    {/each}
-                    {#if tally.rounds > 0}
-                        <p class="caption tally">{fill($t('duel.tally'), { n: tally.rounds, m: tally.points })}</p>
-                    {/if}
-                </div>
+                        {#if round.echoBonus !== null && round.echoBonus > 0}
+                            <p class="caption echo">{fill($t('duel.echo_line'), { n: round.echoBonus, m: round.echoHits ?? 0 })}</p>
+                        {/if}
+                        {#if round.jailbreak !== null && round.jailbreak > 0}
+                            <p class="caption jailbreak">{fill($t('duel.jailbreak'), { n: round.jailbreak, m: Math.round(round.jailbreak / SIDE_BET.jailbreakPays) })}</p>
+                        {/if}
+                        {#each round.wagers as wager (wager.word + wager.side)}
+                            {#if wager.status === 'won'}
+                                <p class="caption bet won">{fill($t('duel.bet_won'), { word: wager.word, n: wager.payout })}</p>
+                            {:else if wager.status === 'lost'}
+                                <p class="caption bet lost">{fill($t('duel.bet_lost'), { word: wager.word, n: wager.stake })}</p>
+                            {:else if wager.status === 'void'}
+                                <p class="caption bet">{fill($t('duel.bet_void'), { word: wager.word, n: wager.stake })}</p>
+                            {/if}
+                        {/each}
+                        {#if tally.rounds > 0}
+                            <p class="caption tally">{fill($t('duel.tally'), { n: tally.rounds, m: tally.points })}</p>
+                        {/if}
+                    </div>
+                {/if}
             {/if}
             <h3><GameIcon icon="send" size={30} />{$t('duel.your_words')}</h3>
             <div class="chips">

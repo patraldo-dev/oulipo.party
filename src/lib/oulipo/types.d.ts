@@ -164,6 +164,9 @@ export interface DayDuel {
     exchanges: DayExchange[];
 }
 
+/** A duel of the day with its number: 1 is the day's, later ones were played again. */
+export type CurrentDuel = DayDuel & { no: number };
+
 /** A round of the duel as the player sees it. */
 export interface RoundView {
     id: string;
@@ -194,7 +197,8 @@ export interface RoundView {
     /** The member's purse when the view was made; null when nobody asked. */
     purse: number | null;
     /** The day's duel this round belongs to. */
-    duel: DayDuel;
+    /** The round's own duel — the day's, or one played again — as it stands after it. */
+    duel: CurrentDuel;
     /** Which named wager the count was, as the index into `duel.contract.0…5`. */
     contractName: number;
     muzzlePct: number;

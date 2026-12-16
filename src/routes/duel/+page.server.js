@@ -5,6 +5,7 @@ import { readGuestId } from '#lib/server/guest.js';
 import {
     duelDay,
     getBoard,
+    readCurrentDuel,
     readDayDuel,
     readOpenRound,
     readLatestLocked,
@@ -17,6 +18,8 @@ import { readPurse } from '#lib/server/purse.js';
 
 /** No duel has started: nothing locked today. */
 const NO_DUEL = Object.freeze({ mine: 0, his: 0, rounds: 0, decided: false, winner: null, exchanges: [] });
+/** The duel being played when none has: the day's, unplayed. */
+const NO_CURRENT = Object.freeze({ no: 1, ...NO_DUEL });
 
 /** @type {import('./$types').PageServerLoad} */
 export async function load({ locals, cookies }) {
@@ -28,7 +31,8 @@ export async function load({ locals, cookies }) {
         openRoundId: null,
         prompt: null,
         draftReady: false,
-        duel: /** @type {import('#lib/oulipo/types.js').DayDuel} */ (NO_DUEL),
+        duel: /** @type {import('#lib/oulipo/types.js').CurrentDuel} */ (NO_CURRENT),
+        day: /** @type {import('#lib/oulipo/types.js').DayDuel} */ (NO_DUEL),
         purse: null,
         streak: 0,
         tally: { rounds: 0, points: 0 },
@@ -68,7 +72,9 @@ export async function load({ locals, cookies }) {
             openRoundId: open ? String(open.id) : null,
             prompt: promptRow ? { id: String(promptRow.id), text: String(promptRow.prompt_text) } : null,
             draftReady: Boolean(open),
-            duel: round ? round.duel : await readDayDuel(db, activeId, day),
+            // The duel being played, and the day's: the first, whatever is being played now.
+            duel: await readCurrentDuel(db, activeId, day),
+            day: await readDayDuel(db, activeId, day),
             purse,
             streak,
             tally: await readTally(db, activeId),

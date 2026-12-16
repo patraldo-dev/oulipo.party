@@ -109,7 +109,9 @@ const clockLine = (say, marks, key = 'clock.line') =>
  */
 async function duelClocks(db, userId, day, counted) {
     const { results } = await db
-        .prepare("SELECT timed_minutes, clock_seconds FROM oulipo_duel_rounds WHERE user_id = ? AND duel_date = ? AND status = 'locked' ORDER BY locked_at ASC, rowid ASC")
+        .prepare(
+            "SELECT timed_minutes, clock_seconds FROM oulipo_duel_rounds WHERE user_id = ? AND duel_date = ? AND status = 'locked' AND duel_no = 1 ORDER BY locked_at ASC, rowid ASC"
+        )
         .bind(userId, day)
         .all();
     /** @type {{ exchange: number, timedMinutes: number, clockSeconds: number }[]} */
@@ -154,7 +156,7 @@ async function vanishCard(db, { userId, day, locale, say }) {
     };
 }
 
-/** Duel: how the day's duel stands, as its own share line tells it. @param {Db} db @param {Read} one @returns {Promise<Made | null>} */
+/** Duel: how the day's duel stands — the first, never one played again — as its own share line tells it. @param {Db} db @param {Read} one @returns {Promise<Made | null>} */
 async function duelCard(db, { userId, day, say }) {
     const duel = await readDayDuel(db, userId, day);
     if (duel.rounds === 0) return null;
@@ -290,14 +292,17 @@ async function duelPiece(db, { userId, day, say }) {
     const locked = await readLatestLocked(db, userId, day);
     const story = locked ? cleanProse(locked.story) : '';
     if (!locked || !story) return null;
-    const duel = await readDayDuel(db, userId, day);
+    // The piece carries the standing of its own duel; one played again says its number.
+    const no = Number(locked.duel_no ?? 1);
+    const duel = await readDayDuel(db, userId, day, no);
     if (duel.rounds === 0) return null;
     const draft = locked.draft_id
         ? await db.prepare('SELECT prompt_text FROM oulipo_duel_drafts WHERE id = ?').bind(String(locked.draft_id)).first()
         : null;
     const won = duel.decided && duel.winner === 'you';
     const lost = duel.decided && duel.winner === 'him';
-    const standing = say(won ? 'duel.verdict_you' : lost ? 'duel.verdict_him' : 'hub.duel_ongoing', { mine: duel.mine, his: duel.his });
+    const said = say(won ? 'duel.verdict_you' : lost ? 'duel.verdict_him' : 'hub.duel_ongoing', { mine: duel.mine, his: duel.his });
+    const standing = no === 1 ? said : say('duel.replay_card', { n: no, standing: said });
     return {
         key: `piece:${String(locked.id)}`,
         title: say('duel.title'),

@@ -1,5 +1,6 @@
 // Tests for anonymous play across Duel, Siege, and full-site guest claim:
-// guest labels, per-address Duel cap (3 duels = 9 opened rounds/day), rewrite
+// guest labels, per-address Duel cap (the day's longest day: 30 opened
+// rounds a day), rewrite
 // ownership check, anonymous Siege hosting/joining/scoring, per-address Siege
 // caps, 2-hour no-show resolution, and claimAnonymousWork across all games.
 import test from 'node:test';
@@ -15,6 +16,7 @@ import {
     getBoard,
     lockDuel,
     prepareDuel,
+    readCurrentDuel,
     readDayDuel,
     readOpenRound,
     rewriteDuel
@@ -52,7 +54,7 @@ test('guestLabel produces deterministic localized labels and returns null for me
     assert.equal(guestLabel('member-id-123', 'en'), null);
 });
 
-test('anonymous Duel: plays off the board, enforces round ownership on rewrite, caps 3 duels per address, and claims cleanly', async () => {
+test('anonymous Duel: plays off the board, enforces round ownership on rewrite, caps the day’s exchanges per address, and claims cleanly', async () => {
     const db = new SqliteD1();
     const addr = 'duel-addr-hash-1';
 
@@ -82,8 +84,8 @@ test('anonymous Duel: plays off the board, enforces round ownership on rewrite, 
     const rewritten = await rewriteDuel(db, fakeAi([SCENES.en.rewrite]), { userId: GUEST_A, day: DAY, roundId: locked.id });
     assert.equal(rewritten.rewrite.status, 'clean');
 
-    // Address cap: 1 round already used on `addr`, 8 more fresh cookies succeed (total 9 = 3 duels × 3 rounds); 10th is refused.
-    const cap = DUEL.anonDuelsPerDay * DUEL.roundsPerDay;
+    // Address cap: 1 round already used on `addr`; fresh cookies open the rest of the day's longest day; the next is refused.
+    const cap = DUEL.roundsPerDay;
     for (let i = 2; i <= cap; i++) {
         const g = `anon:${String(i).padStart(8, '0')}-0000-4000-8000-000000000000`;
         await prepareDuel(db, fakeAi([`${PROMPT_EN} (${i})`, SCENES.en.draft]), g, 'en', DAY, { addressKey: addr });
@@ -254,4 +256,24 @@ test('anonymous Siege: guests host, preview, join, display generated labels, cap
     const smuggleBoard = await getSmuggleBoard(db, 'en', DAY, { userId: 'member-siege' });
     assert.equal(smuggleBoard.length, 1);
     assert.equal(smuggleBoard[0].name, 'Marta');
+});
+
+test('a guest’s duels of a day follow the member’s when the guest signs in: the member’s first stays the day’s', async () => {
+    const db = new SqliteD1();
+    await addUser(db, 'member-a', { username: 'ana', name: 'Ana', onBoard: 1 });
+    const es = 'Escribe sobre una puerta dejada abierta en la última noche de invierno, y lo que entra por ella.';
+    // The member lost the first exchange of the day's duel, and left it open.
+    await prepareDuel(db, fakeAi([es, SCENES.es.draft]), 'member-a', 'es', DAY);
+    await lockDuel(db, fakeAi(), { userId: 'member-a', locale: 'es', day: DAY, story: SCENES.es.story, ropes: ['padre'] });
+    // The guest, on the same browser, played a whole duel of their own: two exchanges taken.
+    const ropes = analyze(SCENES.es.story, 'es').types.map((type) => type.key);
+    for (let exchange = 0; exchange < 2; exchange++) {
+        await prepareDuel(db, fakeAi([es, SCENES.es.draft]), GUEST_A, 'es', DAY);
+        await lockDuel(db, fakeAi(), { userId: GUEST_A, locale: 'es', day: DAY, story: SCENES.es.story, ropes });
+    }
+    await claimAnonymousWork(db, GUEST_A, 'member-a');
+    const day = await readDayDuel(db, 'member-a', DAY);
+    assert.deepEqual([day.mine, day.his, day.rounds, day.decided], [0, 1, 1, false], 'the day is still the member’s first duel, open');
+    const current = await readCurrentDuel(db, 'member-a', DAY);
+    assert.deepEqual([current.no, current.mine, current.his, current.rounds, current.decided, current.winner], [2, 2, 0, 2, true, 'you'], 'and the guest’s follows it');
 });

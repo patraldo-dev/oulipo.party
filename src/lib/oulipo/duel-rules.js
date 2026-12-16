@@ -27,17 +27,15 @@ export const DUEL = Object.freeze({
     /** Names listed on the day's board. */
     boardSize: 10,
     /**
-     * Rounds a member may lock in one day. A duel is a match: first to two
-     * exchanges takes the day, three rounds at most (2026-12-02, the user's
-     * word — the duel got an ending). Also the day's cost ceiling.
+     * Rounds a player may lock in one day. A duel is a match: first to two
+     * exchanges takes it, three rounds at most (2026-12-02, the user's word —
+     * the duel got an ending). Once the day's duel is decided, another may be
+     * played (2026-12-16, while few people play): only the first is the
+     * day's. This is the day's longest day — far past what anyone writes, and
+     * one player's cost ceiling, so nobody can empty the AI ceiling that
+     * every game shares. A guest's address has the same.
      */
-    roundsPerDay: 3,
-    /**
-     * Full duels per hashed address per day for anonymous guests (3 duels × 3
-     * rounds = 9 opened rounds per day), allowing a household to play while
-     * bounding AI spend against cookie-clearing.
-     */
-    anonDuelsPerDay: 3,
+    roundsPerDay: 30,
     /**
      * How many of his words an exchange takes. The exchange is settled at the
      * lock, by the hits — measured on staging, 2026-12-02, 49 real exchanges:

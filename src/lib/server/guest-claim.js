@@ -37,6 +37,22 @@ async function claimAnonymousDuel(db, guestId, memberId) {
         }
     }
 
+    // Duels of a day both played: the guest's follow the member's, each keeping its
+    // own place — the member's first stays the day's.
+    const { results: shared } = await db
+        .prepare(
+            `SELECT g.duel_date AS day, MAX(m.duel_no) AS top
+               FROM oulipo_duel_rounds g JOIN oulipo_duel_rounds m ON m.user_id = ? AND m.duel_date = g.duel_date
+              WHERE g.user_id = ? GROUP BY g.duel_date`
+        )
+        .bind(memberId, guestId)
+        .all();
+    for (const row of shared ?? []) {
+        await db
+            .prepare('UPDATE oulipo_duel_rounds SET duel_no = duel_no + ? WHERE user_id = ? AND duel_date = ?')
+            .bind(Number(row.top), guestId, String(row.day))
+            .run();
+    }
     await db.prepare('UPDATE oulipo_duel_rounds SET user_id = ? WHERE user_id = ?').bind(memberId, guestId).run();
     await db.prepare('UPDATE duel_ledger SET user_id = ? WHERE user_id = ?').bind(memberId, guestId).run();
     await db.prepare('UPDATE duel_wagers SET user_id = ? WHERE user_id = ?').bind(memberId, guestId).run();

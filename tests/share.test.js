@@ -780,6 +780,35 @@ describe('the clock on the cards', () => {
         );
     });
 
+    it('Duel played again: the card stays the day’s duel, the board counts it alone, and a piece of the other duel says which it is of', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'ana', { name: 'Ana' });
+        addPrompt(db, DAY, 'en', 'The prompt of the day');
+        const { story } = SCENES.en;
+        const ropes = analyze(story, 'en').types.map((type) => type.key);
+        // Two exchanges taken decide the day's duel; the third is another duel's.
+        for (let exchange = 0; exchange < 3; exchange++) {
+            await prepareDuel(db, fakeAi(['Write about a door left open on the last night of winter, and what walks in.', SCENES.en.draft]), 'ana', 'en', DAY);
+            await lockDuel(db, fakeAi(), { userId: 'ana', locale: 'en', day: DAY, story, ropes });
+        }
+        assert.deepEqual(
+            db.rows("SELECT duel_no FROM oulipo_duel_rounds WHERE user_id = 'ana' ORDER BY locked_at ASC, rowid ASC").map((row) => row.duel_no),
+            [1, 1, 2]
+        );
+        const card = (/** @type {'result' | 'piece'} */ kind) => resultCard(db, { userId: 'ana', name: 'Ana', locale: 'en', game: 'duel', kind, origin: ORIGIN, say: speaker('en'), day: DAY });
+        const result = await card('result');
+        assert.ok(result);
+        assert.equal(linesOf(result)[0], 'You pinned him 2–0.', 'the card is the day’s duel');
+        const piece = await card('piece');
+        assert.ok(piece);
+        assert.equal(linesOf(piece).at(-1), 'Duel 2 of today · Today’s duel: 1–0 so far', 'and a piece of the other duel says so');
+        assert.deepEqual(
+            (await getBoard(db, 'en', DAY)).map((row) => [row.taken, row.lost]),
+            [[2, 0]],
+            'the board counts the first alone'
+        );
+    });
+
     it('Sneakle: the card and the piece give the room’s clock of the round, and the clock of the sharer’s own reading when it had one — in the sharer’s language', async () => {
         const { db, code } = await sneakRoomUnderTheClocks();
         const card = (/** @type {string} */ userId, /** @type {'result' | 'piece'} */ kind, /** @type {'en' | 'es'} */ locale = 'en') =>

@@ -217,7 +217,7 @@
   "duel.contract.4": "the wide net",
   "duel.contract.5": "the whole rigging",
   "duel.play_again": "Next exchange",
-  "duel.round_limit": "A duel is three exchanges. Come back tomorrow for a new one.",
+  "duel.round_limit": "You have already locked {n} exchanges today — the longest day there is. Come back tomorrow to go on.",
   "duel.craft.0": "plain",
   "duel.craft.1": "able",
   "duel.craft.2": "vivid",
@@ -319,7 +319,7 @@
   "duel.exchange_line": "Exchanges — you {mine} · him {his}",
   "duel.verdict_you": "You pinned him {mine}–{his}.",
   "duel.verdict_him": "He slipped your ropes {his}–{mine}.",
-  "duel.decided": "Today’s duel is decided. Come back tomorrow for a new one.",
+  "duel.decided": "Today’s duel is decided. This is the one the board counts.",
   "duel.advanced": "Advanced — stakes and purse",
   "duel.advanced_result": "Stakes and purse",
   "hub.duel_verdict_you": "Pinned him {mine}–{his} today",
@@ -815,5 +815,10 @@
   "voice.lost": "The voice connection was lost.",
   "legal.privacy.li2f": "<strong>Who is in the voice of a room:</strong> your name and the others’ in the call, for a minute at a time, while the page asks. The voice itself is not kept.",
   "legal.privacy.p4c": "When you come into the voice of a room, your voice passes through Cloudflare’s servers on its way to the other players of the room, and theirs to you; it is never recorded and never kept.",
-  "share.discord_piece_confirm": "Your piece is about to be posted to the site’s Discord channel, where anyone can read it. Post it?"
+  "share.discord_piece_confirm": "Your piece is about to be posted to the site’s Discord channel, where anyone can read it. Post it?",
+  "duel.another": "Play another duel",
+  "duel.replay_line": "Duel {n} of today: it is kept, but does not score. The board counts the first one.",
+  "duel.replay_share": "The result you copy or share is the first duel’s — the one that counts.",
+  "duel.replay_no_stakes": "A duel played again takes no stakes: it does not score.",
+  "duel.replay_card": "Duel {n} of today · {standing}"
 }

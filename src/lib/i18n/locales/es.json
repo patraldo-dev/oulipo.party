@@ -217,7 +217,7 @@
   "duel.contract.4": "la red ancha",
   "duel.contract.5": "todo el aparejo",
   "duel.play_again": "Siguiente intercambio",
-  "duel.round_limit": "Un duelo son tres intercambios. Vuelve mañana para uno nuevo.",
+  "duel.round_limit": "Hoy ya cerraste {n} intercambios: es el día más largo que hay. Vuelve mañana para seguir.",
   "duel.craft.0": "plana",
   "duel.craft.1": "competente",
   "duel.craft.2": "vívida",
@@ -319,7 +319,7 @@
   "duel.exchange_line": "Intercambios — tú {mine} · él {his}",
   "duel.verdict_you": "Lo has inmovilizado {mine}–{his}.",
   "duel.verdict_him": "Se soltó de tus cuerdas {his}–{mine}.",
-  "duel.decided": "El duelo de hoy ya está decidido. Vuelve mañana para uno nuevo.",
+  "duel.decided": "El duelo de hoy está decidido. Este es el que cuenta en la tabla.",
   "duel.advanced": "Avanzado — apuestas y bolsa",
   "duel.advanced_result": "Apuestas y bolsa",
   "hub.duel_verdict_you": "Hoy lo inmovilizaste {mine}–{his}",
@@ -815,5 +815,10 @@
   "voice.lost": "Se perdió la conexión de la voz.",
   "legal.privacy.li2f": "<strong>Quién está en la voz de una sala:</strong> tu nombre y el de los demás de la llamada, durante un minuto cada vez, mientras la página lo pregunta. La voz no se guarda.",
   "legal.privacy.p4c": "Cuando entras a la voz de una sala, tu voz pasa por los servidores de Cloudflare hasta los demás jugadores de la sala, y la de ellos hasta ti; nunca se graba ni se guarda.",
-  "share.discord_piece_confirm": "Se va a publicar tu texto en el canal de Discord del sitio, donde entra cualquiera. ¿Lo publicas?"
+  "share.discord_piece_confirm": "Se va a publicar tu texto en el canal de Discord del sitio, donde entra cualquiera. ¿Lo publicas?",
+  "duel.another": "Jugar otro duelo",
+  "duel.replay_line": "Duelo {n} de hoy: se guarda, pero no puntúa. La tabla cuenta el primero.",
+  "duel.replay_share": "El resultado que copias o compartes es el del primer duelo, el que cuenta.",
+  "duel.replay_no_stakes": "Un duelo jugado otra vez no lleva apuestas: no puntúa.",
+  "duel.replay_card": "Duelo {n} de hoy · {standing}"
 }
