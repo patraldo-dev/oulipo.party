@@ -4,6 +4,8 @@ build/
 dist/
 .wrangler/
 .dev.vars
+# Each environment has a file of its own (.dev.vars.staging), and an editor leaves its swap file beside it.
+.dev.vars.*
 .env
 .env.*
 *.log
