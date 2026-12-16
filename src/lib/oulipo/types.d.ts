@@ -364,6 +364,9 @@ export interface SmuggleDayView {
     words: string[];
 }
 
+/** A page played again, as it is written under: the day's page's shape with the page's number in its day — 2 is the first played again. */
+export type SmuggleReplayPage = SmuggleDayView & { replay: number };
+
 /** One completed Smuggle play, returned on submit and on reloads the same day. */
 export interface SmuggleEntryView {
     id: string;
@@ -389,6 +392,8 @@ export interface SmuggleEntryView {
     scanner: 'scan' | 'blind';
     /** Gulliver's own hidden piece for today, revealed once the member submits. */
     gulliverPiece: string;
+    /** 2 and later on a page played again that day — kept, scoring nothing; absent on the day's page. */
+    replay?: number;
 }
 
 /** One member's standing on today's Smuggle board. */

@@ -4,7 +4,10 @@
      editorial serif ending in an ellipsis, five target words sit quietly below
      it and light up green live as you weave them into an open paper-like
      editor, and Gulliver reads your finished piece blind to spot which words
-     were planted. The other games sit as cards across the top of the page. -->
+     were planted. The other games sit as cards across the top of the page.
+     Once the day's page is handed in, another can be asked for: written for
+     the player alone, kept and not scoring — the day's board, card and copied
+     line count the first page alone. -->
 <script>
     import { onMount, tick } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
@@ -30,6 +33,7 @@
     /** @typedef {import('#lib/oulipo/types.js').SmuggleDayView} SmuggleDayView */
     /** @typedef {import('#lib/oulipo/types.js').SmuggleEntryView} SmuggleEntryView */
     /** @typedef {import('#lib/oulipo/types.js').SmuggleBoardRow} SmuggleBoardRow */
+    /** @typedef {import('#lib/oulipo/types.js').SmuggleReplayPage} SmuggleReplayPage */
 
     let { data } = $props();
 
@@ -55,18 +59,28 @@
         story_too_long: 'smuggle.too_long',
         words_missing: 'smuggle.words_missing',
         already_submitted: 'smuggle.already_submitted',
+        again_limit: 'smuggle.again_limit',
+        no_page: 'smuggle.submit_failed',
         prompt_failed: 'smuggle.prepare_failed',
         draft_failed: 'smuggle.prepare_failed',
         no_engine: 'smuggle.prepare_failed',
         detective_failed: 'smuggle.submit_failed'
     };
 
+    /** The page being written: the day's, or one played again. */
     let day = $state(initial.smuggle);
+    /** What the reveal shows: the day's piece, or one played again. */
     let entry = $state(initial.entry);
+    /** The day's own page, as it was loaded or written: a page played again comes back to it. @type {SmuggleDayView | null} */
+    let firstPage = $state(initial.smuggle);
+    /** The day's own piece, once handed in: a page played again comes back to it. @type {SmuggleEntryView | null} */
+    let firstEntry = $state(initial.entry);
+    /** The page played again under way; null on the day's page. @type {SmuggleReplayPage | null} */
+    let again = $state(null);
 
     /** What is going on in each game today; empty where nothing is. */
     const lines = $derived({
-        smuggle: entry ? $t('hub.smuggle_done') : '',
+        smuggle: firstEntry ? $t('hub.smuggle_done') : '',
         duel: data.duel?.decided
             ? fill($t(data.duel.winner === 'you' ? 'hub.duel_verdict_you' : 'hub.duel_verdict_him'), {
                   mine: data.duel.mine,
@@ -255,7 +269,11 @@
 
     /** Formatted error/info line. @param {string} key */
     function noticeText(key) {
-        return fill($t(key), { min: SMUGGLE.minWords, max: SMUGGLE.maxWords, n: missingCount });
+        return fill($t(key), {
+            min: SMUGGLE.minWords,
+            max: SMUGGLE.maxWords,
+            n: key === 'smuggle.again_limit' ? SMUGGLE.replaysPerDay : missingCount
+        });
     }
 
     /** Auto-grow the open-page editor cleanly with every keystroke. */
@@ -317,11 +335,19 @@
         notice = '';
         noticeIsNews = false;
         busy = 'submit';
-        const { ok, payload } = await post('/api/smuggle/submit', { story: text, timed });
+        // A page played again is told by its number.
+        const { ok, payload } = await post('/api/smuggle/submit', { story: text, timed, replay: again?.replay ?? 0 });
         busy = '';
         if (ok && payload?.entry) {
             entry = /** @type {SmuggleEntryView} */ (payload.entry);
-            board = Array.isArray(payload.board) ? payload.board : board;
+            if (again) {
+                // Kept, scoring nothing: the day's board and its piece stand as they were.
+                again = null;
+                day = firstPage;
+            } else {
+                firstEntry = entry;
+                board = Array.isArray(payload.board) ? payload.board : board;
+            }
             try {
                 window.localStorage.removeItem(storageKey);
             } catch {}
@@ -391,6 +417,41 @@
             `${scoreLine(entry)}\n${location.origin}`
         ];
         return deliverShare(blocks.join('\n\n'), 'smuggle.piece_copied');
+    }
+
+    /**
+     * Ask for another page, written for this player alone: its opening line
+     * inks in over a blank sheet. Kept, and scoring nothing.
+     */
+    async function playAgain() {
+        if (busy) return;
+        busy = 'prepare';
+        notice = '';
+        noticeIsNews = false;
+        const { ok, payload } = await post('/api/smuggle/again', {});
+        busy = '';
+        if (ok && payload?.prompt && Array.isArray(payload.words) && typeof payload.replay === 'number') {
+            again = /** @type {SmuggleReplayPage} */ (payload);
+            day = /** @type {SmuggleDayView} */ (payload);
+            entry = null;
+            story = '';
+            // The name stands as written, and no arch of ink is drawn this time.
+            nameSeen = true;
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+            notice = ERROR_KEYS[payload?.error] ?? 'smuggle.prepare_failed';
+        }
+    }
+
+    /** Back from a page played again to the day's own: its reveal, its sharing and the board. */
+    function backToDay() {
+        if (!firstEntry) return;
+        again = null;
+        day = firstPage;
+        entry = firstEntry;
+        notice = '';
+        noticeIsNews = false;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     /** @param {File} file */
@@ -556,10 +617,23 @@
                 {/if}
 
                 <div class="reveal-actions">
-                    <button class="btn-primary small" type="button" onclick={shareResult}>{$t('smuggle.share_result')}</button>
-                    <button class="btn-secondary small" type="button" onclick={sharePiece}>{$t('smuggle.share_piece')}</button>
-                    <ShareDiscord game="smuggle" />
-                    <ShareDiscord game="smuggle" kind="piece" />
+                    {#if entry.replay}
+                        <!-- A page played again: kept, scoring nothing. The day's is the one shared. -->
+                        <span class="reveal-meta">{fill($t('smuggle.again_line'), { n: entry.replay })}</span>
+                        <button class="btn-primary small" type="button" onclick={playAgain} disabled={busy !== ''}>
+                            {busy === 'prepare' ? $t('smuggle.again_preparing') : $t('smuggle.again')}
+                        </button>
+                        <button class="btn-secondary small" type="button" onclick={backToDay}>{$t('smuggle.back_to_day')}</button>
+                    {:else}
+                        <!-- The day's page is in: another can be asked for, kept and not scoring. -->
+                        <button class="btn-primary small" type="button" onclick={playAgain} disabled={busy !== ''}>
+                            {busy === 'prepare' ? $t('smuggle.again_preparing') : $t('smuggle.again')}
+                        </button>
+                        <button class="btn-secondary small" type="button" onclick={shareResult}>{$t('smuggle.share_result')}</button>
+                        <button class="btn-secondary small" type="button" onclick={sharePiece}>{$t('smuggle.share_piece')}</button>
+                        <ShareDiscord game="smuggle" />
+                        <ShareDiscord game="smuggle" kind="piece" />
+                    {/if}
                     <span class="reveal-meta">{fill($t('duel.words'), { n: entry.wordCount })}</span>
                     {#if entry.timedMinutes !== null}
                         <span class="reveal-meta">{fill($t('clock.line'), { n: entry.timedMinutes, time: clockReadout(entry.clockSeconds ?? 0) })}</span>
@@ -572,7 +646,7 @@
 
             <details class="gulliver-drawer glass-surface">
                 <summary>{$t('smuggle.read_gulliver')}</summary>
-                <p class="drawer-note">{$t('smuggle.gulliver_note')}</p>
+                <p class="drawer-note">{$t(entry.replay ? 'smuggle.gulliver_note_again' : 'smuggle.gulliver_note')}</p>
                 <SmugglePiece segments={gulliverSegments} />
             </details>
 
@@ -586,30 +660,32 @@
                 </div>
             {/if}
 
-            <section class="glass-surface card board-card">
-                <h2><GameIcon icon="board" size={32} />{$t('duel.board_title')}</h2>
-                <p class="note">{$t('smuggle.board_note')}</p>
-                {#if board.length === 0}
-                    <p class="note">{$t('smuggle.board_empty')}</p>
-                {:else}
-                    <ol class="board by-smuggle">
-                        {#each board as row, idx (row.id)}
-                            <li class:mine={row.mine}>
-                                <span class="rank">{idx + 1}</span>
-                                <span class="name">
-                                    {row.name}
-                                    {#if row.mine}<span class="you">· {$t('duel.you')}</span>{/if}
-                                    <ClockMark marks={[row]} />
-                                </span>
-                                <span class="smuggle-standing">
-                                    <b class:ahead={row.smuggled >= 3}>{row.smuggled}/{SMUGGLE.wordCount}</b>
-                                    <small>{fill($t('smuggle.board_words'), { n: row.wordCount })}</small>
-                                </span>
-                            </li>
-                        {/each}
-                    </ol>
-                {/if}
-            </section>
+            {#if !entry.replay}
+                <!-- The board is the day's: a page played again is not on it. -->
+                <section class="glass-surface card board-card">                    <h2><GameIcon icon="board" size={32} />{$t('duel.board_title')}</h2>
+                    <p class="note">{$t('smuggle.board_note')}</p>
+                    {#if board.length === 0}
+                        <p class="note">{$t('smuggle.board_empty')}</p>
+                    {:else}
+                        <ol class="board by-smuggle">
+                            {#each board as row, idx (row.id)}
+                                <li class:mine={row.mine}>
+                                    <span class="rank">{idx + 1}</span>
+                                    <span class="name">
+                                        {row.name}
+                                        {#if row.mine}<span class="you">· {$t('duel.you')}</span>{/if}
+                                        <ClockMark marks={[row]} />
+                                    </span>
+                                    <span class="smuggle-standing">
+                                        <b class:ahead={row.smuggled >= 3}>{row.smuggled}/{SMUGGLE.wordCount}</b>
+                                        <small>{fill($t('smuggle.board_words'), { n: row.wordCount })}</small>
+                                    </span>
+                                </li>
+                            {/each}
+                        </ol>
+                    {/if}
+                </section>
+            {/if}
         </section>
     {:else if !day}
         <!-- ── First visitor of a fresh day: the name is written while Gulliver sets the page ── -->
@@ -639,11 +715,12 @@
             <InkHand text="Smuggle" write={!nameSeen} />
 
             <p class="paper-date">{formatDay(day.date)}</p>
+            {#if again}<p class="paper-again">{fill($t('smuggle.again_line'), { n: again.replay })}</p>{/if}
 
             <!-- Clicking the opening line puts the pen straight onto the page below. -->
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
             <p class="paper-prompt" onclick={() => editor?.focus()}>
-                <InkText text={leadPrompt(day.prompt)} step={18} trailingEllipsis ondone={inkLanded} />
+                <InkText text={leadPrompt(day.prompt)} step={18} trailingEllipsis ondone={again ? undefined : inkLanded} />
             </p>
 
             <div class="smuggle-bar">
@@ -660,7 +737,8 @@
 
             <WritingClock
                 game="smuggle"
-                roundKey={day.date}
+                roundKey={again ? `${day.date}#${again.replay}` : day.date}
+                step={again?.replay ?? 0}
                 active={live}
                 writing={story}
                 {sheet}

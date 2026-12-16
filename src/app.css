@@ -1499,6 +1499,14 @@ html[data-theme='dark'] .game-page {
   color: var(--text-muted);
 }
 
+/* A page of Smuggle played again: its number, and that it does not score. */
+.paper-again {
+  margin: 0.4rem 0 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
 /* The page's name, written by hand (InkHand.svelte). The face is cut down to
    the letters of the games' names and served from the site
    (scripts/subset-hand.sh). */

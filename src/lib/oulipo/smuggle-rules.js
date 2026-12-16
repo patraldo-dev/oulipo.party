@@ -24,7 +24,15 @@ export const SMUGGLE = Object.freeze({
      * shop's, a café's — is one address. It is half Basta's because a round
      * here asks more of the day's writing (2026-12-12).
      */
-    anonDailyIpLimit: 30
+    anonDailyIpLimit: 30,
+    /**
+     * Pages a player may have written to play again in one day, in a language
+     * (2026-12-16, while few people play: the day's page can be followed by
+     * others, kept and not scoring). The day's longest day — far past what
+     * anyone writes, and one player's cost ceiling, since every page is
+     * written for them alone; the same number caps a guest's address.
+     */
+    replaysPerDay: 30
 });
 
 /** Bland filler words we prefer not to deal when richer candidates exist. */

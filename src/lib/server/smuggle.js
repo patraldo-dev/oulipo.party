@@ -4,6 +4,11 @@
 // his customs scanner ranking the words on submission (a blind guess when it
 // has nothing to go on), and today's board ranked by words smuggled
 // (tie-broken by tighter prose).
+//
+// Since 2026-12-16, while few people play, a player who has handed in the
+// day's page may ask for another: written for them alone, with five words of
+// its own (smuggle_replays), read as the day's is, and kept — but scoring
+// nothing: the board, the card and the copied line count the first page alone.
 /** @typedef {import('#lib/oulipo/types.js').Lang} Lang */
 /** @typedef {import('#lib/oulipo/types.js').Db} Db */
 /** @typedef {import('#lib/oulipo/types.js').Engine} Engine */
@@ -22,6 +27,7 @@ import { SAPPHO_MODEL } from './sappho-persona.js';
 import { detectiveGuess, detectiveReaction } from './smuggle-gulliver.js';
 import { sniffWords } from './sniffer.js';
 import { oneWrites } from './once.js';
+import { overAddressLimit } from './guest.js';
 import { clockMarks, clockOf, closeClock } from './clock.js';
 
 export const smuggleDay = getToday;
@@ -242,6 +248,59 @@ export async function claimAnonymousSmuggle(db, guestUserId, memberUserId) {
 }
 
 /**
+ * Let Gulliver read a piece against a page. His customs scanner goes first:
+ * the words that fit their place least well are his suspects. Without a
+ * reading — too few words to rank, or the scanner out of reach — he guesses
+ * blind, as he used to. Then he reacts truthfully to the real score (best
+ * effort: a remark that fails never fails a round). The day's page and a page
+ * played again are read the same way.
+ * @param {Engine} ai
+ * @param {string} clean
+ * @param {string} promptText
+ * @param {Lang} locale
+ * @param {string[]} words
+ * @returns {Promise<{ scored: ReturnType<typeof scoreGuesses>, note: string, scanner: 'scan' | 'blind' }>}
+ */
+async function readPiece(ai, clean, promptText, locale, words) {
+    let sniffedRanked = null;
+    try {
+        sniffedRanked = (await sniffWords(ai, clean, promptText, locale))?.ranked ?? null;
+    } catch (error) {
+        console.warn('[smuggle] scanner skipped:', error instanceof Error ? error.message : error);
+    }
+
+    let guesses = sniffedRanked;
+    let note = '';
+    if (!guesses) {
+        let verdict;
+        try {
+            verdict = await detectiveGuess(ai, locale, promptText, clean);
+        } catch (error) {
+            throw new DuelError(503, 'detective_failed', error instanceof Error ? error.message : String(error));
+        }
+        guesses = verdict.guesses;
+        note = verdict.note;
+    }
+
+    const scored = scoreGuesses(clean, words, guesses, locale);
+
+    try {
+        const reaction = await detectiveReaction(ai, locale, {
+            promptText,
+            story: clean,
+            spotted: scored.spotted,
+            smuggledWords: scored.smuggledWords,
+            decoys: scored.decoys
+        });
+        if (reaction) note = reaction;
+    } catch (error) {
+        console.warn('[smuggle] reaction skipped:', error instanceof Error ? error.message : error);
+    }
+
+    return { scored, note, scanner: sniffedRanked ? /** @type {const} */ ('scan') : /** @type {const} */ ('blind') };
+}
+
+/**
  * Validate a piece (from either a member or an anonymous guest cookie), let
  * Gulliver's scanner pick the words he suspects, store the scored entry, and
  * return the full reveal (including Gulliver's piece).
@@ -284,48 +343,9 @@ export async function submitSmuggle(db, ai, { userId, locale, day, story, anonym
         await takeAnonymousSlot(db, anonymousIpHash, day);
     }
 
-    // His customs scanner goes first: the words that fit their place least well
-    // are his suspects. Without a reading — too few words to rank, or the
-    // scanner out of reach — he guesses blind, as he used to.
-    let sniffedRanked = null;
-    try {
-        sniffedRanked = (await sniffWords(ai, clean, String(dayRow.prompt_text), locale))?.ranked ?? null;
-    } catch (error) {
-        console.warn('[smuggle] scanner skipped:', error instanceof Error ? error.message : error);
-    }
-
-    let guesses = sniffedRanked;
-    let note = '';
-    if (!guesses) {
-        let verdict;
-        try {
-            verdict = await detectiveGuess(ai, locale, String(dayRow.prompt_text), clean);
-        } catch (error) {
-            throw new DuelError(503, 'detective_failed', error instanceof Error ? error.message : String(error));
-        }
-        guesses = verdict.guesses;
-        note = verdict.note;
-    }
-
-    const scored = scoreGuesses(clean, words, guesses, locale);
-
-    // Step 2: let Gulliver react truthfully to the real score (best-effort —
-    // never fail a player's round if the follow-up remark hiccups).
-    try {
-        const reaction = await detectiveReaction(ai, locale, {
-            promptText: String(dayRow.prompt_text),
-            story: clean,
-            spotted: scored.spotted,
-            smuggledWords: scored.smuggledWords,
-            decoys: scored.decoys
-        });
-        if (reaction) note = reaction;
-    } catch (error) {
-        console.warn('[smuggle] reaction skipped:', error instanceof Error ? error.message : error);
-    }
+    const { scored, note, scanner } = await readPiece(ai, clean, String(dayRow.prompt_text), locale, words);
 
     const id = crypto.randomUUID();
-    const scanner = sniffedRanked ? /** @type {const} */ ('scan') : /** @type {const} */ ('blind');
     const marks = clockMarks(clock, Date.now());
 
     try {
@@ -368,8 +388,272 @@ export async function submitSmuggle(db, ai, { userId, locale, day, story, anonym
     return saved;
 }
 
+
+// ── Pages played again ─────────────────────────────────────────────────
+
+/** The clock of a page played again: that page, of that day, in one language. @param {string} day @param {Lang} locale @param {number} replay */
+export const smuggleReplayClockKey = (day, locale, replay) => `${smuggleClockKey(day, locale)}:again:${replay}`;
+
 /**
- * Today's Smuggle board for a language: ranked by words smuggled (5 → 0),
+ * The page a player has open to play again — written for them, its piece not
+ * handed in — or null. At most one stands open at a time.
+ * @param {Db} db @param {string} userId @param {string} day @param {Lang} locale
+ * @returns {Promise<Row | null>}
+ */
+export function readOpenReplay(db, userId, day, locale) {
+    return db
+        .prepare(
+            `SELECT * FROM smuggle_replays
+              WHERE user_id = ? AND smuggle_date = ? AND locale = ? AND sent_at IS NULL
+              ORDER BY replay DESC LIMIT 1`
+        )
+        .bind(userId, day, locale)
+        .first();
+}
+
+/** One page played again of a player's day, by its number, sent or not. */
+function readReplay(/** @type {Db} */ db, /** @type {string} */ userId, /** @type {string} */ day, /** @type {Lang} */ locale, /** @type {number} */ replay) {
+    return db
+        .prepare('SELECT * FROM smuggle_replays WHERE user_id = ? AND smuggle_date = ? AND locale = ? AND replay = ?')
+        .bind(userId, day, locale, replay)
+        .first();
+}
+
+/** How many pages a player had written to play again today, in a language. */
+function countReplays(/** @type {Db} */ db, /** @type {string} */ userId, /** @type {string} */ day, /** @type {Lang} */ locale) {
+    return /** @type {PromiseLike<number>} */ (
+        db
+            .prepare('SELECT COUNT(*) AS n FROM smuggle_replays WHERE user_id = ? AND smuggle_date = ? AND locale = ?')
+            .bind(userId, day, locale)
+            .first()
+            .then((row) => Number(row?.n ?? 0))
+    );
+}
+
+/**
+ * The player's open page played again with this number, as its clock knows
+ * it; null when there is none to put under the clock.
+ * @param {Db} db @param {string} userId @param {string} day @param {Lang} locale @param {number} replay
+ * @returns {Promise<string | null>}
+ */
+export async function smuggleReplayClockRound(db, userId, day, locale, replay) {
+    const open = await db
+        .prepare(
+            `SELECT 1 AS one FROM smuggle_replays
+              WHERE user_id = ? AND smuggle_date = ? AND locale = ? AND replay = ? AND sent_at IS NULL`
+        )
+        .bind(userId, day, locale, replay)
+        .first();
+    return open ? smuggleReplayClockKey(day, locale, replay) : null;
+}
+
+/** The page of a replay as it is written under: the opening line and the five words — never the piece. @param {Row} row */
+function replayPageView(row) {
+    return { ...publicDayView(row), replay: Number(row.replay) };
+}
+
+/** A page played again once its piece is handed in: the reveal, as the day's is. @param {Row} row */
+function replayEntryView(row) {
+    return { ...entryView(row, row), replay: Number(row.replay) };
+}
+
+/**
+ * Open another page for a player who has handed in the day's: written for
+ * them alone, with five words of its own, and numbered in its day — the
+ * second page, then the third. A page left open is returned as it stands:
+ * nothing is written twice. It is kept and scores nothing: the day's board,
+ * card and copied line count the first page alone.
+ * @param {Db} db
+ * @param {Engine | null | undefined} ai
+ * @param {{ userId: string, locale: unknown, day: string, anonymousIpHash?: string | null }} input
+ * @returns {Promise<import('#lib/oulipo/types.js').SmuggleReplayPage>}
+ */
+export async function prepareReplay(db, ai, { userId, locale, day, anonymousIpHash = null }) {
+    if (!isLang(locale)) throw new DuelError(400, 'bad_locale');
+    // Another page comes after the day's own.
+    if (!(await readSmuggleEntry(db, userId, day, locale))) throw new DuelError(409, 'first_page_first');
+
+    const open = await readOpenReplay(db, userId, day, locale);
+    if (open) return replayPageView(open);
+    if (!ai) throw new DuelError(503, 'no_engine');
+
+    // The day's longest day, the same for a guest's address.
+    const written = await countReplays(db, userId, day, locale);
+    if (written >= SMUGGLE.replaysPerDay) throw new DuelError(429, 'again_limit');
+    if (anonymousIpHash && (await overAddressLimit(db, anonymousIpHash, day, SMUGGLE.replaysPerDay))) {
+        throw new DuelError(429, 'again_limit');
+    }
+
+    const { promptText, gulliverPiece } = await writeSmugglePage(ai, locale);
+    // The number of the page in its day: the day's is the first, the first played again the second.
+    const replay = written + 2;
+    const words = pickFiveWords(gulliverPiece, promptText, locale, `${day}:${locale}:${userId}:${replay}`);
+    if (words.length < SMUGGLE.wordCount) {
+        throw new DuelError(503, 'draft_failed', 'too few distinctive words in draft');
+    }
+
+    /** @type {Row} */
+    const row = {
+        id: crypto.randomUUID(),
+        user_id: userId,
+        locale,
+        smuggle_date: day,
+        replay,
+        prompt_text: promptText,
+        gulliver_piece: gulliverPiece,
+        words: JSON.stringify(words),
+        model: SAPPHO_MODEL
+    };
+    try {
+        await db
+            .prepare(
+                'INSERT INTO smuggle_replays (id, user_id, locale, smuggle_date, replay, prompt_text, gulliver_piece, words, model) ' +
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            )
+            .bind(row.id, row.user_id, row.locale, row.smuggle_date, row.replay, row.prompt_text, row.gulliver_piece, row.words, row.model)
+            .run();
+    } catch (error) {
+        // Two requests at once: the page that won the race is the one open.
+        const winner = await readOpenReplay(db, userId, day, locale);
+        if (winner) return replayPageView(winner);
+        throw error;
+    }
+    return replayPageView(row);
+}
+
+/**
+ * Hand in the piece of a page played again, told by its number in the day.
+ * It is read as the day's is — the
+ * scanner, the guesses, what he makes of it — and kept, scoring nothing.
+ * Under the clock the five words are not required. A page sent already is
+ * returned as it was kept, never judged twice.
+ * @param {Db} db
+ * @param {Engine | null | undefined} ai
+ * @param {{ userId: string, locale: unknown, day: string, replay: unknown, story: unknown, timed?: boolean }} input
+ * @returns {Promise<import('#lib/oulipo/types.js').SmuggleEntryView>}
+ */
+export async function submitReplay(db, ai, { userId, locale, day, replay, story, timed = false }) {
+    if (!isLang(locale)) throw new DuelError(400, 'bad_locale');
+    if (typeof story !== 'string') throw new DuelError(400, 'story_missing');
+
+    const clean = story.trim();
+    if (!clean) throw new DuelError(400, 'story_missing');
+    if (clean.length > SMUGGLE.maxChars) throw new DuelError(400, 'story_too_long');
+
+    const wc = countWords(clean);
+    if (wc < SMUGGLE.minWords) throw new DuelError(400, 'story_too_short');
+    if (wc > SMUGGLE.maxWords) throw new DuelError(400, 'story_too_long');
+
+    // Sent already — a second press: here is what was kept.
+    const kept = async () => {
+        const sent = await readReplay(db, userId, day, /** @type {Lang} */ (locale), Number(replay));
+        return sent ? replayEntryView(sent) : null;
+    };
+
+    const row = await readOpenReplay(db, userId, day, /** @type {Lang} */ (locale));
+    if (!row || Number(row.replay) !== Number(replay)) {
+        const sent = await kept();
+        if (sent) return sent;
+        throw new DuelError(409, 'no_page');
+    }
+    const words = /** @type {string[]} */ (parseJson(row.words, []));
+    // Under the clock — a clock open for this page — the five words are not required.
+    const clock = await clockOf(db, {
+        userId,
+        game: 'smuggle',
+        roundKey: smuggleReplayClockKey(day, /** @type {Lang} */ (locale), Number(row.replay)),
+        timed
+    });
+    const checked = checkSubmission(clean, words, locale);
+    if (!clock && checked.missing.length > 0) {
+        throw new DuelError(400, 'words_missing', checked.missing.join(', '));
+    }
+    if (!ai) throw new DuelError(503, 'no_engine');
+
+    const { scored, note, scanner } = await readPiece(ai, clean, String(row.prompt_text), /** @type {Lang} */ (locale), words);
+    const marks = clockMarks(clock, Date.now());
+
+    const saved = await db
+        .prepare(
+            `UPDATE smuggle_replays
+                SET story = ?, word_count = ?, guesses = ?, spotted = ?, smuggled_words = ?, decoys = ?,
+                    smuggled = ?, spotted_count = ?, note = ?, scanner = ?, timed_minutes = ?, clock_seconds = ?,
+                    sent_at = datetime('now')
+              WHERE id = ? AND sent_at IS NULL`
+        )
+        .bind(
+            clean,
+            wc,
+            JSON.stringify(scored.guesses),
+            JSON.stringify(scored.spotted),
+            JSON.stringify(scored.smuggledWords),
+            JSON.stringify(scored.decoys),
+            scored.smuggled,
+            scored.spottedCount,
+            note,
+            scanner,
+            marks.timedMinutes,
+            marks.clockSeconds,
+            String(row.id)
+        )
+        .run();
+    if (saved.meta?.changes !== 1) {
+        // Sent already, by another request: here is what was kept.
+        const sent = await kept();
+        if (sent) return sent;
+        throw new DuelError(409, 'no_page');
+    }
+    if (clock) await closeClock(db, clock);
+
+    const done = await readReplay(db, userId, day, /** @type {Lang} */ (locale), Number(row.replay));
+    if (!done) throw new DuelError(500, 'server_error');
+    return replayEntryView(done);
+}
+
+/**
+ * Move the pages a guest played again onto their account once they sign up
+ * or sign in on the same browser. A page the member already has — the same
+ * day, language and number — stays the member's, as with the day's entries;
+ * and a page the member left open stands, the guest's open one going.
+ * @param {Db} db
+ * @param {string} guestUserId
+ * @param {string} memberUserId
+ * @returns {Promise<number>}
+ */
+export async function claimAnonymousReplays(db, guestUserId, memberUserId) {
+    if (!guestUserId || !memberUserId || guestUserId === memberUserId) return 0;
+    const { results: open } = await db
+        .prepare(
+            `SELECT g.id AS id FROM smuggle_replays g JOIN smuggle_replays m
+                ON m.user_id = ? AND m.smuggle_date = g.smuggle_date AND m.locale = g.locale AND m.sent_at IS NULL
+              WHERE g.user_id = ? AND g.sent_at IS NULL`
+        )
+        .bind(memberUserId, guestUserId)
+        .all();
+    for (const row of open ?? []) {
+        await db.prepare('DELETE FROM smuggle_replays WHERE id = ? AND user_id = ?').bind(String(row.id), guestUserId).run();
+    }
+
+    const res = await db.prepare('SELECT id FROM smuggle_replays WHERE user_id = ?').bind(guestUserId).all();
+    let claimed = 0;
+    for (const row of res.results ?? []) {
+        try {
+            const updated = await db
+                .prepare('UPDATE smuggle_replays SET user_id = ? WHERE id = ? AND user_id = ?')
+                .bind(memberUserId, String(row.id), guestUserId)
+                .run();
+            if (updated.meta?.changes === 1) claimed++;
+        } catch {
+            // The member already has a page of that day, language and number: keep theirs and drop the guest's.
+            await db.prepare('DELETE FROM smuggle_replays WHERE id = ? AND user_id = ?').bind(String(row.id), guestUserId).run();
+        }
+    }
+    return claimed;
+}
+
+/**
+ * Today's Smuggle board for a language: the day's pages alone — one a player,
+ * never one played again — ranked by words smuggled (5 → 0),
  * tie-broken by tighter piece (fewer words), then earliest finish.
  * Honors each member's `show_in_scoreboard` opt-out; fails closed on DB error.
  *

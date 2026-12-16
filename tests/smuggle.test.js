@@ -18,13 +18,21 @@ import { tokenize } from '../src/lib/oulipo/engine.js';
 import { cleanNote, parseDetectiveAnswer } from '../src/lib/server/smuggle-gulliver.js';
 import { SNIFF_MODEL, sniffWords } from '../src/lib/server/sniffer.js';
 import {
+    claimAnonymousReplays,
     claimAnonymousSmuggle,
     ensureSmuggleDay,
     getSmuggleBoard,
+    prepareReplay,
     publicDayView,
+    readOpenReplay,
     readSmuggleEntry,
+    smuggleReplayClockKey,
+    smuggleReplayClockRound,
+    submitReplay,
     submitSmuggle
 } from '../src/lib/server/smuggle.js';
+import { openClock } from '../src/lib/server/clock.js';
+import { askedRound } from '../src/routes/api/clock/_clock.js';
 import { SqliteD1, addUser, fakeAi } from './helpers.js';
 
 const EN_PROMPT = 'The ferry is delayed by fog, and the only open counter sells lukewarm soup.';
@@ -518,5 +526,170 @@ describe('Gulliver’s customs scanner', () => {
             null
         );
         assert.equal(asked.length, 0);
+    });
+});
+
+
+describe('pages played again', () => {
+    const DAY = '2026-12-16';
+    const GUEST = 'anon:11111111-1111-4111-8111-111111111111';
+    const OTHER_PROMPT = 'Write about a lighthouse whose keeper keeps a log of every ship that never arrived.';
+    /** A piece of the right length holding the five words of a page. @param {string[]} words */
+    const piece = (words) =>
+        (
+            `We waited by the rain-slicked dock while the clerk stacked chipped mugs behind the warm counter. ` +
+            `The first word slipped in softly with ${words[0]}, followed by a neighbour mentioning ${words[1]} ` +
+            `near the quiet ticket window. Someone folded a damp newspaper beside ${words[2]} and tapped a brass ` +
+            `compass on the bench, speaking of ${words[3]} before the ferry bell echoed across ${words[4]} and the dark water.`
+        );
+    /** Gulliver's blind guess: five words of nowhere, then a remark. */
+    const blind = () => fakeAi([JSON.stringify({ guesses: ['nowhere', 'nothing', 'nobody', 'none', 'nope'] }), 'A note of his.']);
+    /** `who` hands in the day's page; the five words of the day are returned. @param {ReturnType<typeof SqliteD1>} db @param {string} [who] */
+    async function played(db, who = 'u1') {
+        const dayRow = await ensureSmuggleDay(db, fakeAi([EN_PROMPT, EN_DRAFT]), DAY, 'en');
+        await submitSmuggle(db, blind(), { userId: who, locale: 'en', day: DAY, story: piece(JSON.parse(dayRow.words)) });
+        return JSON.parse(dayRow.words);
+    }
+
+    it('comes only once the day’s page is handed in', async () => {
+        const db = new SqliteD1();
+        await addUser(db, 'u1');
+        await ensureSmuggleDay(db, fakeAi([EN_PROMPT, EN_DRAFT]), DAY, 'en');
+        await assert.rejects(
+            () => prepareReplay(db, fakeAi(), { userId: 'u1', locale: 'en', day: DAY }),
+            (err) => err.code === 'first_page_first' && err.status === 409
+        );
+        assert.equal(db.rows('SELECT COUNT(*) AS n FROM smuggle_replays')[0].n, 0, 'no page was written');
+    });
+
+    it('is a page of the player’s own — another opening line, five other words — read as the day’s is, kept, and scoring nothing', async () => {
+        const db = new SqliteD1();
+        await addUser(db, 'u1', { username: 'alice', name: 'Alice', onBoard: 1 });
+        const dayWords = await played(db);
+        const dayEntry = await readSmuggleEntry(db, 'u1', DAY, 'en');
+
+        const ai = fakeAi([OTHER_PROMPT, EN_DRAFT]);
+        const again = await prepareReplay(db, ai, { userId: 'u1', locale: 'en', day: DAY });
+        assert.deepEqual(Object.keys(again).sort(), ['date', 'locale', 'prompt', 'replay', 'words']);
+        assert.equal(again.replay, 2, 'the second page of the day');
+        assert.equal(again.prompt, OTHER_PROMPT, 'an opening line of its own');
+        assert.equal(again.words.length, 5);
+        assert.ok(!JSON.stringify(again).includes('damp stillness'), 'the piece is not in the answer');
+        assert.equal((await readOpenReplay(db, 'u1', DAY, 'en'))?.replay, 2);
+
+        // Asked for again before the piece is handed in: the page that stands open, and nothing written twice.
+        const calls = ai.calls.length;
+        const same = await prepareReplay(db, fakeAi(), { userId: 'u1', locale: 'en', day: DAY });
+        assert.equal(same.prompt, OTHER_PROMPT);
+        assert.equal(ai.calls.length, calls);
+        assert.equal(db.rows('SELECT COUNT(*) AS n FROM smuggle_replays')[0].n, 1);
+
+        // Its clock is its own.
+        assert.equal(await smuggleReplayClockRound(db, 'u1', DAY, 'en', 2), `${DAY}:en:again:2`);
+        assert.equal(await smuggleReplayClockRound(db, 'u1', DAY, 'en', 3), null, 'no third page is open');
+        const ask = (input) => askedRound({ locals: { db, locale: 'en' } }, 'u1', input);
+        assert.equal((await ask({ game: 'smuggle', step: 2 })).roundKey, `${DAY}:en:again:2`, 'the clock is told the page by its number');
+        assert.equal((await ask({ game: 'smuggle' })).roundKey, `${DAY}:en`, 'the day’s page keeps its clock');
+        assert.equal(await ask({ game: 'smuggle', step: 3 }), null, 'a page that is not open has no clock');
+
+        const entry = await submitReplay(db, blind(), { userId: 'u1', locale: 'en', day: DAY, replay: 2, story: piece(again.words) });
+        assert.deepEqual([entry.replay, entry.scanner, entry.prompt, entry.gulliverPiece, entry.smuggled], [2, 'blind', OTHER_PROMPT, EN_DRAFT, 5]);
+        assert.equal(await readOpenReplay(db, 'u1', DAY, 'en'), null);
+        assert.equal(await smuggleReplayClockRound(db, 'u1', DAY, 'en', 2), null, 'sent: nothing stands under its clock');
+
+        // The day stands as it was: its entry, its board, its one piece a day.
+        assert.deepEqual(await readSmuggleEntry(db, 'u1', DAY, 'en'), dayEntry);
+        assert.deepEqual(
+            (await getSmuggleBoard(db, 'en', DAY, { userId: 'u1' })).map((row) => [row.name, row.smuggled, row.wordCount]),
+            [['Alice', 5, dayEntry.wordCount]],
+            'one row, the day’s'
+        );
+        await assert.rejects(
+            () => submitSmuggle(db, blind(), { userId: 'u1', locale: 'en', day: DAY, story: piece(dayWords) }),
+            (err) => err.code === 'already_submitted'
+        );
+
+        // A second press on a page sent already is answered with what was kept, and judges nothing twice.
+        const kept = await submitReplay(db, fakeAi(), { userId: 'u1', locale: 'en', day: DAY, replay: 2, story: piece(again.words) });
+        assert.deepEqual(kept, entry);
+        assert.equal(db.rows('SELECT COUNT(*) AS n FROM smuggle_replays')[0].n, 1);
+        await assert.rejects(() => submitReplay(db, fakeAi(), { userId: 'u1', locale: 'en', day: DAY, replay: 7, story: piece(again.words) }), (err) => err.code === 'no_page');
+
+        // And another can be asked for: the third.
+        const next = await prepareReplay(db, fakeAi(['Write about a ferry delayed by fog.', EN_DRAFT]), { userId: 'u1', locale: 'en', day: DAY });
+        assert.deepEqual([next.replay, next.prompt !== OTHER_PROMPT], [3, true]);
+    });
+
+    it('under the clock its five words are not required, as on the day’s page', async () => {
+        const db = new SqliteD1();
+        await addUser(db, 'u1');
+        await played(db);
+        const again = await prepareReplay(db, fakeAi([OTHER_PROMPT, EN_DRAFT]), { userId: 'u1', locale: 'en', day: DAY });
+        const four = piece([...again.words.slice(0, 4), 'ordinary']);
+        await assert.rejects(() => submitReplay(db, blind(), { userId: 'u1', locale: 'en', day: DAY, replay: 2, story: four }), (err) => err.code === 'words_missing');
+        assert.ok(await openClock(db, { userId: 'u1', game: 'smuggle', roundKey: smuggleReplayClockKey(DAY, 'en', 2), minutes: 3 }), 'the clock is opened for that page');
+        const entry = await submitReplay(db, blind(), { userId: 'u1', locale: 'en', day: DAY, replay: 2, story: four, timed: true });
+        assert.deepEqual([entry.absent, entry.timedMinutes, typeof entry.clockSeconds], [[again.words[4]], 3, 'number']);
+    });
+
+    it('stops at the day’s longest day, for a member and for a guest’s address alike', async () => {
+        assert.equal(SMUGGLE.replaysPerDay, 30);
+        const db = new SqliteD1();
+        await addUser(db, 'u1');
+        await played(db);
+        await played(db, GUEST);
+        const script = Array.from({ length: 2 * SMUGGLE.replaysPerDay }, () => [OTHER_PROMPT, EN_DRAFT, JSON.stringify({ guesses: ['nowhere', 'nothing', 'nobody', 'none', 'nope'] }), 'A note of his.']).flat();
+        const ai = fakeAi(script);
+        for (const [who, extra] of [
+            ['u1', {}],
+            [GUEST, { anonymousIpHash: 'addr' }]
+        ]) {
+            for (let page = 1; page <= SMUGGLE.replaysPerDay; page++) {
+                const again = await prepareReplay(db, ai, { userId: who, locale: 'en', day: DAY, ...extra });
+                assert.equal(again.replay, page + 1);
+                await submitReplay(db, ai, { userId: who, locale: 'en', day: DAY, replay: page + 1, story: piece(again.words) });
+            }
+            await assert.rejects(
+                () => prepareReplay(db, fakeAi(), { userId: who, locale: 'en', day: DAY, ...extra }),
+                (err) => err.code === 'again_limit' && err.status === 429
+            );
+        }
+        assert.equal(db.rows('SELECT COUNT(*) AS n FROM smuggle_replays')[0].n, 60);
+        assert.equal(ai.pending, 0, 'the refusals wrote nothing');
+    });
+
+    it('a guest’s pages come to their account on sign-in; one the account already has stays the account’s', async () => {
+        const db = new SqliteD1();
+        await addUser(db, 'member', { username: 'ana', name: 'Ana' });
+        await played(db, 'member');
+        await played(db, GUEST);
+        for (const who of ['member', GUEST]) {
+            const again = await prepareReplay(db, fakeAi([OTHER_PROMPT, EN_DRAFT]), { userId: who, locale: 'en', day: DAY });
+            await submitReplay(db, blind(), { userId: who, locale: 'en', day: DAY, replay: again.replay, story: piece(again.words) });
+        }
+        await prepareReplay(db, fakeAi(['Write about a ferry delayed by fog.', EN_DRAFT]), { userId: GUEST, locale: 'en', day: DAY });
+        assert.equal(await claimAnonymousReplays(db, GUEST, 'member'), 1, 'the guest’s second page, still open, is the account’s');
+        assert.deepEqual(
+            db.rows('SELECT user_id, replay, sent_at IS NULL AS open FROM smuggle_replays ORDER BY replay').map((row) => [row.user_id, row.replay, row.open]),
+            [
+                ['member', 2, 0],
+                ['member', 3, 1]
+            ],
+            'the first page stays the account’s; the guest’s is dropped'
+        );
+    });
+
+    it('two pages left open — the account’s and a guest’s, of different numbers — leave one: the account’s', async () => {
+        const db = new SqliteD1();
+        await addUser(db, 'member');
+        await played(db, 'member');
+        await played(db, GUEST);
+        const first = await prepareReplay(db, fakeAi([OTHER_PROMPT, EN_DRAFT]), { userId: 'member', locale: 'en', day: DAY });
+        await submitReplay(db, blind(), { userId: 'member', locale: 'en', day: DAY, replay: first.replay, story: piece(first.words) });
+        await prepareReplay(db, fakeAi(['Write about a ferry delayed by fog.', EN_DRAFT]), { userId: 'member', locale: 'en', day: DAY });
+        await prepareReplay(db, fakeAi([OTHER_PROMPT, EN_DRAFT]), { userId: GUEST, locale: 'en', day: DAY });
+        await claimAnonymousReplays(db, GUEST, 'member');
+        assert.equal(db.rows('SELECT COUNT(*) AS n FROM smuggle_replays')[0].n, 2, 'the account’s two');
+        assert.equal((await readOpenReplay(db, 'member', DAY, 'en'))?.replay, 3, 'and the one open is the account’s');
     });
 });
