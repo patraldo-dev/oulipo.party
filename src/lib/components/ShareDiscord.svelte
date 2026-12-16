@@ -40,6 +40,8 @@
 
     async function share() {
         if (stage !== '') return;
+        // A piece is a person's own text, going where anyone can read it: it is asked for twice.
+        if (piece && !window.confirm($t('share.discord_piece_confirm'))) return;
         stage = 'busy';
         notice = '';
         const { ok, payload } = await post('/api/share/discord', {

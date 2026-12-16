@@ -814,5 +814,6 @@
   "voice.fast": "Too fast: wait a moment.",
   "voice.lost": "The voice connection was lost.",
   "legal.privacy.li2f": "<strong>Who is in the voice of a room:</strong> your name and the others’ in the call, for a minute at a time, while the page asks. The voice itself is not kept.",
-  "legal.privacy.p4c": "When you come into the voice of a room, your voice passes through Cloudflare’s servers on its way to the other players of the room, and theirs to you; it is never recorded and never kept."
+  "legal.privacy.p4c": "When you come into the voice of a room, your voice passes through Cloudflare’s servers on its way to the other players of the room, and theirs to you; it is never recorded and never kept.",
+  "share.discord_piece_confirm": "Your piece is about to be posted to the site’s Discord channel, where anyone can read it. Post it?"
 }

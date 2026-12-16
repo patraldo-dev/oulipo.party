@@ -814,5 +814,6 @@
   "voice.fast": "Trop vite : attends un instant.",
   "voice.lost": "La connexion de la voix a été perdue.",
   "legal.privacy.li2f": "<strong>Qui est dans la voix d’une salle :</strong> ton nom et celui des autres de l’appel, une minute à la fois, tant que la page le demande. La voix elle-même n’est pas gardée.",
-  "legal.privacy.p4c": "Quand tu entres dans la voix d’une salle, ta voix passe par les serveurs de Cloudflare jusqu’aux autres joueurs de la salle, et la leur jusqu’à toi ; elle n’est jamais enregistrée ni gardée."
+  "legal.privacy.p4c": "Quand tu entres dans la voix d’une salle, ta voix passe par les serveurs de Cloudflare jusqu’aux autres joueurs de la salle, et la leur jusqu’à toi ; elle n’est jamais enregistrée ni gardée.",
+  "share.discord_piece_confirm": "Ton texte va être publié dans le canal Discord du site, où tout le monde peut le lire. Le publier ?"
 }
