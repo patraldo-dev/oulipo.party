@@ -1,7 +1,8 @@
 <!-- src/lib/components/GameCards.svelte
      The games as a row of cards, across the top of every page, in one standing
      order that never changes: Smuggle, the Sneakle it is practice for, Vanish,
-     then the three still being worked on, Duel, Siege and Basta. The row is a
+     then the four still being worked on, Duel, Siege, Basta and Snowball. The
+     row is a
      carousel (Carousel.svelte): too long to show all its cards at once, it
      rests at its start — with nothing left blank before the first card — and
      moves one card at a time by its arrows or by a hand, unless the page's own
@@ -22,7 +23,7 @@
     import Carousel from './Carousel.svelte';
     import GameIcon from './GameIcon.svelte';
 
-    /** @typedef {'smuggle' | 'sneak' | 'vanish' | 'duel' | 'siege' | 'basta'} Game */
+    /** @typedef {'smuggle' | 'sneak' | 'vanish' | 'duel' | 'siege' | 'basta' | 'snowball'} Game */
 
     /**
      * `active` is the game whose page this is. `status` holds, for each game,
@@ -45,18 +46,19 @@
         { id: 'vanish', href: '/vanish', title: 'hub.vanish_title', short: 'hub.vanish_short' },
         { id: 'duel', href: '/duel', title: 'duel.title', short: 'hub.duel_short' },
         { id: 'siege', href: '/siege', title: 'hub.siege_title', short: 'hub.siege_short' },
-        { id: 'basta', href: '/basta', title: 'hub.basta_title', short: 'hub.basta_short' }
+        { id: 'basta', href: '/basta', title: 'hub.basta_title', short: 'hub.basta_short' },
+        { id: 'snowball', href: '/snowball', title: 'hub.snowball_title', short: 'hub.snowball_short' }
     ]);
 
     /** The games still being worked on: quieter in the row, marked so, and playable. */
-    const BETA = new Set(/** @type {Game[]} */ (['duel', 'siege', 'basta']));
+    const BETA = new Set(/** @type {Game[]} */ (['duel', 'siege', 'basta', 'snowball']));
 </script>
 
 <!-- No heading over the row: everything on the site is a game, so the cards
      simply stand there. The nav keeps its name for those who hear the page. -->
 <div class="other-games">
     <Carousel active=".quiet-game.active" item=".quiet-game">
-        <nav class="other-row" style="--cards: {GAMES.length}" aria-label={$t('hub.title')}>
+        <nav class="other-row" style="--cards: {GAMES.length}; --last: 10rem" aria-label={$t('hub.title')}>
             {#each GAMES as game (game.id)}
                 {@const mine = game.id === active}
                 {@const beta = BETA.has(game.id)}

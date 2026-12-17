@@ -47,6 +47,8 @@
   --cord: #d9823b;
   --star: #8f6bb8;
   --sappho: #c96b96;
+  --snowball: #c96b96;
+  --snowball-soft: #fdf0f6;
 
   /* A pair that always contrasts: black on white, or white on black. */
   --contrast-bg: #121212;
@@ -80,6 +82,8 @@ html[data-theme='dark'] {
   --smuggle: #89cbb9;
   --vanish: #f5d842;
   --basta: #f5c182;
+  --snowball: #f2b5cf;
+  --snowball-soft: rgba(242, 181, 207, 0.13);
   --signature: #f3f3f0;
   --contrast-bg: #f3f3f0;
   --contrast-text: #121212;
@@ -2285,10 +2289,12 @@ html[data-theme='dark'] .smuggle-standing b.ahead {
 
 /* One column per game (the row says how many), each as wide as a card can be
    read in (a name and its Beta mark on one line): the row is as long as its
-   cards, and the carousel's track moves along it. */
+   cards, and the carousel's track moves along it. The last card has the longest
+   name, and a card cannot widen the column it stands in: the row says how much
+   room that one asks for (the phone lays its cards out another way). */
 .other-row {
   display: grid;
-  grid-template-columns: repeat(var(--cards, 5), 8.25rem);
+  grid-template-columns: repeat(calc(var(--cards, 5) - 1), 8.25rem) var(--last, 8.25rem);
   align-items: center;
   gap: 0.7rem;
   width: max-content;
@@ -2335,6 +2341,10 @@ html[data-theme='dark'] .smuggle-standing b.ahead {
    Beta games and takes its own colour only in its light. */
 .quiet-game.basta {
   --tint: var(--basta);
+}
+/* Snowball came last, and is marked so too: its light is the dusty rose of its balls. */
+.quiet-game.snowball {
+  --tint: var(--snowball);
 }
 html[data-theme='dark'] .quiet-game.smuggle {
   border-color: rgba(137, 203, 185, 0.3);
@@ -2933,6 +2943,478 @@ html[data-theme='dark'] .slip-hit {
     width: 2.9rem;
     height: 2.9rem;
     font-size: 1.65rem;
+  }
+}
+
+/* For a page's reader alone. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── Snowball: a daily snowball in three forms ─────────────────────────── */
+
+.snowball-head {
+  align-items: center;
+  margin-bottom: 1.25rem;
+}
+.snowball-date {
+  margin: 0 0 0.25rem;
+}
+
+/* The three forms side by side, with no heading over them: the chosen one
+   lit in its colour, and the medals of the day under each name. */
+.snowball-forms {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0 0 1.25rem;
+}
+.snowball-form {
+  display: grid;
+  gap: 0.18rem;
+  align-content: start;
+  padding: 0.7rem 0.8rem;
+  border-radius: 13px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+}
+.snowball-form:hover:not(:disabled),
+.snowball-form:focus-visible:not(:disabled) {
+  border-color: var(--snowball);
+  transform: translateY(-1px);
+}
+.snowball-form:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.snowball-form.active {
+  border-color: var(--snowball);
+  background: var(--snowball-soft);
+}
+.snowball-form .pips {
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  color: var(--text-muted);
+}
+.snowball-form.active .pips {
+  color: var(--snowball);
+}
+.snowball-form strong {
+  font-family: var(--font-heading);
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.snowball-form .rule {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+.snowball-form .won {
+  margin-top: 0.1rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--hit);
+}
+
+.snowball-stage {
+  margin-bottom: 1.75rem;
+}
+.snowball-banner {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.95rem;
+}
+.snowball-tile {
+  width: 3.4rem;
+  height: 3.4rem;
+  border-radius: 13px;
+  background: #f2b5cf;
+  color: #121212;
+  font-family: var(--font-display);
+  font-size: 1.95rem;
+  font-weight: 900;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.12);
+}
+.snowball-tile.small {
+  width: 2.9rem;
+  height: 2.9rem;
+  font-size: 1.5rem;
+}
+.snowball-tile .pips {
+  letter-spacing: 0.06em;
+}
+.snowball-tile.cleared {
+  background: var(--mint);
+}
+.snowball-tile.missed {
+  background: var(--coral);
+}
+.snowball-banner-text h2 {
+  margin: 0 0 0.2rem;
+  font-family: var(--font-heading);
+  font-size: clamp(1.18rem, 2.5vw, 1.4rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.snowball-rule-line {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text-dim);
+  line-height: 1.45;
+}
+.snowball-again {
+  display: block;
+  font-weight: 600;
+}
+
+/* The medals the ball earns as it rolls: the small ball, the middle one, the
+   big one — lit once the ball has reached them clean. */
+.snowball-medals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 1rem;
+}
+.snowball-medals .medal {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.26rem 0.7rem 0.26rem 0.6rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.2s, background 0.2s, color 0.2s;
+}
+.snowball-medals .medal .pips {
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+}
+.snowball-medals .medal b {
+  font-weight: 800;
+}
+.snowball-medals .medal.won {
+  border-color: transparent;
+  background: var(--mint);
+  color: #121212;
+}
+.snowball-medals .medal.more {
+  border-style: dashed;
+  font-weight: 600;
+}
+
+.snowball-spark {
+  margin: 0 0 1.2rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: 10px;
+  background: var(--surface-raised);
+  font-size: 0.94rem;
+  color: var(--text-dim);
+  line-height: 1.5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.55rem;
+  align-items: baseline;
+}
+.snowball-spark .spark-label {
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.snowball-spark em {
+  font-family: var(--font-reading);
+  font-style: italic;
+  color: var(--text);
+}
+.snowball-spark-link {
+  margin: 0 0 0.9rem;
+  font-size: 0.84rem;
+}
+
+/* The stairs over the sheet: a step for every line of the ball. Mint where
+   the line holds, coral where it does not; the medals' steps carry the
+   game's colour under them. A step is a button: a touch carries the cursor
+   to its line. */
+.paper-stairs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0 0 0.8rem;
+}
+.stair {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.3rem;
+  padding: 0;
+  border-radius: 9px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+  line-height: 1;
+  transition: border-color 0.12s, background 0.12s, transform 0.12s;
+}
+.stair b {
+  font-family: var(--font-heading);
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.stair small {
+  margin-top: 0.14rem;
+  font-size: 0.66rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.stair.ok {
+  border-color: transparent;
+  background: var(--mint);
+}
+.stair.ok b {
+  color: #121212;
+}
+.stair.off {
+  border-color: rgba(199, 79, 71, 0.45);
+  background: var(--coral-soft);
+  color: var(--miss);
+}
+.stair.off b {
+  color: var(--miss);
+}
+.stair.hollow {
+  border-style: dashed;
+  background: transparent;
+  cursor: default;
+}
+.stair.hollow b {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+.stair.medal {
+  box-shadow: 0 3px 0 -1px var(--snowball);
+}
+.stair:not(.hollow):hover,
+.stair:not(.hollow):focus-visible {
+  transform: translateY(-1px);
+  outline: none;
+  border-color: var(--snowball);
+}
+
+/* What the language's table of words says: a wait, a word it does not know. */
+.snowball-words-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.snowball-slips {
+  margin: 0.9rem 0 0.35rem;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  background: var(--coral-soft);
+  border: 1px solid rgba(199, 79, 71, 0.28);
+}
+.snowball-slips-head {
+  margin: 0 0 0.55rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--miss);
+}
+.snowball-pill {
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 0.22rem 0.62rem;
+  border-radius: 999px;
+}
+.snowball-pill.clean {
+  background: var(--mint-soft);
+  color: var(--hit);
+  border: 1px solid rgba(61, 131, 105, 0.3);
+}
+/* Clean so far, and not yet a ball: said quietly, in no colour of its own. */
+.snowball-pill.short {
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+.snowball-pill.dirty {
+  background: var(--coral-soft);
+  color: var(--miss);
+  border: 1px solid rgba(199, 79, 71, 0.3);
+}
+
+.snowball-done {
+  margin-bottom: 1.5rem;
+}
+.snowball-done-head {
+  display: flex;
+  align-items: center;
+  gap: 0.95rem;
+  margin-bottom: 1rem;
+}
+.snowball-done-kicker {
+  margin: 0 0 0.15rem;
+  font-family: var(--font-heading);
+  font-size: 1.18rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.snowball-done-meta {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-dim);
+}
+.snowball-done-clock {
+  white-space: nowrap;
+}
+
+/* The day as it stands: three medals to a form, a colour to each. */
+.snowball-medals-day {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  margin: 0 0 1.15rem;
+}
+.md-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.md-form {
+  display: inline-block;
+  width: 0.72rem;
+  height: 0.72rem;
+  border-radius: 3px;
+}
+.md-form.words {
+  background: var(--mint);
+}
+.md-form.letters {
+  background: var(--sky);
+}
+.md-form.single {
+  background: var(--lilac);
+}
+.md-pips {
+  font-size: 0.86rem;
+  letter-spacing: 0.1em;
+  color: var(--text);
+}
+.md-pips.idle {
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+
+/* The ball as it was sent, a line at a time with what each holds; a line
+   that did not stand is struck. */
+.snowball-prose {
+  padding: 1rem 0 1.25rem;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 1.15rem;
+}
+.snowball-prose-line {
+  display: grid;
+  grid-template-columns: 1.5rem 1fr auto;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.16rem 0;
+  font-family: var(--font-reading);
+  font-size: 1.02rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+.snowball-prose-line .n {
+  font-family: var(--font-heading);
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.snowball-prose-line small {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.snowball-prose-line.off span {
+  color: var(--miss);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+.snowball-missed-note {
+  margin: 0 0 1rem;
+  font-size: 0.86rem;
+  color: var(--text-dim);
+}
+.snowball-board-form {
+  margin-left: 0.35rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.snowball-board .smuggle-standing b {
+  letter-spacing: 0.1em;
+}
+
+@media (max-width: 560px) {
+  .snowball-forms {
+    gap: 0.4rem;
+  }
+  .snowball-form {
+    padding: 0.55rem 0.6rem;
+  }
+  .snowball-form strong {
+    font-size: 0.84rem;
+  }
+  .snowball-form .rule {
+    font-size: 0.68rem;
+  }
+  .snowball-form .won {
+    font-size: 0.7rem;
+  }
+  .snowball-tile {
+    width: 2.9rem;
+    height: 2.9rem;
+    font-size: 1.65rem;
+  }
+  .stair {
+    width: 2.15rem;
+    height: 2.1rem;
   }
 }
 

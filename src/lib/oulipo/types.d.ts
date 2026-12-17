@@ -610,6 +610,45 @@ export interface VanishBoardRow {
     clocks: { step: number; timedMinutes: number; clockSeconds: number }[];
 }
 
+// ── Snowball ──────────────────────────────────────────────────────────
+
+/** One ball of Snowball for a day and language, in one of its forms: the day's (`replay` 1), or one rolled again after it — kept, scoring nothing. */
+export interface SnowballEntryView {
+    id: string;
+    date: string;
+    locale: Lang;
+    /** `words`, `letters` or `single`. */
+    form: string;
+    /** The ball's number in its form's day: 1 is the day's ball, the one that counts. */
+    replay: number;
+    story: string;
+    lineCount: number;
+    /** How far the ball rolled: the lines in a row, from the first, that keep the rule. */
+    reached: number;
+    /** The medals that far: 0, 1, 2 or 3. */
+    medals: number;
+    wordCount: number;
+    letterCount: number;
+    /** How many lines of the kept text, from the first that broke the rule, do not stand. */
+    slips: number;
+    /** The minutes this ball was given under the clock, and the seconds of writing it took; null without the clock. */
+    timedMinutes: number | null;
+    clockSeconds: number | null;
+}
+
+/** One member's standing on today's Snowball board of one form. */
+export interface SnowballBoardRow {
+    id: string;
+    mine: boolean;
+    name: string;
+    /** The place on the board: those who came as far share it. */
+    place: number;
+    reached: number;
+    medals: number;
+    /** The day's ball's time, when it was written under the clock. */
+    clocks: { step: number; timedMinutes: number; clockSeconds: number }[];
+}
+
 // ── Basta ──────────────────────────────────────────────────────────────
 
 /** One line of a closed Basta sheet: the answer, the verdict on it, and its points. */
@@ -764,7 +803,7 @@ export interface BastaRoomRow {
 /** A result of today as it goes to the site's Discord channel: the site's own lines over one player's numbers. */
 export interface ShareCard {
     /** The game as the server names it; `sneak`, `siege` and `basta-room` are rooms. */
-    game: 'smuggle' | 'vanish' | 'duel' | 'basta' | 'sneak' | 'siege' | 'basta-room';
+    game: 'smuggle' | 'vanish' | 'duel' | 'basta' | 'sneak' | 'siege' | 'basta-room' | 'snowball';
     /** The game's day the result belongs to. */
     day: string;
     locale: Lang;

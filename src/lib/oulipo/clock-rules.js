@@ -1,5 +1,5 @@
 // src/lib/oulipo/clock-rules.js
-// The writing clock, for the five games that are written (Basta has a clock
+// The writing clock, for the six games that are written (Basta has a clock
 // of its own, and so do its rooms). A player who turns it on gets a count of
 // ten before the sheet takes text, then the minutes they chose; the last five
 // seconds are called out, and when the clock runs out the sheet is blocked and
@@ -22,7 +22,7 @@ export const CLOCK = Object.freeze({
  * game: it is the reading of a Sneakle round, which a reader may put under a
  * clock of their own.
  */
-export const CLOCK_GAMES = Object.freeze(['smuggle', 'vanish', 'duel', 'siege', 'sneak', 'sneak-read']);
+export const CLOCK_GAMES = Object.freeze(['smuggle', 'vanish', 'duel', 'siege', 'sneak', 'snowball', 'sneak-read']);
 
 /** The clock of a whole room, lit by anyone and shared by every sheet of the round. */
 export const ROOM_CLOCK = Object.freeze({

@@ -18,6 +18,7 @@ export const SITEMAP_PAGES = Object.freeze([
     { path: '/duel', changefreq: 'daily', priority: '0.7' },
     { path: '/siege', changefreq: 'daily', priority: '0.7' },
     { path: '/basta', changefreq: 'daily', priority: '0.7' },
+    { path: '/snowball', changefreq: 'daily', priority: '0.7' },
     // The door of Basta's rooms; a room itself is entered with its code, and is not listed.
     { path: '/basta/sala', changefreq: 'monthly', priority: '0.5' },
     // The variants of Basta’s second wall, in the order they stand on it.

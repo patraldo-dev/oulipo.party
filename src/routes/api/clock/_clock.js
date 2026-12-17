@@ -9,12 +9,14 @@ import { duelClockRound } from '#lib/server/oulipo-duel.js';
 import { siegeClockRound } from '#lib/server/siege.js';
 import { sneakClockRound } from '#lib/server/sneak.js';
 import { smuggleClockKey, smuggleReplayClockRound } from '#lib/server/smuggle.js';
+import { snowballClockRound } from '#lib/server/snowball.js';
 import { vanishClockKey, vanishReplayClockRound } from '#lib/server/vanish.js';
 
 /**
  * The player's round of a game that a clock is asked for.
  * Null when the game is not one that has a clock, or when there is no round
- * to put under one: a step that is not one of Vanish's, a Duel with nothing
+ * to put under one: a step that is not one of Vanish's, a ball of Snowball
+ * that is not one to roll now, a Duel with nothing
  * under way, a room that has no round today, a Sneakle reading before its
  * round is open for it, a page of Smuggle played again that is not open.
  * @template {{ locals: App.Locals }} E
@@ -43,6 +45,9 @@ export async function askedRound(event, userId, input) {
         else if (Number.isInteger(step) && step > VANISH.steps) {
             roundKey = await vanishReplayClockRound(event.locals.db, userId, day, locale, Math.floor((step - 1) / VANISH.steps) + 1, ((step - 1) % VANISH.steps) + 1);
         }
+    } else if (game === 'snowball') {
+        // A ball is told by its form, in `code`, and by its number in the day: the day's by 1, another by its own.
+        roundKey = await snowballClockRound(event.locals.db, userId, day, locale, input?.code, Number(input?.step) || 1);
     } else if (game === 'duel') roundKey = await duelClockRound(event.locals.db, userId, day);
     else if (game === 'siege') roundKey = await siegeClockRound(event.locals.db, userId, input?.code, day);
     else if (game === 'sneak') roundKey = await sneakClockRound(event.locals.db, userId, input?.code, day);

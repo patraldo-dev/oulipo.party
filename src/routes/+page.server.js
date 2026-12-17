@@ -11,6 +11,7 @@ import { readGuestId } from '#lib/server/guest.js';
 import { duelDay, readDayDuel } from '#lib/server/oulipo-duel.js';
 import { siegeStatus } from '#lib/server/siege.js';
 import { sneakStatus } from '#lib/server/sneak.js';
+import { snowballStatus } from '#lib/server/snowball.js';
 import { vanishStatus } from '#lib/server/vanish.js';
 import {
     getSmuggleBoard,
@@ -44,6 +45,8 @@ export async function load({ locals, cookies }) {
     let vanish = null;
     /** How many of Basta’s variants were closed today, of how many are played. @type {{ played: number, total: number } | null} */
     let basta = null;
+    /** The medals the player's Snowballs of the day earned, of the nine a day holds. @type {{ medals: number, total: number } | null} */
+    let snowball = null;
 
     try {
         const guestId = readGuestId(cookies);
@@ -77,5 +80,13 @@ export async function load({ locals, cookies }) {
         console.error('[home] Basta status failed:', error instanceof Error ? error.message : error);
     }
 
-    return { ...base, smuggle, entry, board, duel, siege, sneak, vanish, basta };
+    // Apart from the rest too: the front door must open even if this game's table is not there yet.
+    try {
+        const snowId = locals.user ? locals.user.id : readGuestId(cookies);
+        if (snowId) snowball = await snowballStatus(locals.db, snowId, day, locals.locale);
+    } catch (error) {
+        console.error('[home] Snowball status failed:', error instanceof Error ? error.message : error);
+    }
+
+    return { ...base, smuggle, entry, board, duel, siege, sneak, vanish, basta, snowball };
 }

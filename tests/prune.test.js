@@ -17,6 +17,7 @@ import { PRUNE, countStale, prune } from '../src/lib/server/prune.js';
 import { readPurse } from '../src/lib/server/purse.js';
 import { createRoom, joinRoom, lockSneak, prepareSneak } from '../src/lib/server/sneak.js';
 import { prepareReplay, submitReplay, submitSmuggle } from '../src/lib/server/smuggle.js';
+import { prepareSnowballReplay, submitSnowball, submitSnowballReplay } from '../src/lib/server/snowball.js';
 import { prepareVanishReplay, submitVanish, submitVanishReplay } from '../src/lib/server/vanish.js';
 import { SCENES, SqliteD1, addPrompt, addUser, fakeAi } from './helpers.js';
 
@@ -26,6 +27,8 @@ const LATE = '2026-12-20';
 const NOW = Date.parse('2026-12-21T12:00:00Z');
 const DAY_MS = 86_400_000;
 const GUEST = 'anon:11111111-1111-4111-8111-111111111111';
+/** A snowball of five lines in ● Words: one word, then one more each line. */
+const BALL = 'snow\nsnow ball\nsnow ball rolls\nsnow ball rolls down\nsnow ball rolls down hill';
 const LATE_GUEST = 'anon:22222222-2222-4222-8222-222222222222';
 
 // ── What the models answer, and what the players write ──────────────────
@@ -91,6 +94,10 @@ async function played(db, player, day) {
     // A pass played again: the consonant and the vowel after the day's, E again; its first step.
     const opened = await prepareVanishReplay(db, { userId: player, locale: 'en', day });
     await submitVanishReplay(db, { userId: player, locale: 'en', day, pass: opened.pass, step: 1, story: without(opened.letters[0]) });
+    // Snowball: the day's ball in ● Words, and one rolled again after it.
+    await submitSnowball(db, { userId: player, locale: 'en', day, form: 'words', story: BALL });
+    const rolled = await prepareSnowballReplay(db, { userId: player, locale: 'en', day, form: 'words' });
+    await submitSnowballReplay(db, { userId: player, locale: 'en', day, form: 'words', replay: rolled.replay, story: BALL });
     const letter = await addBastaDay(db, day);
     await submitBasta(db, fakeAi([allStand(5)]), { userId: player, locale: 'en', day, answers: { name: `${letter}aría`, animal: `${letter}ono`, fruit: `${letter}angos`, place: `${letter}esa`, thing: 'Zebra' }, seconds: 20 });
     // A round of Basta played again: another letter and a sheet of Gulliver's for it, kept apart from the day's round.
@@ -157,7 +164,7 @@ describe('the day’s cleaning', () => {
         const stale = await countStale(db, NOW);
         assert.equal(stale.clocks, 1);
         assert.equal(stale.counters, 2 + oldMisses, 'the old counters of each kind, whoever’s it was');
-        assert.equal(stale.guests, 11 + ledger, 'the old guest’s Smuggle, its page played again, Vanish’s three steps and its pass played again, Basta and its round played again, Duel round, wager, purse — and ledger');
+        assert.equal(stale.guests, 13 + ledger, 'the old guest’s Smuggle, its page played again, Vanish’s three steps and its pass played again, Basta and its round played again, Snowball and its ball rolled again, Duel round, wager, purse — and ledger');
         assert.deepEqual(
             { ...stale.tables },
             {
@@ -171,6 +178,7 @@ describe('the day’s cleaning', () => {
                 vanish_replays: 1,
                 basta_entries: 1,
                 basta_replays: 1,
+                snowball_entries: 2,
                 duel_ledger: ledger,
                 duel_wagers: 1,
                 oulipo_duel_rounds: 1,
@@ -191,11 +199,11 @@ describe('the day’s cleaning', () => {
         const swept = await prune(db, NOW);
         assert.equal(swept.clocks, 1);
         assert.equal(swept.counters, 2 + oldMisses);
-        assert.equal(swept.guests, 11 + ledger);
+        assert.equal(swept.guests, 13 + ledger);
         assert.equal(swept.tables.duel_ledger, ledger);
 
         // The old guest's solo play is gone; the member's and the later guest's stay.
-        for (const table of ['smuggle_entries', 'smuggle_replays', 'vanish_entries', 'vanish_replays', 'basta_entries', 'basta_replays', 'duel_ledger', 'oulipo_duel_rounds', 'duel_purse']) {
+        for (const table of ['smuggle_entries', 'smuggle_replays', 'vanish_entries', 'vanish_replays', 'basta_entries', 'basta_replays', 'snowball_entries', 'duel_ledger', 'oulipo_duel_rounds', 'duel_purse']) {
             assert.equal(n(db, `SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`, GUEST), 0, `${table}: the old guest's row is gone`);
             assert.ok(n(db, `SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`, 'ana') > 0, `${table}: the member's play stays`);
             assert.ok(n(db, `SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`, LATE_GUEST) > 0, `${table}: the later guest's play stays`);
@@ -223,7 +231,7 @@ describe('the day’s cleaning', () => {
         assert.equal(stale.counters, 0);
         assert.deepEqual(
             { ...stale.tables },
-            { ...stale.tables, smuggle_entries: 0, smuggle_replays: 0, vanish_entries: 0, vanish_replays: 0, basta_entries: 0, basta_replays: 0, duel_ledger: 0, duel_wagers: 0, oulipo_duel_rounds: 0 },
+            { ...stale.tables, smuggle_entries: 0, smuggle_replays: 0, vanish_entries: 0, vanish_replays: 0, basta_entries: 0, basta_replays: 0, snowball_entries: 0, duel_ledger: 0, duel_wagers: 0, oulipo_duel_rounds: 0 },
             'no play of the old day goes yet'
         );
         // A purse has no day of its own: it is as old as the moment it was last touched, and that was more than thirty days before.

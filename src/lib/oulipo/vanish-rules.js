@@ -186,8 +186,19 @@ export function replayLetters(day, locale, pass) {
  * @returns {string}
  */
 export function dailySpark(day, locale) {
+    return sparkOf(`vanish:spark:${day}`, locale);
+}
+
+/**
+ * One of the sparks, picked by a seed: another game is lit by them too
+ * (Snowball asks with the day and one of its forms). Zero AI calls.
+ * @param {string} seed
+ * @param {Lang} locale
+ * @returns {string}
+ */
+export function sparkOf(seed, locale) {
     const list = SPARKS[locale] ?? SPARKS.en;
-    return list[fnv1a(`vanish:spark:${day}`) % list.length];
+    return list[fnv1a(seed) % list.length];
 }
 
 /**

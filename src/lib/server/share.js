@@ -21,6 +21,7 @@
 import { isLang } from '#lib/oulipo/engine.js';
 import { VARIANTS, fullSheet } from '#lib/oulipo/basta-rules.js';
 import { clockReadout } from '#lib/oulipo/clock-rules.js';
+import { FORMS, SNOWBALL } from '#lib/oulipo/snowball-rules.js';
 import { SMUGGLE } from '#lib/oulipo/smuggle-rules.js';
 import { VANISH } from '#lib/oulipo/vanish-rules.js';
 import { readBastaEntry } from './basta.js';
@@ -33,10 +34,11 @@ import { GAMES, memberRoom } from './rooms.js';
 import { readSneak } from './sneak.js';
 import { isPlayersRoom, readSiege, readSiegeStory } from './siege.js';
 import { readSmuggleEntry } from './smuggle.js';
+import { readSnowballEntries } from './snowball.js';
 import { readVanishEntries } from './vanish.js';
 
 /** The games with a result to share, as a page names them: `sneak`, `siege` and `basta-room` are rooms. */
-export const SHARED_GAMES = Object.freeze(['smuggle', 'vanish', 'duel', 'basta', 'sneak', 'siege', 'basta-room']);
+export const SHARED_GAMES = Object.freeze(['smuggle', 'vanish', 'duel', 'basta', 'sneak', 'siege', 'basta-room', 'snowball']);
 /** The prose games whose pieces a signed-in member may post (Basta has category words, not prose). */
 export const PIECE_GAMES = Object.freeze(['smuggle', 'vanish', 'duel', 'sneak', 'siege']);
 /** What a button may ask to share: the score alone, or the member's piece. */
@@ -54,7 +56,8 @@ const GAME = Object.freeze({
     basta: { stripe: 0xb0661a, page: '/basta', picture: 'basta' },
     'basta-room': { stripe: 0xb0661a, page: '/basta', picture: 'basta' },
     sneak: { stripe: 0xcbb2e8, page: '/sneakle', picture: 'sneakle' },
-    siege: { stripe: 0xf0a198, page: '/siege', picture: 'siege' }
+    siege: { stripe: 0xf0a198, page: '/siege', picture: 'siege' },
+    snowball: { stripe: 0xf2b5cf, page: '/snowball', picture: 'snowball' }
 });
 
 /** What one game makes of a result or piece before it is a card. @typedef {{ key: string, title: string, lines: string[], fields: { name: string, value: string }[], withFriends?: true, noImage?: true, gap?: '\n' | '\n\n' }} Made */
@@ -185,6 +188,26 @@ async function bastaCard(db, { userId, day, locale, variant, say }) {
         key: `${day}:${locale}:${one.id}`,
         title: one.id === VARIANTS[0].id ? name : `${name} · ${say(one.name)}`,
         lines: [say('basta.share_score', { letter: entry.letter, score: entry.score, total: fullSheet(one) })],
+        fields: []
+    };
+}
+
+/** Snowball: the day's balls in the forms played, each with its medals and how far it rolled — never one rolled again. @param {Db} db @param {Read} one @returns {Promise<Made | null>} */
+async function snowballCard(db, { userId, day, locale, say }) {
+    const days = await readSnowballEntries(db, userId, day, locale);
+    if (days.length === 0) return null;
+    const medals = days.reduce((sum, one) => sum + one.medals, 0);
+    return {
+        key: `${day}:${locale}`,
+        title: say('hub.snowball_title'),
+        lines: [
+            say('snowball.share_score', { n: medals, total: SNOWBALL.medals.length * FORMS.length }),
+            ...days.map((one) => {
+                const form = FORMS.find((it) => it.id === one.form);
+                const marks = '●'.repeat(one.medals) + '○'.repeat(Math.max(0, SNOWBALL.medals.length - one.medals));
+                return [say('snowball.card_form', { form: say(form?.name ?? 'snowball.form_words'), marks, n: one.reached }), clockLine(say, one)].filter(Boolean).join(' · ');
+            })
+        ],
         fields: []
     };
 }
@@ -365,7 +388,7 @@ async function siegePiece(db, { userId, day, code, say }) {
 }
 
 /** @typedef {Record<string, (db: Db, one: Read) => Promise<Made | null>>} Readers */
-const READERS = /** @type {Readers} */ ({ smuggle: smuggleCard, vanish: vanishCard, duel: duelCard, basta: bastaCard, sneak: sneakCard, siege: siegeCard, 'basta-room': bastaRoomCard });
+const READERS = /** @type {Readers} */ ({ smuggle: smuggleCard, vanish: vanishCard, duel: duelCard, basta: bastaCard, sneak: sneakCard, siege: siegeCard, 'basta-room': bastaRoomCard, snowball: snowballCard });
 const PIECE_READERS = /** @type {Readers} */ ({ smuggle: smugglePiece, vanish: vanishPiece, duel: duelPiece, sneak: sneakPiece, siege: siegePiece });
 
 /**

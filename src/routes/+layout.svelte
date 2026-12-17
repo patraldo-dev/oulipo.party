@@ -67,7 +67,7 @@
     // page's first screen, in the language the page is read in (static/og,
     // made from the site by scripts/og-cards.mjs).
     /** @type {Record<string, string>} */
-    const CARDS = { '/': 'smuggle', '/sneakle': 'sneakle', '/vanish': 'vanish', '/duel': 'duel', '/siege': 'siege', '/basta': 'basta', '/basta/[[variante]]': 'basta', '/basta/sala': 'basta', '/basta/sala/[code]': 'basta' };
+    const CARDS = { '/': 'smuggle', '/sneakle': 'sneakle', '/vanish': 'vanish', '/duel': 'duel', '/siege': 'siege', '/basta': 'basta', '/basta/[[variante]]': 'basta', '/basta/sala': 'basta', '/basta/sala/[code]': 'basta', '/snowball': 'snowball' };
     /** @type {Record<string, string>} */
     const PLACES = { en: 'en_US', es: 'es_MX', fr: 'fr_CA' };
     const card = $derived(CARDS[page.route.id ?? ''] ?? null);

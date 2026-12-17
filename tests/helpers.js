@@ -52,6 +52,7 @@ export class SqliteD1 {
         this.db.exec(sql('migrations/0025_smuggle_replays.sql'));
         this.db.exec(sql('migrations/0026_basta_replays.sql'));
         this.db.exec(sql('migrations/0027_vanish_replays.sql'));
+        this.db.exec(sql('migrations/0028_snowball.sql'));
     }
 
     prepare(query) {

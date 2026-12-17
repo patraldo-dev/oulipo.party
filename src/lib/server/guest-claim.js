@@ -1,7 +1,7 @@
 // src/lib/server/guest-claim.js
 // Move everything an anonymous visitor played under their guest cookie onto
 // their real member account when they sign in or sign up on the same browser.
-// Covers all six games (Smuggle, Sneakle, Vanish, Duel, Siege, Basta) without
+// Covers all seven games (Smuggle, Sneakle, Vanish, Duel, Siege, Basta, Snowball) without
 // duplicating free purse seeds or breaking already-scored rooms.
 /** @typedef {import('#lib/oulipo/types.js').Db} Db */
 
@@ -10,6 +10,7 @@ import { isAnonymousId } from './guest.js';
 import { voidWagers } from './purse.js';
 import { claimAnonymousBasta, claimAnonymousBastaReplays } from './basta.js';
 import { claimAnonymousReplays, claimAnonymousSmuggle } from './smuggle.js';
+import { claimAnonymousSnowball } from './snowball.js';
 import { claimAnonymousVanish, claimAnonymousVanishReplays } from './vanish.js';
 
 /**
@@ -239,6 +240,7 @@ export async function claimAnonymousWork(db, guestId, memberId) {
     await claimAnonymousReplays(db, guestId, memberId);
     await claimAnonymousVanish(db, guestId, memberId);
     await claimAnonymousVanishReplays(db, guestId, memberId);
+    await claimAnonymousSnowball(db, guestId, memberId);
     await claimAnonymousDuel(db, guestId, memberId);
     await claimAnonymousSiege(db, guestId, memberId);
     await claimAnonymousSneak(db, guestId, memberId);
