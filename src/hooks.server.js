@@ -100,6 +100,12 @@ export async function handle({ event, resolve }) {
     // bypass the Worker; this marks what the Worker serves — the pages.)
     if (STAGING_HOSTS.has(event.url.hostname)) {
         response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+        // Cloudflare's Web Analytics counter — the zone puts it into every HTML page it
+        // may transform — is for production's figures alone: a page marked no-transform
+        // is left as it is (2026-12-17).
+        if ((response.headers.get('content-type') ?? '').startsWith('text/html')) {
+            response.headers.set('Cache-Control', 'no-store, no-transform');
+        }
     }
     return response;
 }

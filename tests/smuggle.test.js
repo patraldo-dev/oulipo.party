@@ -33,6 +33,7 @@ import {
 } from '../src/lib/server/smuggle.js';
 import { openClock } from '../src/lib/server/clock.js';
 import { askedRound } from '../src/routes/api/clock/_clock.js';
+import { getToday } from '../src/lib/server/day.js';
 import { SqliteD1, addUser, fakeAi } from './helpers.js';
 
 const EN_PROMPT = 'The ferry is delayed by fog, and the only open counter sells lukewarm soup.';
@@ -531,7 +532,8 @@ describe('Gulliver’s customs scanner', () => {
 
 
 describe('pages played again', () => {
-    const DAY = '2026-12-16';
+    // The site's own today: the clock's route is asked for today's page, and a date written by hand passes on that day alone.
+    const DAY = getToday();
     const GUEST = 'anon:11111111-1111-4111-8111-111111111111';
     const OTHER_PROMPT = 'Write about a lighthouse whose keeper keeps a log of every ship that never arrived.';
     /** A piece of the right length holding the five words of a page. @param {string[]} words */
