@@ -9,7 +9,7 @@ import { duelClockRound } from '#lib/server/oulipo-duel.js';
 import { siegeClockRound } from '#lib/server/siege.js';
 import { sneakClockRound } from '#lib/server/sneak.js';
 import { smuggleClockKey, smuggleReplayClockRound } from '#lib/server/smuggle.js';
-import { vanishClockKey } from '#lib/server/vanish.js';
+import { vanishClockKey, vanishReplayClockRound } from '#lib/server/vanish.js';
 
 /**
  * The player's round of a game that a clock is asked for.
@@ -39,6 +39,10 @@ export async function askedRound(event, userId, input) {
     else if (game === 'vanish') {
         const step = Number(input?.step);
         if (Number.isInteger(step) && step >= 1 && step <= VANISH.steps) roundKey = vanishClockKey(day, locale, step);
+        // A pass played again is told by its steps counted past the day's three: the page sends (pass − 1) × 3 + step.
+        else if (Number.isInteger(step) && step > VANISH.steps) {
+            roundKey = await vanishReplayClockRound(event.locals.db, userId, day, locale, Math.floor((step - 1) / VANISH.steps) + 1, ((step - 1) % VANISH.steps) + 1);
+        }
     } else if (game === 'duel') roundKey = await duelClockRound(event.locals.db, userId, day);
     else if (game === 'siege') roundKey = await siegeClockRound(event.locals.db, userId, input?.code, day);
     else if (game === 'sneak') roundKey = await sneakClockRound(event.locals.db, userId, input?.code, day);

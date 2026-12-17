@@ -80,6 +80,7 @@ function sweepings(now) {
         ofTheDay('smuggle_entries', 'smuggle_date'),
         ofTheDay('smuggle_replays', 'smuggle_date'),
         ofTheDay('vanish_entries', 'vanish_date'),
+        ofTheDay('vanish_replays', 'vanish_date'),
         ofTheDay('basta_entries', 'basta_date'),
         ofTheDay('basta_replays', 'basta_date'),
         // The Duel: what hangs off a round goes before the round does.

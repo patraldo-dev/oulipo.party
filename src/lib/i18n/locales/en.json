@@ -831,5 +831,10 @@
   "basta.again_preparing": "Gulliver is writing his sheet…",
   "basta.again_line": "Round {n} of today: it is kept, but does not score. The board counts the first one.",
   "basta.again_limit": "{n} more rounds today already — the longest day there is. Come back tomorrow.",
-  "basta.back_to_day": "Back to today’s round"
+  "basta.back_to_day": "Back to today’s round",
+  "vanish.again": "Play again",
+  "vanish.again_line": "Pass {n} of today: it is kept, but does not score. The board counts the first.",
+  "vanish.back_to_day": "Back to today’s pass",
+  "vanish.again_limit": "{n} more passes today already — the longest day there is. Come back tomorrow.",
+  "vanish.again_first": "Today’s pass is not over yet. Finish that one first."
 }

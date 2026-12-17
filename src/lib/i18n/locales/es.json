@@ -831,5 +831,10 @@
   "basta.again_preparing": "Gulliver está escribiendo su hoja…",
   "basta.again_line": "Ronda {n} de hoy: se guarda, pero no puntúa. La tabla cuenta la primera.",
   "basta.again_limit": "Hoy ya son {n} rondas más: es el día más largo que hay. Vuelve mañana.",
-  "basta.back_to_day": "Volver a la ronda del día"
+  "basta.back_to_day": "Volver a la ronda del día",
+  "vanish.again": "Jugar otra vez",
+  "vanish.again_line": "Vuelta {n} de hoy: se guarda, pero no puntúa. La tabla cuenta la primera.",
+  "vanish.back_to_day": "Volver a la vuelta del día",
+  "vanish.again_limit": "Hoy ya son {n} vueltas más: es el día más largo que hay. Vuelve mañana.",
+  "vanish.again_first": "La vuelta del día todavía no termina. Termina primero esa."
 }

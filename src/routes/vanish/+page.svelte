@@ -3,7 +3,15 @@
      Step 1 drops a common consonant (R, S, N, T or L), Step 2 drops a vowel
      (A, O, I or U), and Step 3 always drops E — the Perec. Every slip is
      caught as you write; clicking an offending word jumps the cursor straight
-     to the banned letter. -->
+     to the banned letter.
+
+     Since 2026-12-16, while few people play, a player whose day is done for
+     (the three steps cleared, or one the clock did not clear) can ask for
+     another pass («Jugar otra vez»): the consonant and the vowel after the
+     day's, and E again. Its steps are kept and score nothing — the board,
+     the card in the row and the copied line count the day's pass alone — and
+     it shares nothing. The page keeps the pass on the page (its letters, its
+     steps) apart from the day's own, and goes back to the day's on demand. -->
 <script>
     import { onMount, tick } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
@@ -19,6 +27,7 @@
 
     /** @typedef {import('#lib/oulipo/types.js').VanishEntryView} VanishEntryView */
     /** @typedef {import('#lib/oulipo/types.js').VanishBoardRow} VanishBoardRow */
+    /** @typedef {import('#lib/oulipo/types.js').VanishReplayPass} VanishReplayPass */
 
     let { data } = $props();
 
@@ -45,11 +54,24 @@
         banned_letter: 'vanish.has_slips',
         already_submitted: 'vanish.already_submitted',
         step_locked: 'vanish.step_locked',
-        vanish_limit: 'vanish.limit_reached'
+        vanish_limit: 'vanish.limit_reached',
+        again_limit: 'vanish.again_limit',
+        first_pass_first: 'vanish.again_first',
+        no_pass: 'vanish.again_first'
     };
 
+    /** The steps of the pass on the page, as sent: the day's, or of one played again. */
     let entries = $state(initial.entries);
     let board = $state(initial.board);
+    /** The day's own steps: the card in the row, the board and the sharing never leave them. */
+    let dayEntries = $state(initial.entries);
+    /** The pass on the page: 1 is the day's; from 2, one played again (kept, and scoring nothing). */
+    let pass = $state(1);
+    /** The three letters of the pass on the page. @type {[string, string, string]} */
+    let letters = $state(initial.letters);
+    const onDay = $derived(pass === 1);
+    /** True while another pass is asked for. */
+    let againBusy = $state(false);
 
     /** The steps cleared today, in order. */
     const clearedSteps = $derived(entries.filter((e) => e.cleared));
@@ -74,10 +96,12 @@
 
     /** The active step as it was sent — cleared, or kept as an attempt that was not — or null while writing it. */
     const viewedEntry = $derived(entries.find((e) => e.step === activeStep) ?? null);
-    const currentLetter = $derived(initial.letters[activeStep - 1] ?? 'E');
+    const currentLetter = $derived(letters[activeStep - 1] ?? 'E');
     const totalWords = $derived(clearedSteps.reduce((sum, e) => sum + e.wordCount, 0));
 
-    const storageKey = $derived(`oulipo.party:vanish:${lang}:${initial.today}:s${activeStep}`);
+    /** Where the draft of step `step` of the pass on the page is kept: the day's as always, a pass played again under its number. @param {number} step */
+    const draftKey = (step) => `oulipo.party:vanish:${lang}:${initial.today}:${onDay ? '' : `p${pass}:`}s${step}`;
+    const storageKey = $derived(draftKey(activeStep));
 
     let story = $state('');
     let live = $state(false);
@@ -113,14 +137,18 @@
     /** Live word count and forbidden-letter detection. */
     const check = $derived(checkVanish(story, currentLetter));
 
+    const dayMissed = $derived(dayEntries.find((e) => !e.cleared) ?? null);
+    const dayCleared = $derived(dayEntries.filter((e) => e.cleared));
+    /** The day's pass is done for: its three steps cleared, or one that was not. Another may be asked for then. */
+    const dayOver = $derived(dayMissed !== null || dayCleared.length >= VANISH.steps);
     /** Card status line for Vanish itself in the row. */
     const vanishLine = $derived(
-        missed
-            ? fill($t('hub.vanish_missed'), { step: missed.step })
-            : allDone
+        dayMissed
+            ? fill($t('hub.vanish_missed'), { step: dayMissed.step })
+            : dayCleared.length >= VANISH.steps
               ? $t('hub.vanish_done')
-              : clearedSteps.length > 0
-                ? fill($t('hub.vanish_progress'), { n: clearedSteps.length, total: VANISH.steps })
+              : dayCleared.length > 0
+                ? fill($t('hub.vanish_progress'), { n: dayCleared.length, total: VANISH.steps })
                 : ''
     );
 
@@ -151,7 +179,7 @@
     function restoreDraft(step) {
         if (typeof window === 'undefined') return;
         try {
-            const saved = window.localStorage.getItem(`oulipo.party:vanish:${lang}:${initial.today}:s${step}`);
+            const saved = window.localStorage.getItem(draftKey(step));
             story = saved ?? '';
         } catch {
             story = '';
@@ -214,15 +242,21 @@
         const { ok, payload } = await post('/api/vanish/submit', {
             step: submittedStep,
             story: text,
-            timed
+            timed,
+            // A pass played again is told by its number; the day's pass by none.
+            pass: onDay ? 0 : pass
         });
         busy = false;
         if (ok && Array.isArray(payload?.entries)) {
+            // The steps of the pass on the page. The board never leaves the day's, and the day's steps follow only its own.
             entries = /** @type {VanishEntryView[]} */ (payload.entries);
-            board = Array.isArray(payload.board) ? payload.board : board;
+            if (onDay) {
+                board = Array.isArray(payload.board) ? payload.board : board;
+                dayEntries = entries;
+            }
             story = '';
             try {
-                window.localStorage.removeItem(`oulipo.party:vanish:${lang}:${initial.today}:s${submittedStep}`);
+                window.localStorage.removeItem(draftKey(submittedStep));
             } catch {}
             const notCleared = payload.entry?.cleared === false;
             // A step not cleared says so on its own card, under the ladder; a line above would say it twice.
@@ -323,6 +357,49 @@
         return deliverShare(buildSharePiece(), 'smuggle.piece_copied');
     }
 
+    /**
+     * Ask for another pass: the consonant and the vowel after the day's, and
+     * E again. A pass under way comes back as it stands. Its
+     * steps are kept, and score nothing.
+     */
+    async function playAgain() {
+        if (againBusy) return;
+        againBusy = true;
+        notice = '';
+        noticeIsNews = false;
+        const { ok, payload } = await post('/api/vanish/again', {});
+        againBusy = false;
+        if (ok && payload && Number.isInteger(payload.pass) && Array.isArray(payload.letters) && Array.isArray(payload.entries)) {
+            const opened = /** @type {VanishReplayPass} */ (payload);
+            pass = opened.pass;
+            letters = /** @type {[string, string, string]} */ (opened.letters);
+            entries = opened.entries;
+            // It opens on the step to write: the first of a new pass, or the one a pass under way stopped before.
+            activeStep = Math.min(opened.entries.length + 1, VANISH.steps);
+            clockHeld = false;
+            restoreDraft(activeStep);
+            tick().then(() => editor?.focus());
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+            notice = ERROR_KEYS[String(payload?.error ?? '')] ?? 'duel.error';
+        }
+    }
+
+    /** Back from a pass played again to the day's own: its steps, its sharing and its board. */
+    function backToDay() {
+        pass = 1;
+        letters = initial.letters;
+        entries = dayEntries;
+        activeStep = firstStep;
+        clockHeld = false;
+        notice = '';
+        noticeIsNews = false;
+        if (!dayEntries.some((e) => e.step === firstStep)) restoreDraft(firstStep);
+        else story = '';
+        tick().then(() => editor?.focus());
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
     /** @param {File} file */
     async function importFile(file) {
         // The clock holds the sheet: nothing comes into it.
@@ -409,9 +486,14 @@
         </div>
     </header>
 
+    {#if !onDay}
+        <!-- A pass played again: kept, scoring nothing. -->
+        <p class="paper-again">{fill($t('vanish.again_line'), { n: pass })}</p>
+    {/if}
+
     <!-- ── Three-step escalating ladder: consonant → vowel → E ── -->
     <nav class="vanish-ladder" aria-label={$t('vanish.steps_label')}>
-        {#each initial.letters as letter, idx (idx)}
+        {#each letters as letter, idx (idx)}
             {@const step = idx + 1}
             {@const done = clearedSteps.find((e) => e.step === step)}
             {@const notCleared = missed?.step === step}
@@ -485,7 +567,7 @@
             </div>
 
             <div class="vanish-squares" aria-hidden="true">
-                {#each initial.letters as letter, idx (idx)}
+                {#each letters as letter, idx (idx)}
                     {@const done = clearedSteps.some((e) => e.step === idx + 1)}
                     <span class="vsq" class:filled={done} class:missed={missed?.step === idx + 1}>{letter}</span>
                 {/each}
@@ -502,18 +584,30 @@
                     >
                         {fill($t('vanish.next_step'), {
                             step: nextOpenStep,
-                            letter: initial.letters[nextOpenStep - 1]
+                            letter: letters[nextOpenStep - 1]
                         })}
                     </button>
                 {/if}
-                <button type="button" class={allDone ? 'btn-primary' : 'btn-secondary'} onclick={shareResult}>
-                    {$t('smuggle.share_result')}
-                </button>
-                <button type="button" class="btn-secondary" onclick={sharePiece}>
-                    {$t('smuggle.share_piece')}
-                </button>
-                <ShareDiscord game="vanish" small={false} />
-                <ShareDiscord game="vanish" kind="piece" step={viewedEntry.step} small={false} />
+                {#if !onDay}
+                    <!-- A pass played again shares nothing. Done for, another can be asked for; and the day's own always comes back. -->
+                    {#if nextOpenStep > VANISH.steps}
+                        <button type="button" class="btn-primary" onclick={playAgain} disabled={againBusy}>{$t('vanish.again')}</button>
+                    {/if}
+                    <button type="button" class="btn-secondary" onclick={backToDay}>{$t('vanish.back_to_day')}</button>
+                {:else}
+                    <button type="button" class={allDone ? 'btn-primary' : 'btn-secondary'} onclick={shareResult}>
+                        {$t('smuggle.share_result')}
+                    </button>
+                    <button type="button" class="btn-secondary" onclick={sharePiece}>
+                        {$t('smuggle.share_piece')}
+                    </button>
+                    <ShareDiscord game="vanish" small={false} />
+                    <ShareDiscord game="vanish" kind="piece" step={viewedEntry.step} small={false} />
+                    {#if dayOver}
+                        <!-- The day's pass is done for: another can be asked for, kept and not scoring. -->
+                        <button type="button" class="btn-primary" onclick={playAgain} disabled={againBusy}>{$t('vanish.again')}</button>
+                    {/if}
+                {/if}
             </div>
         </section>
     {:else if viewedEntry}
@@ -535,7 +629,7 @@
             </div>
 
             <div class="vanish-squares" aria-hidden="true">
-                {#each initial.letters as letter, idx (idx)}
+                {#each letters as letter, idx (idx)}
                     {@const done = clearedSteps.some((e) => e.step === idx + 1)}
                     <span class="vsq" class:filled={done} class:missed={missed?.step === idx + 1}>{letter}</span>
                 {/each}
@@ -546,17 +640,27 @@
                 {#each missedSegments as part, i (i)}{#if part.hit}<mark class="slip-hit">{part.text}</mark>{:else}{part.text}{/if}{/each}
             </p>
 
-            <p class="vanish-missed-note">{$t('vanish.missed_today')}</p>
+            {#if onDay}
+                <p class="vanish-missed-note">{$t('vanish.missed_today')}</p>
+            {/if}
 
             <div class="reveal-actions">
-                <button type="button" class="btn-secondary" onclick={shareResult}>
-                    {$t('smuggle.share_result')}
-                </button>
-                <button type="button" class="btn-secondary" onclick={sharePiece}>
-                    {$t('smuggle.share_piece')}
-                </button>
-                <ShareDiscord game="vanish" small={false} />
-                <ShareDiscord game="vanish" kind="piece" step={viewedEntry.step} small={false} />
+                {#if !onDay}
+                    <!-- A pass played again ends here too: kept, scoring nothing. -->
+                    <button type="button" class="btn-primary" onclick={playAgain} disabled={againBusy}>{$t('vanish.again')}</button>
+                    <button type="button" class="btn-secondary" onclick={backToDay}>{$t('vanish.back_to_day')}</button>
+                {:else}
+                    <button type="button" class="btn-secondary" onclick={shareResult}>
+                        {$t('smuggle.share_result')}
+                    </button>
+                    <button type="button" class="btn-secondary" onclick={sharePiece}>
+                        {$t('smuggle.share_piece')}
+                    </button>
+                    <ShareDiscord game="vanish" small={false} />
+                    <ShareDiscord game="vanish" kind="piece" step={viewedEntry.step} small={false} />
+                    <!-- The day ended on this step: another pass can be asked for, kept and not scoring. -->
+                    <button type="button" class="btn-primary" onclick={playAgain} disabled={againBusy}>{$t('vanish.again')}</button>
+                {/if}
             </div>
         </section>
     {:else}
@@ -593,9 +697,9 @@
 
             <WritingClock
                 game="vanish"
-                roundKey={`${initial.today}:${activeStep}`}
+                roundKey={`${initial.today}:${onDay ? '' : `${pass}:`}${activeStep}`}
                 active={live}
-                step={activeStep}
+                step={onDay ? activeStep : (pass - 1) * VANISH.steps + activeStep}
                 writing={story}
                 {sheet}
                 minWords={VANISH.minWords}
@@ -703,7 +807,10 @@
                 </div>
 
                 <div class="paper-send">
-                    {#if entries.length > 0}
+                    {#if !onDay}
+                        <!-- A pass played again shares nothing: only the way back to the day's. -->
+                        <button type="button" class="btn-secondary small" onclick={backToDay}>{$t('vanish.back_to_day')}</button>
+                    {:else if entries.length > 0}
                         <button type="button" class="btn-secondary small" onclick={shareResult}>
                             {$t('smuggle.share_result')}
                         </button>
@@ -728,7 +835,8 @@
         </section>
     {/if}
 
-    {#if clearedSteps.length > 0 && !data.signedIn}
+    <!-- A pass played again scores nothing: the nudge waits for the day's own. -->
+    {#if onDay && clearedSteps.length > 0 && !data.signedIn}
         <div class="guest-nudge" role="region" aria-label={$t('nav.signup')}>
             <p>{$t('vanish.guest_nudge')}</p>
             <div class="signin-links">

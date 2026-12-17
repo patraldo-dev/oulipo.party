@@ -15,7 +15,15 @@ export const VANISH = Object.freeze({
     maxWords: 150,
     maxChars: 1500,
     boardSize: 20,
-    anonDailyIpLimit: 24
+    anonDailyIpLimit: 24,
+    /**
+     * Passes a player may have asked for again in one day, in a language
+     * (2026-12-16, while few people play: once the day's three steps are done
+     * for, other passes may be played, kept and not scoring). No model is
+     * asked for any of it; the number keeps one player's day from growing
+     * without end.
+     */
+    replaysPerDay: 30
 });
 
 /** The three escalating letter pools: consonant, vowel, and always E. */
@@ -152,6 +160,23 @@ export function dailyLetters(day, locale) {
     const first = t1[fnv1a(`vanish:1:${day}:${locale}`) % t1.length];
     const second = t2[fnv1a(`vanish:2:${day}:${locale}`) % t2.length];
     return [first, second, 'E'];
+}
+
+/**
+ * The three letters of a pass played again, numbered from 2: the consonant
+ * and the vowel that follow the day's in their tiers, around — the same for
+ * everyone who plays that pass that day, as the day's letters are — and E, as
+ * every third step is. A pass under way keeps its letters whoever holds it.
+ * @param {string} day
+ * @param {Lang} locale
+ * @param {number} pass
+ * @returns {[string, string, string]}
+ */
+export function replayLetters(day, locale, pass) {
+    const [dayConsonant, dayVowel] = dailyLetters(day, locale);
+    /** @param {readonly string[]} pool @param {string} had */
+    const onwards = (pool, had) => pool[(pool.indexOf(had) + pass - 1) % pool.length];
+    return [onwards(VANISH_TIERS[0], dayConsonant), onwards(VANISH_TIERS[1], dayVowel), 'E'];
 }
 
 /**

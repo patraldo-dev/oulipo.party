@@ -831,5 +831,10 @@
   "basta.again_preparing": "Gulliver écrit sa feuille…",
   "basta.again_line": "Manche {n} du jour : elle est gardée, mais ne compte pas. Le tableau compte la première.",
   "basta.again_limit": "Déjà {n} manches de plus aujourd’hui : c’est la plus longue journée possible. Reviens demain.",
-  "basta.back_to_day": "Retour à la manche du jour"
+  "basta.back_to_day": "Retour à la manche du jour",
+  "vanish.again": "Rejouer",
+  "vanish.again_line": "Passe {n} du jour : elle est gardée, mais ne compte pas. Le tableau compte la première.",
+  "vanish.back_to_day": "Retour à la passe du jour",
+  "vanish.again_limit": "Déjà {n} passes de plus aujourd’hui : c’est la plus longue journée possible. Reviens demain.",
+  "vanish.again_first": "La passe du jour n’est pas finie. Termine d’abord celle-là."
 }

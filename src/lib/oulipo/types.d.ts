@@ -593,6 +593,13 @@ export interface VanishEntryView {
 }
 
 /** One member's standing on today's Vanish board. */
+/** A pass of Vanish played again, as the page reads it: its number in its day (from 2), its three letters, and the steps it holds already — as the day's are read. */
+export interface VanishReplayPass {
+    pass: number;
+    letters: [string, string, string];
+    entries: VanishEntryView[];
+}
+
 export interface VanishBoardRow {
     id: string;
     mine: boolean;

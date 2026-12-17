@@ -10,7 +10,7 @@ import { isAnonymousId } from './guest.js';
 import { voidWagers } from './purse.js';
 import { claimAnonymousBasta, claimAnonymousBastaReplays } from './basta.js';
 import { claimAnonymousReplays, claimAnonymousSmuggle } from './smuggle.js';
-import { claimAnonymousVanish } from './vanish.js';
+import { claimAnonymousVanish, claimAnonymousVanishReplays } from './vanish.js';
 
 /**
  * Move any Duel rounds, ledger rows, wagers, and net purse changes from
@@ -238,6 +238,7 @@ export async function claimAnonymousWork(db, guestId, memberId) {
     await claimAnonymousSmuggle(db, guestId, memberId);
     await claimAnonymousReplays(db, guestId, memberId);
     await claimAnonymousVanish(db, guestId, memberId);
+    await claimAnonymousVanishReplays(db, guestId, memberId);
     await claimAnonymousDuel(db, guestId, memberId);
     await claimAnonymousSiege(db, guestId, memberId);
     await claimAnonymousSneak(db, guestId, memberId);
