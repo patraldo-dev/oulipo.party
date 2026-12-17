@@ -880,8 +880,8 @@ describe('whoever runs the room', () => {
 // ── The ways in ─────────────────────────────────────────────────────────
 
 describe('the ways into Gulliver’s sheets', () => {
-    it('keep the way to his sheet of the day to the one that closes a round of the day; a room’s sheets come only with its table', () => {
-        assert.deepEqual(readdirSync(new URL('../src/routes/api/basta', import.meta.url)).sort(), ['room', 'submit']);
+    it('keep the ways to his sheets to the one that closes a round of the day and the one that opens a round played again — which answers with a letter, never a sheet (tests/basta.test.js); a room’s sheets come only with its table', () => {
+        assert.deepEqual(readdirSync(new URL('../src/routes/api/basta', import.meta.url)).sort(), ['again', 'room', 'submit']);
         assert.deepEqual(readdirSync(new URL('../src/routes/api/basta/room', import.meta.url)).sort(), ['close', 'host', 'join', 'kick', 'leave', 'open', 'start', 'state']);
     });
 });

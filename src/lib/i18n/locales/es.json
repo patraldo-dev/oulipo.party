@@ -265,7 +265,7 @@
   "legal.privacy.h3": "3. Para qué la usamos",
   "legal.privacy.p3": "Para jugar: las conjeturas y la reacción de Gulliver en Smuggle, puntuar rondas de Duel, Siege y Sneakle, comprobar tus textos de Vanish con código, arbitrar tus respuestas de Basta, las tablas del día, tu bolsa y tus apuestas. Para mantener el sitio seguro: limitar los intentos repetidos de acceso y el juego anónimo diario desde una misma dirección. Para enviarte el correo de la cuenta: el enlace de verificación y los restablecimientos de contraseña. Nada más — el sitio no lleva publicidad ni analíticas.",
   "legal.privacy.h4": "4. La IA del sitio",
-  "legal.privacy.p4": "Workers AI de Cloudflare escribe los estímulos diarios, los de cada página que juegas otra vez en Smuggle y los de cada ronda nueva de Sneakle, las piezas ocultas de Gulliver y sus reescrituras sin tus palabras, escribe su hoja de Basta —la del día y la de cada ronda en sala—, lee tu texto en Smuggle para medir qué tan natural encaja cada palabra en él, adivinar las cinco palabras infiltradas y reaccionar brevemente al resultado, lee tus respuestas de Basta para decir si cada una es de su categoría, y califica la factura en Duel. Los textos de Vanish se comprueban únicamente con código — ningún modelo de lenguaje los lee jamás. La revisión ortográfica se ejecuta en tu propio navegador, con diccionarios servidos por el sitio. Tus piezas se procesan solo para jugar tu ronda, y no se usan para entrenar ningún modelo.",
+  "legal.privacy.p4": "Workers AI de Cloudflare escribe los estímulos diarios, los de cada página que juegas otra vez en Smuggle y los de cada ronda nueva de Sneakle, las piezas ocultas de Gulliver y sus reescrituras sin tus palabras, escribe su hoja de Basta —la del día, la de cada ronda que juegas otra vez y la de cada ronda en sala—, lee tu texto en Smuggle para medir qué tan natural encaja cada palabra en él, adivinar las cinco palabras infiltradas y reaccionar brevemente al resultado, lee tus respuestas de Basta para decir si cada una es de su categoría, y califica la factura en Duel. Los textos de Vanish se comprueban únicamente con código — ningún modelo de lenguaje los lee jamás. La revisión ortográfica se ejecuta en tu propio navegador, con diccionarios servidos por el sitio. Tus piezas se procesan solo para jugar tu ronda, y no se usan para entrenar ningún modelo.",
   "legal.privacy.h5": "5. Los borradores viven en tu navegador",
   "legal.privacy.p5": "Una pieza que sigues escribiendo —incluido un borrador empezado en la portada antes de iniciar sesión— se guarda en el almacenamiento local de tu navegador y no se envía a ninguna parte hasta que la entregas o bloqueas la ronda. Vaciar la caja, o el almacenamiento de tu navegador para este sitio, la elimina.",
   "legal.privacy.h6": "6. Cookies",
@@ -826,5 +826,10 @@
   "smuggle.again_line": "Página {n} de hoy: se guarda, pero no puntúa. La tabla cuenta la primera.",
   "smuggle.again_limit": "Hoy ya son {n} páginas más: es el día más largo que hay. Vuelve mañana.",
   "smuggle.back_to_day": "Volver a la página del día",
-  "smuggle.gulliver_note_again": "El texto oculto del que salieron las cinco palabras de esta página."
+  "smuggle.gulliver_note_again": "El texto oculto del que salieron las cinco palabras de esta página.",
+  "basta.again": "Jugar otra vez",
+  "basta.again_preparing": "Gulliver está escribiendo su hoja…",
+  "basta.again_line": "Ronda {n} de hoy: se guarda, pero no puntúa. La tabla cuenta la primera.",
+  "basta.again_limit": "Hoy ya son {n} rondas más: es el día más largo que hay. Vuelve mañana.",
+  "basta.back_to_day": "Volver a la ronda del día"
 }

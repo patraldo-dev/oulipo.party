@@ -16,7 +16,13 @@
      The page (/basta/[[variante]]) begins this round again for every
      variant, language and day: the loader's answer is read once, below, and a
      round that went on living from one variant to the next went on showing
-     the first one. -->
+     the first one.
+
+     Since 2026-12-16, while few people play, a player who closed the day's
+     round can ask for another («Jugar otra vez»): another letter, drawn for
+     them, with a sheet of Gulliver's written for it. It is kept and scores
+     nothing — the day's board, card and copied line count the first round
+     alone — and Gulliver sits at its table alone. -->
 <script>
     import { onMount, tick } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
@@ -33,6 +39,7 @@
     /** @typedef {import('#lib/oulipo/types.js').BastaEntryView} BastaEntryView */
     /** @typedef {import('#lib/oulipo/types.js').BastaBoardRow} BastaBoardRow */
     /** @typedef {{ [variant: string]: { score: number } }} Played */
+    /** @typedef {import('#lib/oulipo/types.js').BastaReplayRound} BastaReplayRound */
 
     /** The loader's answer: one variant, one language, one day. */
     let { data } = $props();
@@ -65,8 +72,6 @@
     const SIGNUP = `/sign-up?redirect=${encodeURIComponent(HERE)}`;
     /** The most a round of this variant can score. */
     const MAX = fullSheet(variant);
-    /** The letter a round here may not hold, as it is said: a capital. Empty where any letter may be held. */
-    const HELD = initial.forbidden.toUpperCase();
     /** The index of the last line of the sheet. */
     const LAST = SHEET.length - 1;
 
@@ -76,6 +81,8 @@
         answers_missing: 'basta.blank_sheet',
         bad_variant: 'basta.bad_variant',
         basta_limit: 'basta.limit_reached',
+        again_limit: 'basta.again_limit',
+        no_round: 'basta.referee_failed',
         referee_failed: 'basta.referee_failed',
         sheet_failed: 'basta.sheet_failed',
         no_engine: 'basta.sheet_failed',
@@ -83,10 +90,22 @@
         day_ended: 'basta.day_ended'
     };
 
+    /** The closed round on the page: the day's, or one played again. */
     let entry = $state(initial.entry);
     let board = $state(initial.board);
     /** What was closed today in each variant, for the wall. */
     let played = $state(initial.played);
+    /** The day's own round, once closed: a round played again comes back to it. */
+    let dayEntry = $state(initial.entry);
+    /** The round played again under way, from its letter; null on the day's round. @type {BastaReplayRound | null} */
+    let again = $state(null);
+    /** The letter of the round on the page, and the one it may not hold: the day's, or one played again. */
+    let letter = $state(initial.letter);
+    let forbidden = $state(initial.forbidden);
+    /** The letter a round here may not hold, as it is said: a capital. Empty where any letter may be held. */
+    const HELD = $derived(forbidden.toUpperCase());
+    /** True while another round is asked for: its letter is drawn and Gulliver writes a sheet for it. */
+    let busy = $state(false);
 
     /**
      * Where the round stands. `ready`: the sheet waits for Start. `playing`:
@@ -126,7 +145,7 @@
     const title = $derived(classic ? $t('hub.basta_title') : `${$t(variant.name)} · ${$t('hub.basta_title')}`);
 
     /** What the variant asks of every answer, with the day's letter in it. The classic says it in its lines and in its help. */
-    const ruleLine = $derived(classic ? '' : fill($t(`basta.rule_${keyOf(variant.id)}`), { letter: initial.letter, forbidden: HELD }));
+    const ruleLine = $derived(classic ? '' : fill($t(`basta.rule_${keyOf(variant.id)}`), { letter, forbidden: HELD }));
 
     /** Human-readable date for the quiet paper eyebrow. @param {string} iso */
     function formatDay(iso) {
@@ -179,11 +198,18 @@
         stage = 'judging';
         notice = '';
         noticeIsNews = false;
-        const { ok, payload } = await post('/api/basta/submit', { answers: sent, seconds: taken, day: initial.today, variant: variant.id });
+        // A round played again is told by its number.
+        const { ok, payload } = await post('/api/basta/submit', { answers: sent, seconds: taken, day: initial.today, variant: variant.id, replay: again?.replay ?? 0 });
         if (ok && payload?.entry) {
             entry = /** @type {BastaEntryView} */ (payload.entry);
-            board = Array.isArray(payload.board) ? /** @type {BastaBoardRow[]} */ (payload.board) : board;
-            played = { ...played, [variant.id]: { score: entry.score } };
+            if (again) {
+                // Kept, scoring nothing: the day's board, the wall and the day's round stand as they were.
+                again = null;
+            } else {
+                board = Array.isArray(payload.board) ? /** @type {BastaBoardRow[]} */ (payload.board) : board;
+                played = { ...played, [variant.id]: { score: entry.score } };
+                dayEntry = entry;
+            }
             stage = 'done';
             window.scrollTo({ top: 0, behavior: 'smooth' });
             return;
@@ -192,6 +218,12 @@
         // The day turned, or this round is already in: the page as it loads now says the truth.
         if (error === 'day_ended' || error === 'already_played') {
             location.reload();
+            return;
+        }
+        // A round played again that is no longer there — it went with the account it was asked on — leaves the page on the day's own.
+        if (error === 'no_round' && again) {
+            backToDay();
+            notice = ERROR_KEYS[error] ?? 'basta.referee_failed';
             return;
         }
         // A round the day will not take — the address's guest rounds are spent, Gulliver is resting, or the variant is not played — is not worth sending again: the sheet waits for Start.
@@ -220,6 +252,45 @@
         }
         written = sent;
         await send(sent);
+    }
+
+    /**
+     * Ask for another round: another letter, and a sheet of Gulliver's written
+     * for it. The sheet then waits for Start, under that letter. Kept, and
+     * scoring nothing.
+     */
+    async function playAgain() {
+        if (busy) return;
+        busy = true;
+        notice = '';
+        noticeIsNews = false;
+        const { ok, payload } = await post('/api/basta/again', { day: initial.today, variant: variant.id });
+        busy = false;
+        if (ok && payload && typeof payload.letter === 'string' && typeof payload.replay === 'number') {
+            again = /** @type {BastaReplayRound} */ (payload);
+            letter = payload.letter;
+            forbidden = String(payload.forbidden ?? '');
+            entry = null;
+            taken = 0;
+            left = Number(payload.seconds) || initial.seconds;
+            stage = 'ready';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+            notice = ERROR_KEYS[String(payload?.error ?? '')] ?? 'basta.sheet_failed';
+        }
+    }
+
+    /** Back from a round played again to the day's own: its result, its sharing and the board. */
+    function backToDay() {
+        if (!dayEntry) return;
+        again = null;
+        letter = initial.letter;
+        forbidden = initial.forbidden;
+        entry = dayEntry;
+        left = initial.seconds;
+        notice = '';
+        stage = 'done';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     /** Send the same sheet again, after Gulliver could not read it. */
@@ -375,22 +446,36 @@
                 {/each}
             </ol>
 
+            {#if entry.replay}
+                <p class="basta-rule-line">{fill($t('basta.again_line'), { n: entry.replay })}</p>
+            {/if}
             <div class="reveal-actions">
-                <button type="button" class="btn-primary" onclick={shareResult}>{$t('smuggle.share_result')}</button>
-                <ShareDiscord game="basta" variant={variant.id} small={false} />
+                {#if entry.replay}
+                    <!-- A round played again: kept, scoring nothing. The day's is the one shared. -->
+                    <button type="button" class="btn-primary" onclick={playAgain} disabled={busy}>{busy ? $t('basta.again_preparing') : $t('basta.again')}</button>
+                    <button type="button" class="btn-secondary" onclick={backToDay}>{$t('basta.back_to_day')}</button>
+                {:else}
+                    <!-- The day's round is closed: another can be asked for, kept and not scoring. -->
+                    <button type="button" class="btn-primary" onclick={playAgain} disabled={busy}>{busy ? $t('basta.again_preparing') : $t('basta.again')}</button>
+                    <button type="button" class="btn-secondary" onclick={shareResult}>{$t('smuggle.share_result')}</button>
+                    <ShareDiscord game="basta" variant={variant.id} small={false} />
+                {/if}
             </div>
         </section>
     {:else}
         <!-- ── The sheet: waiting, or with the clock running ── -->
-        <section class="paper-stage basta-stage" class:live={stage === 'playing'} bind:this={stageEl} aria-label={$t('basta.letter_label')}>
+        <section class="paper-stage basta-stage" class:live={stage === 'playing'} bind:this={stageEl} aria-label={again ? $t('basta.room_letter_label') : $t('basta.letter_label')}>
+            {#if again}
+                <p class="basta-rule-line basta-again">{fill($t('basta.again_line'), { n: again.replay })}</p>
+            {/if}
             <div class="basta-banner">
-                <span class="basta-tile" aria-hidden="true"><span>{initial.letter}</span></span>
+                <span class="basta-tile" aria-hidden="true"><span>{letter}</span></span>
                 <div class="basta-banner-text">
                     {#if stage === 'playing' && ruleLine}
                         <!-- While the clock runs, the rule stands where the letter's name was: the tile says the letter. -->
                         <h2 class="basta-rule-title">{ruleLine}</h2>
                     {:else}
-                        <h2>{$t('basta.letter_label')}</h2>
+                        <h2>{again ? $t('basta.room_letter_label') : $t('basta.letter_label')}</h2>
                     {/if}
                     {#if stage === 'playing'}
                         <p class="basta-clock" class:low={left <= 10} role="timer" aria-live="off">
@@ -407,7 +492,7 @@
                 </div>
             </div>
 
-            <BastaSheet bind:this={sheet} {variant} letter={initial.letter} forbidden={initial.forbidden} disabled={stage !== 'playing'} onclose={close} />
+            <BastaSheet bind:this={sheet} {variant} {letter} {forbidden} disabled={stage !== 'playing'} onclose={close} />
 
             {#if stage === 'ready'}
                 <button type="button" class="btn-primary" onclick={start}>{$t('basta.start')}</button>
@@ -428,7 +513,8 @@
         </div>
     </section>
 
-    {#if entry && !data.signedIn}
+    <!-- A round played again scores nothing: the nudge waits for the day's result. -->
+    {#if entry && !data.signedIn && !entry.replay}
         <div class="guest-nudge" role="region" aria-label={$t('nav.signup')}>
             <p>{$t('basta.guest_nudge')}</p>
             <div class="signin-links">

@@ -8,7 +8,7 @@
 import { SIDE_BET } from '#lib/oulipo/duel-rules.js';
 import { isAnonymousId } from './guest.js';
 import { voidWagers } from './purse.js';
-import { claimAnonymousBasta } from './basta.js';
+import { claimAnonymousBasta, claimAnonymousBastaReplays } from './basta.js';
 import { claimAnonymousReplays, claimAnonymousSmuggle } from './smuggle.js';
 import { claimAnonymousVanish } from './vanish.js';
 
@@ -242,4 +242,5 @@ export async function claimAnonymousWork(db, guestId, memberId) {
     await claimAnonymousSiege(db, guestId, memberId);
     await claimAnonymousSneak(db, guestId, memberId);
     await claimAnonymousBasta(db, guestId, memberId);
+    await claimAnonymousBastaReplays(db, guestId, memberId);
 }

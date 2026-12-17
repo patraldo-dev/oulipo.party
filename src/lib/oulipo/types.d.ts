@@ -636,6 +636,19 @@ export interface BastaEntryView {
     variant: string;
     /** The letter a round of this variant may not hold (Sin E); empty where any may. */
     forbidden: string;
+    /** 2 and later on a round played again that day — kept, scoring nothing; absent on the day's round. */
+    replay?: number;
+}
+
+/** A round of Basta played again, as the page reads it before its sheet closes: never Gulliver's. */
+export interface BastaReplayRound {
+    variant: string;
+    /** The round's number in its day: 2 is the first played again. */
+    replay: number;
+    letter: string;
+    /** The letter it may not hold (Sin E); empty where any may. */
+    forbidden: string;
+    seconds: number;
 }
 
 /** One member's standing on today's Basta board. */

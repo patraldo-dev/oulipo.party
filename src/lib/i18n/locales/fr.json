@@ -265,7 +265,7 @@
   "legal.privacy.h3": "3. À quoi cela sert",
   "legal.privacy.p3": "À faire tourner les jeux : les hypothèses et la réaction de Gulliver dans Smuggle, juger les manches de Duel, de Siege et de Sneakle, vérifier tes textes de Vanish par du code, arbitrer tes réponses de Basta, les tableaux du jour, ta bourse et tes mises. À garder le site sûr : limiter les tentatives répétées de connexion et le jeu anonyme quotidien depuis une même adresse. À t’écrire : le lien de vérification et les réinitialisations de mot de passe. Rien d’autre — le site ne porte ni publicité ni mesure d’audience.",
   "legal.privacy.h4": "4. L’IA du site",
-  "legal.privacy.p4": "Workers AI de Cloudflare écrit les stimuli quotidiens, ceux des pages de Smuggle que tu rejoues et ceux de chaque nouvelle manche de Sneakle, les pièces cachées de Gulliver et ses réécritures sans tes mots, écrit sa feuille de Basta — celle du jour et celle de chaque manche en salle —, lit ton texte dans Smuggle pour mesurer à quel point chaque mot y semble naturel, deviner les cinq mots infiltrés puis réagir brièvement au résultat, lit tes réponses de Basta pour dire si chacune appartient à sa catégorie, et note la facture dans Duel. Les textes de Vanish sont vérifiés uniquement par du code — aucun modèle de langage ne les lit jamais. La correction orthographique tourne dans ton propre navigateur, avec des dictionnaires servis par le site. Tes pièces ne sont traitées que pour jouer ta manche, et ne servent à entraîner aucun modèle.",
+  "legal.privacy.p4": "Workers AI de Cloudflare écrit les stimuli quotidiens, ceux des pages de Smuggle que tu rejoues et ceux de chaque nouvelle manche de Sneakle, les pièces cachées de Gulliver et ses réécritures sans tes mots, écrit sa feuille de Basta — celle du jour, celle des manches que tu rejoues et celle de chaque manche en salle —, lit ton texte dans Smuggle pour mesurer à quel point chaque mot y semble naturel, deviner les cinq mots infiltrés puis réagir brièvement au résultat, lit tes réponses de Basta pour dire si chacune appartient à sa catégorie, et note la facture dans Duel. Les textes de Vanish sont vérifiés uniquement par du code — aucun modèle de langage ne les lit jamais. La correction orthographique tourne dans ton propre navigateur, avec des dictionnaires servis par le site. Tes pièces ne sont traitées que pour jouer ta manche, et ne servent à entraîner aucun modèle.",
   "legal.privacy.h5": "5. Les brouillons restent dans ton navigateur",
   "legal.privacy.p5": "Une pièce encore en cours — y compris un brouillon commencé en page d’accueil avant de te connecter — s’écrit dans le stockage local de ton navigateur et n’est envoyée nulle part tant que tu ne la remets ou ne la verrouilles pas. Vider la boîte, ou le stockage de ton navigateur pour ce site, l’efface.",
   "legal.privacy.h6": "6. Cookies",
@@ -826,5 +826,10 @@
   "smuggle.again_line": "Page {n} du jour : elle est gardée, mais ne compte pas. Le tableau compte la première.",
   "smuggle.again_limit": "Déjà {n} pages de plus aujourd’hui : c’est la plus longue journée possible. Reviens demain.",
   "smuggle.back_to_day": "Retour à la page du jour",
-  "smuggle.gulliver_note_again": "Le texte caché dont sont tirés les cinq mots de cette page."
+  "smuggle.gulliver_note_again": "Le texte caché dont sont tirés les cinq mots de cette page.",
+  "basta.again": "Rejouer",
+  "basta.again_preparing": "Gulliver écrit sa feuille…",
+  "basta.again_line": "Manche {n} du jour : elle est gardée, mais ne compte pas. Le tableau compte la première.",
+  "basta.again_limit": "Déjà {n} manches de plus aujourd’hui : c’est la plus longue journée possible. Reviens demain.",
+  "basta.back_to_day": "Retour à la manche du jour"
 }

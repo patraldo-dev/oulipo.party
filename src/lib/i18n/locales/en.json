@@ -265,7 +265,7 @@
   "legal.privacy.h3": "3. What we use it for",
   "legal.privacy.p3": "To run the games: Gulliver’s Smuggle guesses and reaction, judging Duel, Siege and Sneakle rounds, checking Vanish pieces in code, refereeing Basta answers, the day’s boards, your purse and your stakes. To keep the site secure: limiting repeated sign-in attempts and anonymous play from one address each day. To send you account mail: the verification link and password resets. Nothing else — the site carries no advertising and no analytics.",
   "legal.privacy.h4": "4. The AI on the site",
-  "legal.privacy.p4": "Cloudflare Workers AI writes each daily stimulus, each Smuggle page you play again and each new Sneakle round’s, Gulliver’s hidden pieces and his rewrites without your words, writes his Basta sheet — the day’s and each room round’s —, reads your Smuggle piece to weigh how naturally each of its words sits in it, guess the five planted words and write a brief reaction to the outcome, reads your Basta answers to say whether each belongs to its category, and grades craft in Duel. Vanish pieces are checked entirely in code — no language model ever reads them. The spelling check runs in your own browser, against dictionaries served from the site. Your pieces are processed only to run your round, and are not used to train any model.",
+  "legal.privacy.p4": "Cloudflare Workers AI writes each daily stimulus, each Smuggle page you play again and each new Sneakle round’s, Gulliver’s hidden pieces and his rewrites without your words, writes his Basta sheet — the day’s, each round you play again and each room round’s —, reads your Smuggle piece to weigh how naturally each of its words sits in it, guess the five planted words and write a brief reaction to the outcome, reads your Basta answers to say whether each belongs to its category, and grades craft in Duel. Vanish pieces are checked entirely in code — no language model ever reads them. The spelling check runs in your own browser, against dictionaries served from the site. Your pieces are processed only to run your round, and are not used to train any model.",
   "legal.privacy.h5": "5. Drafts stay in your browser",
   "legal.privacy.p5": "A piece you are still writing — including a draft started on the front page before signing in — is kept in your browser’s local storage and is not sent anywhere until you submit or lock the round. Clearing the box, or your browser’s storage for this site, removes it.",
   "legal.privacy.h6": "6. Cookies",
@@ -826,5 +826,10 @@
   "smuggle.again_line": "Page {n} of today: it is kept, but does not score. The board counts the first one.",
   "smuggle.again_limit": "{n} more pages today already — the longest day there is. Come back tomorrow.",
   "smuggle.back_to_day": "Back to today’s page",
-  "smuggle.gulliver_note_again": "The hidden piece this page’s five words were drawn from."
+  "smuggle.gulliver_note_again": "The hidden piece this page’s five words were drawn from.",
+  "basta.again": "Play again",
+  "basta.again_preparing": "Gulliver is writing his sheet…",
+  "basta.again_line": "Round {n} of today: it is kept, but does not score. The board counts the first one.",
+  "basta.again_limit": "{n} more rounds today already — the longest day there is. Come back tomorrow.",
+  "basta.back_to_day": "Back to today’s round"
 }

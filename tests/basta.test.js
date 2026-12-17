@@ -3,7 +3,10 @@
 // Gulliver's JSON read in the shapes a model gives, the day's sheet written
 // once and never handed out, the referee, the table of eight, guests and
 // their cap, the board, and a guest's round moving on sign-in; the same for
-// each of the variants of the second wall, which the code tells apart.
+// each of the variants of the second wall, which the code tells apart; and
+// the rounds played again since 2026-12-16 — another letter and a sheet of
+// Gulliver's for a player who closed the day's round, kept and scoring
+// nothing, bounded in a day, carried onto an account.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -29,6 +32,7 @@ import {
     linesOf,
     namedVariant,
     pointsFor,
+    replayLetter,
     scoreSheet,
     secondsOf,
     startsWithLetter,
@@ -42,11 +46,14 @@ import {
     bastaDayStatus,
     bastaStatus,
     claimAnonymousBasta,
+    claimAnonymousBastaReplays,
     ensureBastaDay,
     getBastaBoard,
+    prepareBastaReplay,
     readBastaDay,
     readBastaEntry,
-    submitBasta
+    submitBasta,
+    submitBastaReplay
 } from '../src/lib/server/basta.js';
 import { claimAnonymousWork } from '../src/lib/server/guest-claim.js';
 import { SqliteD1, addUser, fakeAi } from './helpers.js';
@@ -287,6 +294,31 @@ describe('basta-rules: the variants on the second wall', () => {
             assert.ok(on && other, `${locale}: no day found`);
             assert.equal(forbiddenLetter(on ?? DAY, locale, 'sin-e'), 'a');
             assert.equal(forbiddenLetter(other ?? DAY, locale, 'sin-e'), 'e');
+        }
+    });
+
+    it('draw the letter of a round played again from the variant’s own letters: never the day’s, never one the player had, the same for the same seed', () => {
+        for (const locale of /** @type {const} */ (['en', 'es', 'fr'])) {
+            for (const one of LIVE_VARIANTS) {
+                const letters = alphabetOf(one, locale);
+                const day = dailyLetter(DAY, locale, one.id);
+                const first = replayLetter(DAY, locale, 'alice:2', [day], one.id);
+                assert.notEqual(first, day, `${one.id} ${locale}: not the day's letter`);
+                assert.ok(letters.includes(first), `${one.id} ${locale}: a letter of its own`);
+                assert.equal(replayLetter(DAY, locale, 'alice:2', [day], one.id), first, 'the same seed gives the same letter');
+                assert.ok(![day, first].includes(replayLetter(DAY, locale, 'alice:3', [day, first], one.id)), 'the next round draws a third');
+                // Every letter comes once before any comes again.
+                const had = [day];
+                for (let i = 0; i < letters.length - 1; i++) {
+                    const letter = replayLetter(DAY, locale, `alice:${i + 2}`, had, one.id);
+                    assert.ok(!had.includes(letter), `${one.id} ${locale}: round ${i + 2} drew ${letter}, already had`);
+                    had.push(letter);
+                }
+                assert.deepEqual([...had].sort(), [...letters].sort(), `${one.id} ${locale}: the whole alphabet, each once`);
+                assert.ok(letters.includes(replayLetter(DAY, locale, 'alice:99', had, one.id)), 'past the last, one comes again');
+            }
+            // No variant named is the classic.
+            assert.equal(replayLetter(DAY, locale, 'alice:2', []), replayLetter(DAY, locale, 'alice:2', [], 'classico'));
         }
     });
 });
@@ -692,7 +724,8 @@ describe('basta: the day of Gulliver', () => {
 
     it('hands his sheet of the day to nobody before a round closes: the only way in is the one that closes a round', () => {
         // The room has its ways in, and its own sheet of his, shown with its table (tests/basta-room.test.js).
-        assert.deepEqual(readdirSync(new URL('../src/routes/api/basta', import.meta.url)).sort(), ['room', 'submit']);
+        // A round played again is opened by its own route, which answers with a letter and never a sheet (the block of rounds played again).
+        assert.deepEqual(readdirSync(new URL('../src/routes/api/basta', import.meta.url)).sort(), ['again', 'room', 'submit']);
         assert.deepEqual(readdirSync(new URL('../src/routes/api/basta/room', import.meta.url)).sort(), ['close', 'host', 'join', 'kick', 'leave', 'open', 'start', 'state']);
     });
 });
@@ -1030,6 +1063,348 @@ describe('basta: the table', () => {
         assert.equal(quick.rows[1].points, 10);
     });
 
+});
+
+// ── Rounds played again ────────────────────────────────────────────────
+
+describe('basta: rounds played again', () => {
+    /** The day's round of `variant`, closed with an empty sheet. @param {ReturnType<typeof SqliteD1>} db @param {string} userId @param {string} [variant] */
+    const playDay = (db, userId, variant = 'classico') => submitBasta(db, fakeAi([]), { userId, locale: 'en', day: DAY, variant, answers: {} });
+    /** The rows of a question. @param {ReturnType<typeof SqliteD1>} db @param {string} sql @param {unknown[]} args */
+    const rowsOf = (db, sql, ...args) => db.rows(sql, ...args);
+    /** How many rows a question finds. @param {ReturnType<typeof SqliteD1>} db @param {string} sql @param {unknown[]} args */
+    const count = (db, sql, ...args) => Number(rowsOf(db, sql, ...args)[0]?.n ?? 0);
+    /** A member's rounds played again, by number. @param {ReturnType<typeof SqliteD1>} db @param {string} userId */
+    const numbers = (db, userId) => rowsOf(db, 'SELECT replay FROM basta_replays WHERE user_id = ? ORDER BY replay', userId).map((row) => Number(row.replay));
+    const refused = (/** @type {string} */ code, /** @type {number} */ status) => (/** @type {{ code: string, status: number }} */ error) => error.code === code && error.status === status;
+
+    it('come only after the day’s round of that variant, and ask Gulliver nothing before', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'alice');
+        addDay(db, 'en');
+        const ai = fakeAi([]);
+        await assert.rejects(prepareBastaReplay(db, ai, { userId: 'alice', locale: 'en', day: DAY }), refused('first_round_first', 409));
+        // Another variant is another round: having played the classic is not having played Literario.
+        await playDay(db, 'alice');
+        await assert.rejects(prepareBastaReplay(db, ai, { userId: 'alice', locale: 'en', day: DAY, variant: 'literario' }), refused('first_round_first', 409));
+        assert.equal(ai.calls.length, 0);
+        assert.equal(count(db, 'SELECT COUNT(*) AS n FROM basta_replays'), 0);
+    });
+
+    it('draw another letter for the player, have Gulliver write a sheet under it, and hand out the letter alone', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'alice');
+        const dayLetter = addDay(db, 'en');
+        const day = await playDay(db, 'alice');
+        const drawn = replayLetter(DAY, 'en', 'alice:2', [dayLetter]);
+        const ai = fakeAi([JSON.stringify(sheetWords(drawn))]);
+
+        const round = await prepareBastaReplay(db, ai, { userId: 'alice', locale: 'en', day: DAY });
+
+        assert.deepEqual({ ...round }, { variant: 'classico', replay: 2, letter: drawn, forbidden: '', seconds: BASTA.seconds });
+        assert.notEqual(round.letter, dayLetter);
+        assert.ok(ALPHABETS.en.includes(round.letter));
+        assert.equal(ai.calls.length, 1, 'one call: his sheet');
+        assert.ok(String(ai.calls[0].input.messages.at(-1).content).includes(drawn), 'asked under that letter');
+        // His sheet stays in the table: the page is given the letter, never his words.
+        const stored = rowsOf(db, 'SELECT * FROM basta_replays')[0];
+        assert.equal(stored.user_id, 'alice');
+        assert.equal(Number(stored.replay), 2);
+        assert.equal(stored.letter, drawn);
+        assert.deepEqual(JSON.parse(stored.answers), sheetWords(drawn));
+        assert.equal(stored.sent_at, null);
+        assert.equal(Number(stored.score), 0);
+        assert.ok(!('answers' in round));
+        // The day's round stands as it was.
+        assert.equal((await readBastaEntry(db, 'alice', DAY, 'en'))?.id, day.id);
+    });
+
+    it('is returned as it stands while left open, and nothing is written twice', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'alice');
+        const dayLetter = addDay(db, 'en');
+        await playDay(db, 'alice');
+        const ai = fakeAi([JSON.stringify(sheetWords(replayLetter(DAY, 'en', 'alice:2', [dayLetter])))]);
+
+        const first = await prepareBastaReplay(db, ai, { userId: 'alice', locale: 'en', day: DAY });
+        const again = await prepareBastaReplay(db, ai, { userId: 'alice', locale: 'en', day: DAY });
+
+        assert.deepEqual({ ...again }, { ...first });
+        assert.equal(ai.calls.length, 1);
+        assert.equal(count(db, 'SELECT COUNT(*) AS n FROM basta_replays'), 1);
+    });
+
+    it('is refereed when its sheet closes, scored against Gulliver alone and kept under its number — the day’s round, the board and the wall do not move', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'alice');
+        addUser(db, 'bob');
+        const dayLetter = addDay(db, 'en');
+        const day = await submitBasta(db, fakeAi([allStand(5)]), { userId: 'alice', locale: 'en', day: DAY, answers: { name: `${dayLetter}ill` }, seconds: 12 });
+        const bob = await submitBasta(db, fakeAi([allStand(5)]), { userId: 'bob', locale: 'en', day: DAY, answers: { name: `${dayLetter}ox`, animal: `${dayLetter}ear` }, seconds: 30 });
+        const drawn = replayLetter(DAY, 'en', 'alice:2', [dayLetter]);
+        const his = sheetWords(drawn);
+        const ai = fakeAi([JSON.stringify(his), JSON.stringify({ v: [{ ok: true }, { ok: true }, { ok: false, why: 'es un lugar, no un país' }] })]);
+        await prepareBastaReplay(db, ai, { userId: 'alice', locale: 'en', day: DAY });
+
+        const entry = await submitBastaReplay(db, ai, {
+            userId: 'alice',
+            locale: 'en',
+            day: DAY,
+            replay: 2,
+            answers: { name: his.name, animal: `${drawn}ono`, fruit: elsewhere(drawn), place: `${drawn}esa` },
+            seconds: 8
+        });
+
+        assert.equal(entry.replay, 2);
+        assert.equal(entry.letter, drawn);
+        assert.equal(entry.seconds, 8);
+        // Gulliver alone at the table: a word he wrote too is shared with one; any other stands alone.
+        assert.equal(entry.table, 1);
+        assert.deepEqual(
+            entry.rows.map((row) => [row.valid, row.others, row.points, row.fault]),
+            [
+                [true, 1, 5, ''],
+                [true, 0, 10, ''],
+                [false, 0, 0, 'not_letter'],
+                [false, 0, 0, ''],
+                [false, 0, 0, 'blank']
+            ]
+        );
+        assert.equal(entry.score, 15);
+        assert.equal(entry.rows[3].why, 'es un lugar, no un país');
+        assert.deepEqual(
+            entry.rows.map((row) => row.gulliver),
+            CATEGORIES.map(({ id }) => his[/** @type {'name'} */ (id)])
+        );
+        assert.equal(entry.forbidden, '');
+        assert.equal(ai.calls.length, 2, 'his sheet, and one call for the verdicts of the three lines the code could not settle');
+        // Kept, scoring nothing: the first round alone is on the wall, the status and the board.
+        assert.deepEqual(await bastaStatus(db, 'alice', DAY, 'en'), { score: day.score });
+        const kept = await readBastaEntry(db, 'alice', DAY, 'en');
+        assert.equal(kept?.id, day.id);
+        assert.equal(kept?.score, day.score);
+        assert.equal(kept?.replay, undefined);
+        assert.deepEqual(
+            (await getBastaBoard(db, 'en', DAY, { userId: 'alice' })).map((row) => [row.id, row.score]),
+            [
+                ['bob', bob.score],
+                ['alice', day.score]
+            ]
+        );
+        assert.equal(count(db, 'SELECT COUNT(*) AS n FROM basta_entries WHERE user_id = ?', 'alice'), 1);
+        assert.equal(count(db, 'SELECT COUNT(*) AS n FROM basta_replays WHERE sent_at IS NOT NULL'), 1);
+    });
+
+    it('is kept as it closed: sent again, it gives what was kept and asks Gulliver nothing', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'alice');
+        const dayLetter = addDay(db, 'en');
+        await playDay(db, 'alice');
+        const drawn = replayLetter(DAY, 'en', 'alice:2', [dayLetter]);
+        const ai = fakeAi([JSON.stringify(sheetWords(drawn)), allStand(1)]);
+        await prepareBastaReplay(db, ai, { userId: 'alice', locale: 'en', day: DAY });
+        const entry = await submitBastaReplay(db, ai, { userId: 'alice', locale: 'en', day: DAY, replay: 2, answers: { name: sheetWords(drawn).name } });
+        assert.equal(entry.score, 5, 'shared with Gulliver');
+        const calls = ai.calls.length;
+
+        const twice = await submitBastaReplay(db, ai, { userId: 'alice', locale: 'en', day: DAY, replay: 2, answers: { name: 'Zebra' } });
+
+        assert.equal(twice.id, entry.id);
+        assert.equal(twice.score, 5);
+        assert.equal(twice.replay, 2);
+        assert.equal(ai.calls.length, calls);
+    });
+
+    it('refuses a number that is no round of the player’s day, before Gulliver is asked', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'alice');
+        addUser(db, 'bob');
+        const dayLetter = addDay(db, 'en');
+        await playDay(db, 'alice');
+        await playDay(db, 'bob');
+        const ai = fakeAi([JSON.stringify(sheetWords(replayLetter(DAY, 'en', 'bob:2', [dayLetter])))]);
+        await prepareBastaReplay(db, ai, { userId: 'bob', locale: 'en', day: DAY });
+        const calls = ai.calls.length;
+        // None was opened for Alice; the day's round has no number; Bob's is not hers.
+        const asked = /** @type {[string, number][]} */ ([
+            ['alice', 2],
+            ['alice', 1],
+            ['alice', 0],
+            ['bob', 3],
+            ['bob', 2.5]
+        ]);
+        for (const [userId, replay] of asked) {
+            await assert.rejects(submitBastaReplay(db, ai, { userId, locale: 'en', day: DAY, replay, answers: {} }), refused('no_round', 409));
+        }
+        assert.equal(ai.calls.length, calls);
+    });
+
+    it('numbers the rounds of a day from the second, and draw a letter the player has not had; another language is another day', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'alice');
+        const dayLetter = addDay(db, 'en');
+        await playDay(db, 'alice');
+        const second = replayLetter(DAY, 'en', 'alice:2', [dayLetter]);
+        const third = replayLetter(DAY, 'en', 'alice:3', [dayLetter, second]);
+        const ai = fakeAi([JSON.stringify(sheetWords(second)), JSON.stringify(sheetWords(third))]);
+
+        const first = await prepareBastaReplay(db, ai, { userId: 'alice', locale: 'en', day: DAY });
+        await submitBastaReplay(db, ai, { userId: 'alice', locale: 'en', day: DAY, replay: first.replay, answers: {} });
+        const next = await prepareBastaReplay(db, ai, { userId: 'alice', locale: 'en', day: DAY });
+
+        assert.equal(first.replay, 2);
+        assert.deepEqual({ variant: next.variant, replay: next.replay, letter: next.letter }, { variant: 'classico', replay: 3, letter: third });
+        assert.equal(new Set([dayLetter, first.letter, next.letter]).size, 3, 'three letters, all apart');
+        assert.equal(ai.calls.length, 2);
+
+        addDay(db, 'fr');
+        await submitBasta(db, fakeAi([]), { userId: 'alice', locale: 'fr', day: DAY, answers: {} });
+        const french = await prepareBastaReplay(db, fakeAi([JSON.stringify(sheetWords(replayLetter(DAY, 'fr', 'alice:2', [dailyLetter(DAY, 'fr')])))]), { userId: 'alice', locale: 'fr', day: DAY });
+        assert.equal(french.replay, 2);
+        assert.ok(ALPHABETS.fr.includes(french.letter));
+    });
+
+    it('follows the rule of its variant: Al revés draws a letter that closes a word, Sin E holds its E, and each sheet is written by that rule', async () => {
+        for (const variant of /** @type {const} */ (['al-reves', 'sin-e'])) {
+            const db = new SqliteD1();
+            addUser(db, 'alice');
+            const one = variantOf(variant);
+            assert.ok(one, `${variant} is a variant`);
+            const dayLetter = dailyLetter(DAY, 'en', variant);
+            addDay(db, 'en', dayLetter, sheetFor(variant, dayLetter), variant);
+            await playDay(db, 'alice', variant);
+            const drawn = replayLetter(DAY, 'en', 'alice:2', [dayLetter], variant);
+            const ai = fakeAi([JSON.stringify(sheetFor(variant, drawn))]);
+
+            const round = await prepareBastaReplay(db, ai, { userId: 'alice', locale: 'en', day: DAY, variant });
+
+            assert.equal(round.replay, 2);
+            assert.equal(round.letter, drawn);
+            assert.ok(alphabetOf(one, 'en').includes(drawn), `${variant}: a letter of its own alphabet`);
+            assert.equal(round.forbidden, variant === 'sin-e' ? (drawn === 'E' ? 'a' : 'e') : '');
+            assert.equal(round.seconds, secondsOf(one));
+            // It closes under its letter, by its rule: every line of Gulliver's, each shared with him.
+            const entry = await submitBastaReplay(db, fakeAi([allStand(linesOf(one).length)]), {
+                userId: 'alice',
+                locale: 'en',
+                day: DAY,
+                variant,
+                replay: 2,
+                answers: sheetFor(variant, drawn),
+                seconds: 20
+            });
+            assert.equal(entry.score, BASTA.points.shared * linesOf(one).length);
+            assert.equal(entry.letter, drawn);
+            assert.equal(entry.forbidden, round.forbidden);
+            assert.deepEqual(await bastaStatus(db, 'alice', DAY, 'en', variant), { score: 0 }, 'the wall still shows the day’s round alone');
+        }
+    });
+
+    it('are bounded in a day — thirty for a player, thirty for a guest’s address — and ask Gulliver nothing past it', async () => {
+        assert.equal(BASTA.replaysPerDay, 30);
+        const db = new SqliteD1();
+        addUser(db, 'alice');
+        const dayLetter = addDay(db, 'en');
+        await playDay(db, 'alice');
+        /** Gulliver's sheets of `count` rounds of a player, in the order they are asked for: each under the letter the rule draws for that round. @param {string} player @param {number} count */
+        const sheets = (player, count) => {
+            const had = [dayLetter];
+            return Array.from({ length: count }, (_, i) => {
+                const letter = replayLetter(DAY, 'en', `${player}:${i + 2}`, had);
+                had.push(letter);
+                return JSON.stringify(sheetWords(letter));
+            });
+        };
+        /** Close `count` rounds played again, one after another. @param {ReturnType<typeof SqliteD1>} database @param {ReturnType<typeof fakeAi>} engine @param {string} player @param {number} howMany @param {string | null} [hash] */
+        const plays = async (database, engine, player, howMany, hash = null) => {
+            for (let i = 0; i < howMany; i++) {
+                const round = await prepareBastaReplay(database, engine, { userId: player, locale: 'en', day: DAY, anonymousIpHash: hash });
+                assert.equal(round.replay, i + 2);
+                await submitBastaReplay(database, engine, { userId: player, locale: 'en', day: DAY, replay: round.replay, answers: {} });
+            }
+        };
+
+        const ai = fakeAi(sheets('alice', BASTA.replaysPerDay));
+        await plays(db, ai, 'alice', BASTA.replaysPerDay);
+        await assert.rejects(prepareBastaReplay(db, ai, { userId: 'alice', locale: 'en', day: DAY }), refused('again_limit', 429));
+        assert.equal(ai.calls.length, BASTA.replaysPerDay, 'a sheet a round, and nothing past the last');
+        assert.equal(ai.pending, 0);
+        assert.equal(count(db, 'SELECT COUNT(*) AS n FROM basta_replays WHERE user_id = ?', 'alice'), BASTA.replaysPerDay);
+        // Another variant is another count.
+        const literary = dailyLetter(DAY, 'en', 'literario');
+        await submitBasta(db, fakeAi([JSON.stringify(sheetFor('literario', literary))]), { userId: 'alice', locale: 'en', day: DAY, variant: 'literario', answers: {} });
+        assert.equal(
+            (
+                await prepareBastaReplay(db, fakeAi([JSON.stringify(sheetFor('literario', replayLetter(DAY, 'en', 'alice:2', [literary], 'literario')))]), {
+                    userId: 'alice',
+                    locale: 'en',
+                    day: DAY,
+                    variant: 'literario'
+                })
+            ).replay,
+            2
+        );
+
+        // A guest's address: the same number, whoever's cookie asks, each with the day's round played first.
+        const guests = [guest(), guest()];
+        for (const id of guests) await playDay(db, id);
+        const hash = 'one-address';
+        const later = fakeAi([...sheets(guests[0], 15), ...sheets(guests[1], 15)]);
+        await plays(db, later, guests[0], 15, hash);
+        await plays(db, later, guests[1], 15, hash);
+        const latecomer = guest();
+        await playDay(db, latecomer);
+        const calls = later.calls.length;
+        await assert.rejects(prepareBastaReplay(db, later, { userId: latecomer, locale: 'en', day: DAY, anonymousIpHash: hash }), refused('again_limit', 429));
+        assert.equal(later.calls.length, calls, 'refused before anything is asked of Gulliver');
+        assert.deepEqual(numbers(db, latecomer), []);
+        // Another address is another count.
+        const elsewhere = await prepareBastaReplay(db, fakeAi([JSON.stringify(sheetWords(replayLetter(DAY, 'en', `${latecomer}:2`, [dayLetter])))]), {
+            userId: latecomer,
+            locale: 'en',
+            day: DAY,
+            anonymousIpHash: 'another'
+        });
+        assert.equal(elsewhere.replay, 2);
+    });
+
+    it('move with a guest onto the account they open; where the account has a round of that number, or one left open, the guest’s give way', async () => {
+        const db = new SqliteD1();
+        const dayLetter = addDay(db, 'en');
+        const first = guest();
+        const second = guest();
+        addUser(db, 'newcomer');
+        addUser(db, 'member');
+        /** `player` closes a second round played again and leaves a third open. @param {string} player */
+        const twiceOver = async (player) => {
+            await playDay(db, player);
+            const secondLetter = replayLetter(DAY, 'en', `${player}:2`, [dayLetter]);
+            await prepareBastaReplay(db, fakeAi([JSON.stringify(sheetWords(secondLetter))]), { userId: player, locale: 'en', day: DAY });
+            await submitBastaReplay(db, fakeAi([allStand(1)]), { userId: player, locale: 'en', day: DAY, replay: 2, answers: { name: `${secondLetter}ill` } });
+            return prepareBastaReplay(db, fakeAi([JSON.stringify(sheetWords(replayLetter(DAY, 'en', `${player}:3`, [dayLetter, secondLetter])))]), { userId: player, locale: 'en', day: DAY });
+        };
+        const open = await twiceOver(first);
+        assert.equal(open.replay, 3);
+
+        // An account that never played again: the closed round and the open one both move, the day's round with them.
+        await claimAnonymousWork(db, first, 'newcomer');
+        assert.deepEqual(numbers(db, first), []);
+        assert.deepEqual(numbers(db, 'newcomer'), [2, 3]);
+        assert.ok(await readBastaEntry(db, 'newcomer', DAY, 'en'), 'the day’s round came along');
+        const ai = fakeAi([allStand(1)]);
+        assert.deepEqual({ ...(await prepareBastaReplay(db, ai, { userId: 'newcomer', locale: 'en', day: DAY })) }, { ...open }, 'the open one is the account’s now, as it stands');
+        assert.equal(ai.calls.length, 0);
+        assert.equal((await submitBastaReplay(db, ai, { userId: 'newcomer', locale: 'en', day: DAY, replay: 3, answers: { name: `${open.letter}ill` } })).replay, 3);
+
+        // An account with a second round of its own, left open: the guest's rounds give way, and nothing is asked.
+        await twiceOver(second);
+        await playDay(db, 'member');
+        const memberOpen = await prepareBastaReplay(db, fakeAi([JSON.stringify(sheetWords(replayLetter(DAY, 'en', 'member:2', [dayLetter])))]), { userId: 'member', locale: 'en', day: DAY });
+        assert.equal(await claimAnonymousBastaReplays(db, second, 'member'), 0);
+        assert.deepEqual(numbers(db, second), []);
+        assert.deepEqual(numbers(db, 'member'), [2]);
+        assert.deepEqual({ ...(await prepareBastaReplay(db, fakeAi([]), { userId: 'member', locale: 'en', day: DAY })) }, { ...memberOpen });
+    });
 });
 
 describe('basta: guests and the board', () => {

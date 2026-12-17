@@ -32,7 +32,16 @@ export const BASTA = Object.freeze({
     /** The paper game's points: alone at the table, shared with one, shared with more. */
     points: Object.freeze({ alone: 10, shared: 5, crowded: 0 }),
     /** The letters of the word Literario asks for. */
-    wordLength: 5
+    wordLength: 5,
+    /**
+     * Rounds a player may have had written to play again in one day, in a
+     * language and a variant (2026-12-16, while few people play: the day's
+     * round can be followed by others, kept and not scoring). The day's
+     * longest day — far past what anyone plays, and one player's cost
+     * ceiling, since a sheet of Gulliver's is written for each; the same
+     * number caps a guest's address.
+     */
+    replaysPerDay: 30
 });
 
 /**
@@ -287,6 +296,24 @@ export function forbiddenFor(variant, letter) {
     const one = variantOf(variant);
     if (one?.rule !== 'noLetter' || !one.forbids) return '';
     return String(letter ?? '').toLowerCase() === one.forbids ? 'a' : one.forbids;
+}
+
+/**
+ * The letter of a round played again: drawn for that player and that round
+ * of the day, from the variant's own letters, never the day's own and never
+ * one this player already had that day. The same seed gives the same letter,
+ * so a round left open is found again with its letter.
+ * @param {string} day
+ * @param {Lang} locale
+ * @param {string} seedKey What makes it this player's and this round's
+ * @param {string[]} [used] The letters this player already had that day, the day's among them
+ * @param {string} [variant]
+ * @returns {string}
+ */
+export function replayLetter(day, locale, seedKey, used = [], variant = 'classico') {
+    const one = variantOf(variant) ?? CLASSIC;
+    const order = shuffled(alphabetOf(one, locale), `basta:${one.id}:${locale}:${day}:${seedKey}`);
+    return order.find((letter) => !used.includes(letter)) ?? order[0];
 }
 
 /**

@@ -6,11 +6,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { CATEGORIES, dailyLetter } from '../src/lib/oulipo/basta-rules.js';
+import { CATEGORIES, dailyLetter, replayLetter } from '../src/lib/oulipo/basta-rules.js';
 import { analyze } from '../src/lib/oulipo/engine.js';
 import { pickFiveWords } from '../src/lib/oulipo/smuggle-rules.js';
 import { dailyLetters, findSlips } from '../src/lib/oulipo/vanish-rules.js';
-import { submitBasta } from '../src/lib/server/basta.js';
+import { prepareBastaReplay, submitBasta, submitBastaReplay } from '../src/lib/server/basta.js';
 import { openClock } from '../src/lib/server/clock.js';
 import { lockDuel, prepareDuel } from '../src/lib/server/oulipo-duel.js';
 import { PRUNE, countStale, prune } from '../src/lib/server/prune.js';
@@ -88,6 +88,10 @@ async function played(db, player, day) {
     await submitVanish(db, { userId: player, locale: 'en', day, step: 1, story: without(dailyLetters(day, 'en')[0]) });
     const letter = await addBastaDay(db, day);
     await submitBasta(db, fakeAi([allStand(5)]), { userId: player, locale: 'en', day, answers: { name: `${letter}aría`, animal: `${letter}ono`, fruit: `${letter}angos`, place: `${letter}esa`, thing: 'Zebra' }, seconds: 20 });
+    // A round of Basta played again: another letter and a sheet of Gulliver's for it, kept apart from the day's round.
+    const other = replayLetter(day, 'en', `${player}:2`, [letter]);
+    const another = await prepareBastaReplay(db, fakeAi([JSON.stringify(sheetWords(other))]), { userId: player, locale: 'en', day });
+    await submitBastaReplay(db, fakeAi([]), { userId: player, locale: 'en', day, replay: another.replay, answers: {} });
     await prepareDuel(db, fakeAi(['Write about a door left open on the last night of winter, and what walks in.', SCENES.en.draft]), player, 'en', day);
     await lockDuel(db, fakeAi(), { userId: player, locale: 'en', day, story: SCENES.en.story, ropes: analyze(SCENES.en.story, 'en').types.map((type) => type.key) });
     await readPurse(db, player);
@@ -148,7 +152,7 @@ describe('the day’s cleaning', () => {
         const stale = await countStale(db, NOW);
         assert.equal(stale.clocks, 1);
         assert.equal(stale.counters, 2 + oldMisses, 'the old counters of each kind, whoever’s it was');
-        assert.equal(stale.guests, 7 + ledger, 'the old guest’s Smuggle, its page played again, Vanish, Basta, Duel round, wager, purse — and ledger');
+        assert.equal(stale.guests, 8 + ledger, 'the old guest’s Smuggle, its page played again, Vanish, Basta, its Basta round played again, Duel round, wager, purse — and ledger');
         assert.deepEqual(
             { ...stale.tables },
             {
@@ -160,6 +164,7 @@ describe('the day’s cleaning', () => {
                 smuggle_replays: 1,
                 vanish_entries: 1,
                 basta_entries: 1,
+                basta_replays: 1,
                 duel_ledger: ledger,
                 duel_wagers: 1,
                 oulipo_duel_rounds: 1,
@@ -180,11 +185,11 @@ describe('the day’s cleaning', () => {
         const swept = await prune(db, NOW);
         assert.equal(swept.clocks, 1);
         assert.equal(swept.counters, 2 + oldMisses);
-        assert.equal(swept.guests, 7 + ledger);
+        assert.equal(swept.guests, 8 + ledger);
         assert.equal(swept.tables.duel_ledger, ledger);
 
         // The old guest's solo play is gone; the member's and the later guest's stay.
-        for (const table of ['smuggle_entries', 'smuggle_replays', 'vanish_entries', 'basta_entries', 'duel_ledger', 'oulipo_duel_rounds', 'duel_purse']) {
+        for (const table of ['smuggle_entries', 'smuggle_replays', 'vanish_entries', 'basta_entries', 'basta_replays', 'duel_ledger', 'oulipo_duel_rounds', 'duel_purse']) {
             assert.equal(n(db, `SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`, GUEST), 0, `${table}: the old guest's row is gone`);
             assert.ok(n(db, `SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`, 'ana') > 0, `${table}: the member's play stays`);
             assert.ok(n(db, `SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`, LATE_GUEST) > 0, `${table}: the later guest's play stays`);
@@ -212,7 +217,7 @@ describe('the day’s cleaning', () => {
         assert.equal(stale.counters, 0);
         assert.deepEqual(
             { ...stale.tables },
-            { ...stale.tables, smuggle_entries: 0, smuggle_replays: 0, vanish_entries: 0, basta_entries: 0, duel_ledger: 0, duel_wagers: 0, oulipo_duel_rounds: 0 },
+            { ...stale.tables, smuggle_entries: 0, smuggle_replays: 0, vanish_entries: 0, basta_entries: 0, basta_replays: 0, duel_ledger: 0, duel_wagers: 0, oulipo_duel_rounds: 0 },
             'no play of the old day goes yet'
         );
         // A purse has no day of its own: it is as old as the moment it was last touched, and that was more than thirty days before.
