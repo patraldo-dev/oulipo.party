@@ -1,13 +1,15 @@
 // /basta and /basta/<variant>: one page for the classic and for each variant
 // of the second wall. It loads the variant's letter (which comes from code,
 // never from a model), the round this player closed today in that variant if
-// any, what they closed today in the others (for the wall), and that variant's
-// board today. Gulliver's sheet is not read here: it stays on the server until
-// a round closes.
+// any, what they closed today in the others (for the wall), that variant's
+// board today, and the rooms the player is in (for the door in the header).
+// Gulliver's sheet is not read here: it stays on the server until a round
+// closes.
 import { error } from '@sveltejs/kit';
 import { dailyLetter, forbiddenLetter, namedVariant, secondsOf } from '#lib/oulipo/basta-rules.js';
 import { readGuestId } from '#lib/server/guest.js';
 import { bastaDay, bastaDayStatus, getBastaBoard, readBastaEntry } from '#lib/server/basta.js';
+import { listRooms } from '#lib/server/basta-room.js';
 
 /** @type {import('./$types').PageServerLoad} */
 export async function load({ locals, cookies, params }) {
@@ -24,12 +26,16 @@ export async function load({ locals, cookies, params }) {
     let board = [];
     /** @type {{ [variant: string]: { score: number } }} */
     let played = {};
+    /** @type {import('#lib/oulipo/types.js').BastaRoomRow[]} */
+    let rooms = [];
 
     try {
         const activeId = locals.user ? locals.user.id : readGuestId(cookies);
         if (activeId) {
             entry = await readBastaEntry(locals.db, activeId, day, locale, one.id);
             played = await bastaDayStatus(locals.db, activeId, day, locale);
+            // The way back to a room at a touch: the rooms this player is in.
+            rooms = await listRooms(locals.db, activeId, day);
         }
         board = await getBastaBoard(locals.db, locale, day, { userId: locals.user?.id ?? null, variant: one.id });
     } catch (error) {
@@ -47,6 +53,7 @@ export async function load({ locals, cookies, params }) {
         seconds: secondsOf(one),
         entry,
         board,
-        played
+        played,
+        rooms
     };
 }

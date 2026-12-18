@@ -3422,7 +3422,179 @@ html[data-theme='dark'] .slip-hit {
 
 .basta-head {
   align-items: center;
+  flex-wrap: wrap;
   margin-bottom: 1.25rem;
+}
+/* The door to the rooms stands in the game's header: at the right of the name
+   where there is room, under it where there is not (BastaRoomDoor.svelte). */
+.room-door {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: end;
+  margin-left: auto;
+  max-width: 100%;
+}
+.room-door-label {
+  margin: 0;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.room-door-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.45rem;
+}
+.room-door-cell {
+  display: grid;
+  gap: 0.35rem;
+  align-content: start;
+}
+.room-door-join {
+  display: flex;
+  min-width: 0;
+}
+.room-door-join .btn-secondary,
+.room-door .code {
+  min-height: 2.15rem;
+}
+/* The code is short and read out loud, but the field takes a whole pasted
+   /basta/sala/CODE link too — cleanPastedLink snaps it down to the five chars. */
+.room-door .code {
+  flex: 1 1 7.2rem;
+  width: 7.2rem;
+  min-width: 0;
+  /* Where the door has all the room it asks for, the box still holds no more than a code and its air. */
+  max-width: 10.5rem;
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  padding: 0.35rem 0.4rem 0.35rem 0.7rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1.5px solid var(--text);
+  border-right: none;
+  border-radius: 10px 0 0 10px;
+}
+.room-door .code::placeholder {
+  color: var(--border);
+  letter-spacing: 0.16em;
+}
+.room-door .code:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+.room-door-join .btn-secondary {
+  border-radius: 0 10px 10px 0;
+}
+.room-door-join .code:disabled {
+  opacity: 0.45;
+}
+.room-door-notice {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--miss);
+  text-align: right;
+}
+.room-door-yours {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.room-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.14rem 0.62rem;
+  border-radius: 999px;
+  border: 1px solid rgba(176, 102, 26, 0.3);
+  background: color-mix(in srgb, var(--basta) 10%, var(--surface));
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.room-chip b {
+  font-family: var(--font-display);
+  letter-spacing: 0.14em;
+}
+.room-chip:hover,
+.room-chip:focus-visible {
+  border-color: var(--basta);
+}
+/* A room where a round is going on asks to be come back to. */
+.room-chip.live {
+  border-color: var(--basta);
+  background: color-mix(in srgb, var(--basta) 24%, var(--surface));
+}
+/* On the door's own page (/basta/sala) the two acts stand side by side, each with what it says under it. */
+.room-door.notes {
+  margin: 0.9rem 0 0;
+  justify-items: stretch;
+}
+.room-door.notes .room-door-row {
+  gap: 0.8rem 2rem;
+}
+/* Each act takes half the row, and its words wrap inside that half. */
+.room-door.notes .room-door-cell {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.room-door.notes .room-door-cell > .btn-secondary {
+  justify-self: start;
+}
+@media (max-width: 640px) {
+  .room-door.notes .room-door-cell {
+    flex: 1 1 100%;
+  }
+}
+.room-door.notes .room-door-join {
+  flex: 0 1 19rem;
+}
+.room-door.notes .room-door-notice,
+.room-door.notes .room-door-yours {
+  text-align: left;
+  justify-content: flex-start;
+}
+@media (max-width: 1023px) {
+  .room-door {
+    flex-basis: 100%;
+    justify-items: start;
+  }
+  .room-door-row {
+    width: 100%;
+  }
+  /* Under the name both acts share one row as far as a telephone holds them: the
+     cell of the code keeps the width its five letters need, and gives of it only
+     when the row has not the room. */
+  .room-door-cell:first-child {
+    flex: 0 0 auto;
+  }
+  /* A text box asks by nature for the width of twenty letters: the cell of the
+     code starts from what five need, grows into the room there is, and stops. */
+  .room-door-cell:last-child {
+    flex: 1 1 9.5rem;
+    min-width: 9.5rem;
+    max-width: 14rem;
+  }
+  .room-door-notice,
+  .room-door-yours {
+    text-align: left;
+    justify-content: flex-start;
+  }
 }
 .basta-date {
   margin: 0 0 0.25rem;

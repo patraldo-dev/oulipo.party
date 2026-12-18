@@ -921,5 +921,6 @@
   "snowball.tally_one": "1 ligne · {n} {unit}",
   "snowball.unit_words_one": "mot",
   "snowball.unit_letters_one": "lettre",
-  "snowball.tally": "{lines} lignes · {n} {unit}"
+  "snowball.tally": "{lines} lignes · {n} {unit}",
+  "basta.door_yours": "Tes salles :"
 }

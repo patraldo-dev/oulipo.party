@@ -11,7 +11,8 @@
 
      The sheet itself — its lines, what the code says of an answer while
      it is typed, and «¡Basta!» — is BastaSheet.svelte, which a room's round
-     writes on too; under the round a card points to the door of the rooms.
+     writes on too. The door of the rooms, BastaRoomDoor.svelte, stands in the
+     header: a touch starts a room, a code joins one.
 
      The page (/basta/[[variante]]) begins this round again for every
      variant, language and day: the loader's answer is read once, below, and a
@@ -30,6 +31,7 @@
     import GameIcon from '#lib/components/GameIcon.svelte';
     import BastaSheet from '#lib/components/BastaSheet.svelte';
     import BastaVariants from '#lib/components/BastaVariants.svelte';
+    import BastaRoomDoor from '#lib/components/BastaRoomDoor.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import { post } from '#lib/api.js';
     import { ring } from '#lib/sound.js';
@@ -38,6 +40,7 @@
 
     /** @typedef {import('#lib/oulipo/types.js').BastaEntryView} BastaEntryView */
     /** @typedef {import('#lib/oulipo/types.js').BastaBoardRow} BastaBoardRow */
+    /** @typedef {import('#lib/oulipo/types.js').BastaRoomRow} BastaRoomRow */
     /** @typedef {{ [variant: string]: { score: number } }} Played */
     /** @typedef {import('#lib/oulipo/types.js').BastaReplayRound} BastaReplayRound */
 
@@ -57,7 +60,8 @@
         seconds: Number(data.seconds) || BASTA.seconds,
         entry: /** @type {BastaEntryView | null} */ (data.entry ?? null),
         board: /** @type {BastaBoardRow[]} */ (data.board ?? []),
-        played: /** @type {Played} */ (data.played ?? {})
+        played: /** @type {Played} */ (data.played ?? {}),
+        rooms: /** @type {BastaRoomRow[]} */ (data.rooms ?? [])
     };
 
     /** The variant of this page; the loader answers 404 where the address names none. */
@@ -369,6 +373,8 @@
             <h1>{$t('hub.basta_title')}</h1>
             <p class="tagline">{$t('basta.tagline')}</p>
         </div>
+        <!-- The door to the rooms: a touch starts one, a code joins one, and the rooms this player is in are the way back. -->
+        <BastaRoomDoor rooms={initial.rooms} />
     </header>
 
     <!-- The second wall: the variants of the game, this page's own lit. -->
@@ -503,15 +509,6 @@
             {/if}
         </section>
     {/if}
-
-    <!-- The same game at a table: a room entered with a code, one letter for all (/basta/sala). -->
-    <section class="glass-surface card basta-with-friends">
-        <h2><GameIcon icon="send" size={32} />{$t('basta.with_friends')}</h2>
-        <p class="note">{$t('basta.with_friends_body')}</p>
-        <div class="reveal-actions">
-            <a class="btn-secondary" href="/basta/sala">{$t('sneak.start_title')}</a>
-        </div>
-    </section>
 
     <!-- A round played again scores nothing: the nudge waits for the day's result. -->
     {#if entry && !data.signedIn && !entry.replay}

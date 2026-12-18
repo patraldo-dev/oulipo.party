@@ -1,0 +1,125 @@
+<!-- src/lib/components/BastaRoomDoor.svelte
+     One door to Basta's rooms, wherever it stands: a room to start — one touch
+     and the player is in it — and one to join by a typed code or a pasted link.
+     It stands in the header of /basta (compact), where a card at the foot of
+     the page used to open another page only to be pressed again, and on
+     /basta/sala itself (notes), where each act says under it what it gives.
+     `rooms` are the rooms the player is already in, shown as the way back. -->
+<script>
+    import { goto } from '$app/navigation';
+    import { fill, t } from '#lib/i18n/index.js';
+    import { SNEAK, isCode, normalizeCode } from '#lib/oulipo/sneak-rules.js';
+    import { post } from '#lib/api.js';
+
+    /**
+     * @type {{
+     *   rooms?: import('#lib/oulipo/types.js').BastaRoomRow[],
+     *   notes?: boolean
+     * }}
+     */
+    let { rooms = [], notes = false } = $props();
+
+    /** 'start', 'join', or ''. */
+    let busy = $state('');
+    let code = $state('');
+    /** i18n key of the last message shown. */
+    let notice = $state('');
+
+    /** What the server's error codes mean to a player. @type {Record<string, string>} */
+    const ERROR_KEYS = {
+        too_many_starts: 'sneak.too_many',
+        too_many_rooms: 'siege.too_many_rooms',
+        room_full: 'siege.room_full',
+        no_room: 'sneak.no_room',
+        too_many_attempts: 'siege.too_many_attempts'
+    };
+
+    /** @param {string} key */
+    function noticeText(key) {
+        return fill($t(key), { n: key === 'sneak.too_many' ? SNEAK.startsPerDay : SNEAK.maxPlayers });
+    }
+
+    /** If a player pastes a full /basta/sala/CODE link into the box, pull out the five-letter code at once. */
+    function cleanPastedLink() {
+        if (/\/basta\/sala\//i.test(code)) code = normalizeCode(code);
+    }
+
+    async function start() {
+        busy = 'start';
+        notice = '';
+        const { ok, payload } = await post('/api/basta/room/start', {});
+        busy = '';
+        if (ok && payload?.code) goto(`/basta/sala/${payload.code}`);
+        else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+    }
+
+    /** @param {SubmitEvent} event */
+    async function join(event) {
+        event.preventDefault();
+        const typed = normalizeCode(code);
+        if (!isCode(typed)) {
+            notice = 'sneak.no_room';
+            return;
+        }
+        code = typed;
+        busy = 'join';
+        notice = '';
+        const { ok, payload } = await post('/api/basta/room/join', { code: typed });
+        busy = '';
+        if (ok && payload?.code) goto(`/basta/sala/${payload.code}`);
+        else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+    }
+</script>
+
+<div class="room-door" class:notes aria-label={$t('basta.with_friends')}>
+    {#if !notes}
+        <p class="room-door-label">{$t('basta.with_friends')}</p>
+    {/if}
+    <div class="room-door-row">
+        <div class="room-door-cell">
+            <button class="btn-secondary small" type="button" onclick={start} disabled={busy !== ''}>
+                {busy === 'start' ? '…' : $t('siege.start')}
+            </button>
+            {#if notes}
+                <p class="note">{fill($t('basta.room_start_body'), { n: SNEAK.maxPlayers })}</p>
+                <p class="note">{$t('sneak.start_language')}</p>
+            {/if}
+        </div>
+        <div class="room-door-cell">
+            <form class="room-door-join" onsubmit={join}>
+                <input
+                    class="code"
+                    bind:value={code}
+                    oninput={cleanPastedLink}
+                    maxlength="160"
+                    autocomplete="off"
+                    autocapitalize="characters"
+                    spellcheck="false"
+                    placeholder="•••••"
+                    aria-label={$t('siege.code_label')}
+                    disabled={busy !== ''}
+                />
+                <button class="btn-secondary small" type="submit" disabled={busy !== ''}>
+                    {busy === 'join' ? '…' : $t('siege.join')}
+                </button>
+            </form>
+            {#if notes}
+                <p class="note">{$t('sneak.join_body')}</p>
+            {/if}
+        </div>
+    </div>
+    {#if notice}
+        <p class="room-door-notice" role="alert">{noticeText(notice)}</p>
+    {/if}
+    {#if rooms.length > 0}
+        <p class="room-door-yours">
+            <span>{$t('basta.door_yours')}</span>
+            {#each rooms as room (room.code)}
+                <a class="room-chip" class:live={room.status !== 'idle'} href="/basta/sala/{room.code}">
+                    <b>{room.code}</b>
+                    <span>{$t(`basta.room_status_${room.status}`)}</span>
+                </a>
+            {/each}
+        </p>
+    {/if}
+</div>

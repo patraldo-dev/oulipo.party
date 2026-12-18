@@ -1,16 +1,19 @@
 <!-- src/routes/basta/sala/+page.svelte
-     The door of Basta's rooms: the rooms this player is in (with the code,
-     how the latest round stands, Enter, Copy code and Leave), a room to
-     start, one to join by a typed code or a pasted link, and how it is
-     played. The rooms' rounds are their own: the day's round stays on /basta. -->
+     The door of Basta's rooms, for those who come to it by its address: the
+     rooms this player is in (with the code, how the latest round stands,
+     Enter, Copy code and Leave), the door itself — a room to start, one to
+     join by a typed code or a pasted link (BastaRoomDoor.svelte), each act
+     with what it says under it — and how it is played. The same door stands
+     in the header of /basta, a touch away. The rooms' rounds are their own:
+     the day's round stays on /basta. -->
 <script>
-    import { goto } from '$app/navigation';
     import { page } from '$app/state';
     import { fill, t } from '#lib/i18n/index.js';
     import GameCards from '#lib/components/GameCards.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
+    import BastaRoomDoor from '#lib/components/BastaRoomDoor.svelte';
     import { BASTA_ROOM, keyOf } from '#lib/oulipo/basta-rules.js';
-    import { SNEAK, isCode, normalizeCode } from '#lib/oulipo/sneak-rules.js';
+    import { SNEAK } from '#lib/oulipo/sneak-rules.js';
     import { post } from '#lib/api.js';
 
     let { data } = $props();
@@ -22,9 +25,7 @@
     /** What the server's error codes mean to a player. @type {Record<string, string>} */
     const ERROR_KEYS = {
         ai_ceiling: 'ai.resting',
-        too_many_starts: 'sneak.too_many',
         too_many_rooms: 'siege.too_many_rooms',
-        room_full: 'siege.room_full',
         no_room: 'sneak.no_room',
         too_many_attempts: 'siege.too_many_attempts'
     };
@@ -35,9 +36,8 @@
     // svelte-ignore state_referenced_locally
     let rooms = $state(data.rooms ?? []);
 
-    /** 'start', 'join', or the code of a room being left. */
+    /** The code of a room being left, or ''. */
     let busy = $state('');
-    let code = $state('');
     /** i18n key of the last message shown. */
     let notice = $state('');
     let copiedCode = $state('');
@@ -47,38 +47,7 @@
 
     /** @param {string} key */
     function noticeText(key) {
-        return fill($t(key), { n: key === 'sneak.too_many' ? SNEAK.startsPerDay : SNEAK.maxPlayers, code: copiedCode });
-    }
-
-    /** If a player pastes a full /basta/sala/CODE link into the box, pull out the five-letter code at once. */
-    function cleanPastedLink() {
-        if (/\/basta\/sala\//i.test(code)) code = normalizeCode(code);
-    }
-
-    async function start() {
-        busy = 'start';
-        notice = '';
-        const { ok, payload } = await post('/api/basta/room/start', {});
-        busy = '';
-        if (ok && payload?.code) goto(`/basta/sala/${payload.code}`);
-        else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
-    }
-
-    /** @param {SubmitEvent} event */
-    async function join(event) {
-        event.preventDefault();
-        const typed = normalizeCode(code);
-        if (!isCode(typed)) {
-            notice = 'sneak.no_room';
-            return;
-        }
-        code = typed;
-        busy = 'join';
-        notice = '';
-        const { ok, payload } = await post('/api/basta/room/join', { code: typed });
-        busy = '';
-        if (ok && payload?.code) goto(`/basta/sala/${payload.code}`);
-        else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
+        return fill($t(key), { n: SNEAK.maxPlayers, code: copiedCode });
     }
 
     /** @param {string} roomCode */
@@ -164,35 +133,9 @@
     {/if}
 
     <section class="glass-surface card">
-        <h2><GameIcon icon="basta" size={40} />{$t('sneak.start_title')}</h2>
-        <p class="note">{fill($t('basta.room_start_body'), { n: SNEAK.maxPlayers })}</p>
-        <p class="note">{$t('sneak.start_language')}</p>
-        <div class="row">
-            <button class="btn-primary big" type="button" onclick={start} disabled={busy !== ''}>
-                {busy === 'start' ? '…' : $t('siege.start')}
-            </button>
-        </div>
-    </section>
-
-    <section class="glass-surface card">
-        <h2><GameIcon icon="send" size={40} />{$t('sneak.join_title')}</h2>
-        <p class="note">{$t('sneak.join_body')}</p>
-        <form class="join" onsubmit={join}>
-            <input
-                class="code"
-                bind:value={code}
-                oninput={cleanPastedLink}
-                maxlength="160"
-                autocomplete="off"
-                autocapitalize="characters"
-                spellcheck="false"
-                placeholder="•••••"
-                aria-label={$t('siege.code_label')}
-            />
-            <button class="btn-primary big" type="submit" disabled={busy !== ''}>
-                {busy === 'join' ? '…' : $t('siege.join')}
-            </button>
-        </form>
+        <h2><GameIcon icon="send" size={40} />{$t('basta.with_friends')}</h2>
+        <p class="note">{$t('basta.with_friends_body')}</p>
+        <BastaRoomDoor notes />
     </section>
 
     <section class="glass-surface card rules">
@@ -268,37 +211,5 @@
         align-items: center;
         flex-wrap: wrap;
         gap: 0.45rem;
-    }
-    .join {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.6rem;
-        margin-top: 1rem;
-    }
-    /* The code is short and read out loud, but the field accepts a full pasted
-       /basta/sala/CODE URL too — cleanPastedLink snaps it right down to the five chars. */
-    .code {
-        flex: 1 1 10rem;
-        min-width: 0;
-        font-family: var(--font-display);
-        font-size: 1.6rem;
-        font-weight: 800;
-        letter-spacing: 0.35em;
-        text-transform: uppercase;
-        text-align: center;
-        padding: 0.6rem 0.4rem 0.6rem 0.75rem;
-        color: var(--text);
-        background: var(--surface);
-        border: 1.5px solid var(--border);
-        border-radius: 12px;
-    }
-    .code::placeholder {
-        color: var(--border);
-        letter-spacing: 0.2em;
-    }
-    .code:focus-visible {
-        outline: 3px solid var(--accent);
-        outline-offset: 1px;
-        border-color: var(--accent);
     }
 </style>

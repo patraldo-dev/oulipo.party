@@ -921,5 +921,6 @@
   "snowball.tally_one": "1 line · {n} {unit}",
   "snowball.unit_words_one": "word",
   "snowball.unit_letters_one": "letter",
-  "snowball.tally": "{lines} lines · {n} {unit}"
+  "snowball.tally": "{lines} lines · {n} {unit}",
+  "basta.door_yours": "Your rooms:"
 }
