@@ -10,7 +10,12 @@
      The room itself — its code, who is in it, who runs it — is as Sneakle's.
      The page asks after the room while another has it open; while its own
      player writes, the clock alone decides, and the page asks only now and
-     then, to learn of being taken out. -->
+     then, to learn of being taken out.
+
+     Leaving the room takes the player back to /basta, where the door to the
+     rooms stands in the header and the room they left is no longer a chip —
+     as Sneakle's and Siege's rooms take theirs back to their own pages. The
+     door's own page (/basta/sala) is for those who come to it by a link. -->
 <script>
     import { onMount, tick } from 'svelte';
     import { goto } from '$app/navigation';
@@ -366,7 +371,7 @@
         busy = 'act';
         const { ok, payload } = await call('leave', { code: CODE });
         busy = '';
-        if (ok) goto(HERE, { state: { left: true } });
+        if (ok) goto('/basta', { state: { left: true } });
         else notice = ERROR_KEYS[payload?.error] ?? 'duel.error';
     }
 
@@ -518,7 +523,7 @@
         <section class="glass-surface card center">
             <p class="lead">{$t(stage === 'error' ? failure : stage === 'removed' ? 'sneak.removed' : 'sneak.no_room')}</p>
             <div class="row">
-                <a class="btn-secondary" href={HERE}>{$t('sneak.join_title')}</a>
+                <a class="btn-secondary" href="/basta">{$t('basta.back_to_game')}</a>
             </div>
         </section>
     {:else if stage === 'join'}

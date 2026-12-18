@@ -26,6 +26,7 @@
      alone — and Gulliver sits at its table alone. -->
 <script>
     import { onMount, tick } from 'svelte';
+    import { page } from '$app/state';
     import { fill, t } from '#lib/i18n/index.js';
     import GameCards from '#lib/components/GameCards.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
@@ -46,6 +47,9 @@
 
     /** The loader's answer: one variant, one language, one day. */
     let { data } = $props();
+
+    /** Reached from a room the player has just left: the page says so, and the door in the header no longer holds that room. */
+    const justLeft = $derived(page.state?.left === true);
 
     // The loader's answer, read once to seed what the round keeps (the page
     // begins the round again whenever the variant, the language or the day
@@ -374,7 +378,7 @@
             <p class="tagline">{$t('basta.tagline')}</p>
         </div>
         <!-- The door to the rooms: a touch starts one, a code joins one, and the rooms this player is in are the way back. -->
-        <BastaRoomDoor rooms={initial.rooms} />
+        <BastaRoomDoor rooms={initial.rooms} news={justLeft ? 'siege.left' : ''} />
     </header>
 
     <!-- The second wall: the variants of the game, this page's own lit. -->

@@ -7,7 +7,6 @@
      in the header of /basta, a touch away. The rooms' rounds are their own:
      the day's round stays on /basta. -->
 <script>
-    import { page } from '$app/state';
     import { fill, t } from '#lib/i18n/index.js';
     import GameCards from '#lib/components/GameCards.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
@@ -41,9 +40,6 @@
     /** i18n key of the last message shown. */
     let notice = $state('');
     let copiedCode = $state('');
-
-    /** The door is reached from a room the player has just left. */
-    const justLeft = $derived(page.state?.left === true);
 
     /** @param {string} key */
     function noticeText(key) {
@@ -92,10 +88,8 @@
         </div>
     </header>
 
-    {#if notice || justLeft}
-        <p class="notice" class:news={NEWS.has(notice) || (justLeft && !notice)} aria-live="polite">
-            {notice ? noticeText(notice) : $t('siege.left')}
-        </p>
+    {#if notice}
+        <p class="notice" class:news={NEWS.has(notice)} aria-live="polite">{noticeText(notice)}</p>
     {/if}
 
     {#if rooms.length > 0}

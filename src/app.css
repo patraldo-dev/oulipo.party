@@ -3503,6 +3503,10 @@ html[data-theme='dark'] .slip-hit {
   color: var(--miss);
   text-align: right;
 }
+/* News of the door itself — a room the player has just left — is said in the page's own colour, not a miss's. */
+.room-door-notice.good {
+  color: var(--text);
+}
 .room-door-yours {
   margin: 0;
   display: flex;

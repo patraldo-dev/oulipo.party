@@ -4,7 +4,9 @@
      It stands in the header of /basta (compact), where a card at the foot of
      the page used to open another page only to be pressed again, and on
      /basta/sala itself (notes), where each act says under it what it gives.
-     `rooms` are the rooms the player is already in, shown as the way back. -->
+     `rooms` are the rooms the player is already in, shown as the way back;
+     `news` is a key of something the door itself has to say — a room the
+     player has just left — said under it in the page's own colour. -->
 <script>
     import { goto } from '$app/navigation';
     import { fill, t } from '#lib/i18n/index.js';
@@ -14,10 +16,11 @@
     /**
      * @type {{
      *   rooms?: import('#lib/oulipo/types.js').BastaRoomRow[],
-     *   notes?: boolean
+     *   notes?: boolean,
+     *   news?: string
      * }}
      */
-    let { rooms = [], notes = false } = $props();
+    let { rooms = [], notes = false, news = '' } = $props();
 
     /** 'start', 'join', or ''. */
     let busy = $state('');
@@ -108,8 +111,9 @@
             {/if}
         </div>
     </div>
-    {#if notice}
-        <p class="room-door-notice" role="alert">{noticeText(notice)}</p>
+    {#if notice || news}
+        <!-- A refusal in the colour of a miss; news of the door itself (a room just left) in the page's own colour. -->
+        <p class="room-door-notice" class:good={!notice && Boolean(news)} role={notice ? 'alert' : 'status'}>{notice ? noticeText(notice) : $t(news)}</p>
     {/if}
     {#if rooms.length > 0}
         <p class="room-door-yours">
