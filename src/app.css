@@ -17,6 +17,13 @@
   --signature: #121212;
   --radius: 10px;
   --radius-lg: 20px;
+  /* The air a box of a game's column keeps around its own, and the step from
+     one box to the next under it. Every box takes both from here — the cards,
+     a result, the day's table, the word to guests — so that what they hold
+     stands on one inner edge, on every screen. */
+  --box-air-y: 1.6rem;
+  --box-air-x: 1.75rem;
+  --box-step: 1.25rem;
   --font-body: 'Libre Franklin', 'Helvetica Neue', Arial, sans-serif;
   --font-display: 'Libre Franklin', 'Helvetica Neue', Arial, sans-serif;
   --font-heading: 'Libre Franklin', 'Helvetica Neue', Arial, sans-serif;
@@ -452,12 +459,12 @@ html[data-theme='dark'] .game-page {
   margin: 1.75rem 0 0.25rem;
 }
 .game-page .card {
-  padding: 1.6rem 1.75rem;
-  margin-bottom: 1.1rem;
+  padding: var(--box-air-y) var(--box-air-x);
+  margin-bottom: var(--box-step);
 }
 .game-page .card.center {
   text-align: center;
-  padding: 2.25rem 1.75rem;
+  padding: 2.25rem var(--box-air-x);
 }
 .game-page .invite {
   background: var(--surface-raised);
@@ -666,6 +673,13 @@ html[data-theme='dark'] .game-page {
 .game-page .row .count,
 .game-page .tools .count {
   margin-top: 0;
+}
+/* A small button is small whichever skin it wears: the two of a pair — a room
+   to open and its code to copy, an account to make and a way in — stand one
+   height (the second keeps its 1.5px of border, so its air is the thinner). */
+.game-page .btn-primary.small {
+  padding: 0.545rem 1rem;
+  font-size: 0.88rem;
 }
 .game-page .btn-secondary.small {
   padding: 0.45rem 1rem;
@@ -1407,6 +1421,10 @@ html[data-theme='dark'] .game-page {
   color: var(--duel);
 }
 @media (max-width: 520px) {
+  :root {
+    --box-air-y: 1.35rem;
+    --box-air-x: 1.2rem;
+  }
   .game-page {
     padding-top: 1.5rem;
   }
@@ -1420,9 +1438,6 @@ html[data-theme='dark'] .game-page {
   .game-page .tiles.three {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.5rem;
-  }
-  .game-page .card {
-    padding: 1.35rem 1.2rem;
   }
   .game-page .board li {
     grid-template-columns: 1.9rem 1fr auto;
@@ -1835,7 +1850,7 @@ html[data-theme='dark'] .paper-notice.news {
 .signin-prompt,
 .guest-nudge {
   margin-top: 1.1rem;
-  padding: 1.15rem 1.35rem;
+  padding: var(--box-air-y) var(--box-air-x);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1849,7 +1864,7 @@ html[data-theme='dark'] .paper-notice.news {
   border: 1px solid rgba(76, 125, 214, 0.25);
 }
 .game-page .guest-nudge {
-  margin-bottom: 1.25rem;
+  margin-bottom: var(--box-step);
 }
 .signin-prompt p,
 .guest-nudge p {
@@ -1874,7 +1889,7 @@ html[data-theme='dark'] .paper-notice.news {
 
 .smuggle-reveal {
   display: grid;
-  gap: 1.2rem;
+  gap: var(--box-step);
 }
 .reveal-hero h1 {
   font-family: var(--font-display);
@@ -1892,9 +1907,11 @@ html[data-theme='dark'] .reveal-hero h1.clean {
   color: #89cbb9;
 }
 
+/* The quote stands in the column among the cards: its words on their inner
+   edge, its air the measure's less the bar. */
 .gulliver-note {
   margin: 0;
-  padding: 0.9rem 1.2rem;
+  padding: 0.9rem var(--box-air-x) 0.9rem calc(var(--box-air-x) - 3px);
   border-left: 4px solid var(--sky);
   background: var(--sky-soft);
   border-radius: 0 var(--radius) var(--radius) 0;
@@ -1915,7 +1932,7 @@ html[data-theme='dark'] .reveal-hero h1.clean {
 }
 
 .reveal-card {
-  padding: 1.5rem 1.6rem;
+  padding: var(--box-air-y) var(--box-air-x);
 }
 .reveal-prompt {
   margin: 0 0 1rem;
@@ -2010,6 +2027,8 @@ html[data-theme='dark'] .swatch.sm-decoy {
   font-weight: 600;
   color: var(--text-dim);
 }
+/* The buttons of a box open under one rule, the box's own; a list above
+   closes without one, or the two would stand with nothing between them. */
 .reveal-actions {
   display: flex;
   align-items: center;
@@ -2034,7 +2053,7 @@ html[data-theme='dark'] .swatch.sm-decoy {
 }
 
 .gulliver-drawer {
-  padding: 1.1rem 1.4rem;
+  padding: var(--box-air-y) var(--box-air-x);
 }
 .gulliver-drawer summary {
   font-family: var(--font-heading);
@@ -2067,7 +2086,7 @@ html[data-theme='dark'] .swatch.sm-decoy {
 /* ── Smuggle board ────────────────────────────────────────────────────── */
 
 .board-card {
-  padding: 1.45rem 1.6rem;
+  padding: var(--box-air-y) var(--box-air-x);
 }
 .board-card h2 {
   display: flex;
@@ -2512,10 +2531,6 @@ html[data-theme='dark'] .quiet-game.vanish {
     justify-content: space-between;
     margin-left: 0;
   }
-  .reveal-card,
-  .board-card {
-    padding: 1.25rem 1.15rem;
-  }
   /* Cards on one line, each standing its icon over its name. The carousel's
      lead is narrower here, for a finger: the third card shows only its edge,
      which says so. */
@@ -2871,9 +2886,6 @@ html[data-theme='dark'] .slip-hit {
   border: 1px solid rgba(199, 79, 71, 0.3);
 }
 
-.vanish-done {
-  margin-bottom: 1.5rem;
-}
 .vanish-done-head {
   display: flex;
   align-items: center;
@@ -3277,9 +3289,6 @@ html[data-theme='dark'] .slip-hit {
   border: 1px solid rgba(199, 79, 71, 0.3);
 }
 
-.snowball-done {
-  margin-bottom: 1.5rem;
-}
 .snowball-done-head {
   display: flex;
   align-items: center;
@@ -3344,7 +3353,6 @@ html[data-theme='dark'] .slip-hit {
 .snowball-prose {
   padding: 1rem 0 1.25rem;
   border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
   margin-bottom: 1.15rem;
 }
 .snowball-prose-line {
@@ -3757,9 +3765,6 @@ html[data-theme='dark'] .slip-hit {
 }
 
 /* The closed round: what stood, what Gulliver and the table wrote, the points. */
-.basta-result {
-  margin-bottom: 1.5rem;
-}
 .basta-result-head {
   display: flex;
   align-items: center;
@@ -3783,7 +3788,6 @@ html[data-theme='dark'] .slip-hit {
   margin: 0 0 1.15rem;
   padding: 0.25rem 0;
   border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
 }
 .basta-lines li {
   display: grid;
@@ -4102,4 +4106,46 @@ html[data-theme='dark'] .vanish-tile.missed,
 html[data-theme='dark'] .vsq.missed {
   background: #5b2926;
   color: #fcdbd8;
+}
+
+/* ── Narrow screens: the buttons of a box ─────────────────────────────── */
+
+@media (max-width: 700px) {
+  /* Three buttons of a result do not sit on one row here, and left to wrap
+     each kept the width of its own words — three edges on the right where the
+     box has one. Now every button is a row of its own, as wide as the box's
+     inner edge, and a line of words that follows stands under them. */
+  div.reveal-actions > button,
+  div.reveal-actions > .share-discord,
+  .guest-nudge .signin-links > a,
+  .guest-nudge .signin-links > button {
+    flex: 1 1 100%;
+  }
+  /* The Discord button comes in a wrapper that holds what it answers; the
+     wrapper takes the row and gives it to the button. */
+  div.reveal-actions > .share-discord {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  div.reveal-actions > .share-discord > button {
+    flex: 1 1 auto;
+  }
+  /* The buttons of a nudge stand on rows of their own, as wide as the nudge. */
+  .guest-nudge .signin-links {
+    flex: 1 1 100%;
+    gap: 0.75rem;
+  }
+  /* And a button to be touched takes the height of one, small or not, so that
+     the column of the result and the column of the nudge are one column. */
+  .game-page .reveal-actions button.small,
+  .reveal-card .reveal-actions button.small,
+  .game-page .guest-nudge .signin-links .small {
+    padding: 0.8rem 1rem;
+    font-size: 1rem;
+  }
+  .game-page .reveal-actions .btn-secondary.small,
+  .reveal-card .reveal-actions .btn-secondary.small,
+  .game-page .guest-nudge .signin-links .btn-secondary.small {
+    padding: 0.75rem 1rem;
+  }
 }
