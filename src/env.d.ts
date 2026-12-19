@@ -12,6 +12,8 @@ declare global {
 			DISCORD_CLIENT_SECRET?: string;
 			/** The webhook of the site's Discord channel. "Share to Discord" is offered only where it is set. */
 			DISCORD_SHARE_WEBHOOK?: string;
+			/** The mail address reports are sent to: the person's own, written nowhere else. "Report" is offered only where it is set. */
+			REPORT_TO?: string;
 			/** The voice of the rooms, carried by Cloudflare's Realtime SFU: offered only where its app and its secret are both set. */
 			REALTIME_SFU_APP_ID?: string;
 			REALTIME_SFU_BEARER_TOKEN?: string;

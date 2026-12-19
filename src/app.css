@@ -1819,6 +1819,12 @@ html[data-theme='dark'] .word-tally.over {
   opacity: 0.45;
   cursor: not-allowed;
 }
+/* While the help card is open (HelpPopover.svelte) the chat of a room steps
+   down: the card lives in the header's own layer, and on a telephone the
+   chat's tab, fixed at the foot, would cover the card's last touch. */
+html.help-open .room-chat {
+  z-index: 5;
+}
 
 .paper-send {
   display: inline-flex;

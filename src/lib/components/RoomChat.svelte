@@ -7,8 +7,9 @@
      is no longer in the room. -->
 <script>
     import { onMount, tick } from 'svelte';
-    import { t } from '#lib/i18n/index.js';
+    import { fill, t } from '#lib/i18n/index.js';
     import { post } from '#lib/api.js';
+    import { reportMessage, reportable } from '#lib/report.svelte.js';
     import { CHAT } from '#lib/oulipo/chat-rules.js';
     import { ring } from '#lib/sound.js';
     import GameIcon from './GameIcon.svelte';
@@ -28,6 +29,8 @@
     let notice = $state('');
     /** True once the room has said this player is not in it. */
     let gone = $state(false);
+    /** Whether a line of somebody else may be reported: only on a Worker that holds the address reports go to. */
+    const tell = $derived(reportable());
     /** The panel's lines, to keep the newest in view. @type {HTMLElement | null} */
     let lines = $state(null);
 
@@ -175,7 +178,12 @@
                         <p class="chat-line" class:mine={one.mine}>
                             <span class="who">
                                 <span>{one.name}{#if one.mine}<small> · {$t('duel.you')}</small>{/if}</span>
-                                <time datetime={one.at}>{clock(one.at)}</time>
+                                <span class="when">
+                                    <time datetime={one.at}>{clock(one.at)}</time>
+                                    {#if tell && !one.mine}
+                                        <button class="text-link report-touch" type="button" onclick={() => reportMessage(code, one)} aria-label={fill($t('report.message_named'), { name: one.name })}>{$t('report.touch')}</button>
+                                    {/if}
+                                </span>
                             </span>
                             {one.text}
                         </p>
@@ -332,6 +340,32 @@
         font-size: 0.76rem;
         font-weight: 700;
         opacity: 0.8;
+    }
+    .when {
+        display: flex;
+        align-items: baseline;
+        gap: 0.5rem;
+        white-space: nowrap;
+    }
+    /* The touch that reports a line stands by its hour: it shows under the pointer, or to whoever reaches it by keyboard, and always where nothing hovers. */
+    .report-touch {
+        padding: 0;
+        font-size: inherit;
+        font-weight: inherit;
+        opacity: 0;
+        transition:
+            opacity 0.16s ease,
+            color 0.15s,
+            text-decoration-color 0.15s;
+    }
+    .chat-line:hover .report-touch,
+    .report-touch:focus-visible {
+        opacity: 1;
+    }
+    @media (hover: none) {
+        .report-touch {
+            opacity: 1;
+        }
     }
     .chat-notice {
         margin: 0.35rem 0.9rem 0;

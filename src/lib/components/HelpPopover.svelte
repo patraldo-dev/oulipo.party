@@ -3,7 +3,9 @@
      the rules and gameplay for whichever game the reader is currently on
      (Smuggle on /, Duel on /duel, Siege on /siege, the room game on
      /sneakle, Basta and each of its variants under /basta, Snowball under
-     /snowball, Miroir under /miroir). Supports both
+     /snowball, Miroir under /miroir). At the foot of the card, where the
+     Worker holds the address reports go to, a box to report something
+     (src/lib/report.svelte.js). Supports both
      gentle mouse hover on desktop and click-to-pin everywhere, with Escape
      and outside-click dismissal. -->
 <script>
@@ -14,9 +16,17 @@
     import { SMUGGLE } from '#lib/oulipo/smuggle-rules.js';
     import { SNOWBALL } from '#lib/oulipo/snowball-rules.js';
     import { VANISH } from '#lib/oulipo/vanish-rules.js';
+    import { REPORT } from '#lib/oulipo/report-rules.js';
+    import { reportOther, reportable } from '#lib/report.svelte.js';
 
     let pinned = $state(false);
     let hovered = $state(false);
+    /** What is written in the box that reports something. */
+    let note = $state('');
+    /** True while a report is on its way. */
+    let sending = $state(false);
+    /** Whether the card offers to report: only on a Worker that holds the address reports go to. */
+    const tell = $derived(reportable());
     /** @type {HTMLElement | null} */
     let root = $state(null);
     /** @type {number | undefined} */
@@ -89,10 +99,30 @@
         if (!root.contains(/** @type {Node} */ (event.target))) close();
     }
 
+    /** Send what is written as a report; the page's foot says whether it went, and what went is cleared. @param {SubmitEvent & { currentTarget: EventTarget & HTMLFormElement }} event */
+    async function sendReport(event) {
+        event.preventDefault();
+        if (sending || !note.trim()) return;
+        sending = true;
+        try {
+            if (await reportOther(note)) note = '';
+        } finally {
+            sending = false;
+        }
+    }
+
     // Navigating to another game closes a pinned card cleanly.
     $effect(() => {
         void page.url.pathname;
         close();
+    });
+
+    // While the card is open it stands above the chat of a room: the card lives
+    // in the header's own layer, and on a telephone the chat's tab, fixed at
+    // the foot, would cover the card's last touch (app.css, html.help-open).
+    $effect(() => {
+        document.documentElement.classList.toggle('help-open', open);
+        return () => document.documentElement.classList.remove('help-open');
     });
 </script>
 
@@ -113,7 +143,7 @@
     </button>
 
     {#if open}
-        <div class="help-panel glass-surface" role="dialog" aria-label={$t('help.button')}>
+        <div class="help-panel glass-surface" role="dialog" aria-label={$t('help.button')} onfocusin={() => (pinned = true)}>
             <div class="help-head">
                 <h2>
                     {#if mode === 'duel'}
@@ -213,6 +243,13 @@
                     <li><span class="step s3">3</span><p>{fill($t('smuggle.rule_3'), { n: SMUGGLE.wordCount })}</p></li>
                 </ol>
                 <p class="help-note">{$t('smuggle.rule_note')}</p>
+            {/if}
+            {#if tell}
+                <form class="help-report" onsubmit={sendReport}>
+                    <p class="help-note">{$t('report.help_line')}</p>
+                    <textarea bind:value={note} rows="3" maxlength={REPORT.noteChars} placeholder={$t('report.placeholder')} aria-label={$t('report.help_title')}></textarea>
+                    <button class="btn-secondary small" type="submit" disabled={sending || note.trim() === ''}>{$t('report.send')}</button>
+                </form>
             {/if}
         </div>
     {/if}
@@ -354,6 +391,30 @@
         color: var(--text-muted);
         font-size: 0.82rem;
         line-height: 1.45;
+    }
+    /* The box that reports something: a note and a touch, at the foot of every card. */
+    .help-report {
+        display: grid;
+        gap: 0.5rem;
+    }
+    .help-report textarea {
+        width: 100%;
+        padding: 0.55rem 0.7rem;
+        border: 1.5px solid var(--border);
+        border-radius: 12px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        font-size: 0.9rem;
+        line-height: 1.45;
+        resize: vertical;
+    }
+    .help-report textarea:focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 1px;
+    }
+    .help-report button {
+        justify-self: end;
     }
     @keyframes help-emerge {
         from {

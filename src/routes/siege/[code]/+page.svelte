@@ -21,6 +21,7 @@
     import { pieceView, savedPiece } from '#lib/piece.js';
     import { newlyLocked, nothingLocked } from '#lib/announce.js';
     import { toast } from '#lib/toasts.js';
+    import { reportPlayer, reportable } from '#lib/report.svelte.js';
 	import { suspiciousWords } from '#lib/spell.js';
 
     /** @typedef {import('#lib/oulipo/types.js').SiegeView} SiegeView */
@@ -44,6 +45,9 @@
     };
 
     const CODE = normalizeCode(start.code);
+
+    /** Whether a player of the room may be reported: only on a Worker that holds the address reports go to. */
+    const tell = $derived(reportable());
     const HERE = `/siege/${CODE}`;
     const LOGIN = `/sign-in?redirect=${encodeURIComponent(HERE)}`;
     const SIGNUP = `/sign-up?redirect=${encodeURIComponent(HERE)}`;
@@ -492,6 +496,9 @@
                             <span class="name">
                                 {player.name}
                                 {#if player.mine}<small> · {$t('duel.you')}</small>{/if}
+                                {#if tell && !player.mine}
+                                    <button class="text-link report-touch" type="button" onclick={() => reportPlayer(player)} aria-label={fill($t('report.player_named'), { name: player.name })}> · {$t('report.touch')}</button>
+                                {/if}
                             </span>
                             <span class="state">{player.locked ? $t('siege.locked_in') : $t('siege.still_writing')}</span>
                         </li>
@@ -706,6 +713,12 @@
     }
     .players li.locked .state {
         color: var(--hit);
+    }
+    /* The touch that reports a player: a small word after their name, in the ink of what is quiet. */
+    .players .report-touch {
+        padding: 0 0.1rem;
+        font-size: 0.8rem;
+        font-weight: 600;
     }
 
     /* A centred card that holds the rules keeps them left-aligned inside. */

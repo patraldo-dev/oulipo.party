@@ -2,9 +2,11 @@
      Everyone in a room, in the order they entered it: a pip, the name they
      go by, and what they are doing in the round. Whoever runs the room may
      act on any other from their row: hand the room to them, or take them out.
-     The rooms of Sneakle and of Basta show the same list. -->
+     Anybody may report any other from their row, whoever runs the room among
+     them. The rooms of Sneakle and of Basta show the same list. -->
 <script>
     import { fill, t } from '#lib/i18n/index.js';
+    import { reportPlayer, reportable } from '#lib/report.svelte.js';
 
     /** One member of the room as the list shows them: `state` is said in words, and empty where nothing is to say. */
     /** @typedef {{ userId: string, name: string, host: boolean, mine: boolean, here: boolean, state: string, locked?: boolean, done?: boolean }} RoomMember */
@@ -16,6 +18,9 @@
      * @type {{ members: RoomMember[], runs: boolean, busy?: string, label?: string, onhand?: (who: Who) => void, onkick?: (who: Who) => void }}
      */
     let { members, runs, busy = '', label = 'sneak.players', onhand, onkick } = $props();
+
+    /** Whether a player may be reported: only on a Worker that holds the address reports go to. */
+    const tell = $derived(reportable());
 </script>
 
 {#if members.length}
@@ -27,6 +32,9 @@
                     {member.name}
                     {#if member.mine}<small> · {$t('duel.you')}</small>{/if}
                     {#if member.host}<small class="runs"> · {$t('sneak.runs')}</small>{/if}
+                    {#if tell && !member.mine}
+                        <button class="text-link report-touch" type="button" onclick={() => reportPlayer(member)} aria-label={fill($t('report.player_named'), { name: member.name })}> · {$t('report.touch')}</button>
+                    {/if}
                 </span>
                 <span class="state">{member.state}</span>
                 {#if runs && !member.mine}
@@ -103,6 +111,12 @@
     .players .runs {
         color: var(--accent);
         font-weight: 700;
+    }
+    /* The touch that reports a player: a small word after their name, in the ink of what is quiet. */
+    .players .report-touch {
+        padding: 0 0.1rem;
+        font-size: 0.8rem;
+        font-weight: 600;
     }
     .pip {
         width: 0.7rem;

@@ -25,6 +25,7 @@
             <li>{@html $t('legal.privacy.li2d')}</li>
             <li>{@html $t('legal.privacy.li2e')}</li>
             <li>{@html $t('legal.privacy.li2f')}</li>
+            <li>{@html $t('legal.privacy.li2g')}</li>
         </ul>
     </section>
     <section>
