@@ -47,8 +47,8 @@
 	"vars": {
 		"BETTER_AUTH_URL": "https://oulipo.party",
 		// What Gulliver may write in a day, in Workers AI Neurons
-		// (src/lib/server/budget.js): about 5 cents past the day's free allowance.
-		"AI_DAILY_CEILING": "15000",
+		// (src/lib/server/budget.js): about 17 cents past the day's free allowance.
+		"AI_DAILY_CEILING": "25000",
 		"EMAIL_FROM": "oulipo.party <noreply@oulipo.party>",
 		// A provider is offered only when its id and its secret are both set
 		// (the secrets are set apart, see the note above). Google and Discord
@@ -82,7 +82,7 @@
 			"send_email": [{ "name": "EMAIL" }],
 			"vars": {
 				"BETTER_AUTH_URL": "https://staging.oulipo.party",
-				"AI_DAILY_CEILING": "15000",
+				"AI_DAILY_CEILING": "25000",
 				"EMAIL_FROM": "oulipo.party (staging) <staging@oulipo.party>",
 				"GOOGLE_CLIENT_ID": "186062141805-lf9fif4ktut2f4go8d0s3sbl5u64gcfu.apps.googleusercontent.com",
 				"GITHUB_CLIENT_ID": "Ov23liTQGQ6p1K2KnSyF",

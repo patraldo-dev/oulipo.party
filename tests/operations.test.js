@@ -27,7 +27,7 @@ const EN_DRAFT =
 
 describe('budget: daily Neuron ceiling', () => {
     it('reads a positive setting and falls back to DEFAULT_CEILING otherwise', () => {
-        assert.equal(DEFAULT_CEILING, 15000);
+        assert.equal(DEFAULT_CEILING, 25000);
         assert.equal(ceilingFrom('100000'), 100000);
         assert.equal(ceilingFrom('12345.6'), 12346);
         assert.equal(ceilingFrom('0'), DEFAULT_CEILING);

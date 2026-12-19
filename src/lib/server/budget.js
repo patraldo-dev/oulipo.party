@@ -37,7 +37,7 @@ const SCAN = Object.freeze({
 });
 
 /** Neurons Gulliver may write in a day unless the Worker's settings say otherwise. */
-export const DEFAULT_CEILING = 15000;
+export const DEFAULT_CEILING = 25000;
 
 /**
  * What a call will cost, in Neurons. Calls of a kind cost much the same
