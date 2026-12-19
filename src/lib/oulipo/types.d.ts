@@ -685,6 +685,108 @@ export interface MiroirEntryView {
     choice: '' | 'mine' | 'gulliver';
 }
 
+// ── Miroir in a room ───────────────────────────────────────────────────
+
+/** A phase of a round of Miroir in a room. */
+export type MiroirRoomPhase = 'writing' | 'assembling' | 'voting' | 'done';
+
+/** A player of the room as the round sees them. */
+export interface MiroirRoomPlayer {
+    userId: string;
+    name: string;
+    mine: boolean;
+    here: boolean;
+    /** They sent their three lines — or their poem, or their vote — for the phase the round is in; `wrote`, `made` and `voted` each hold once they are done. */
+    wrote: boolean;
+    made: boolean;
+    voted: boolean;
+}
+
+/** A line of the round's pool, in the order the pool is shown. */
+export interface MiroirRoomLineView {
+    id: number;
+    text: string;
+    mine: boolean;
+    /** Who wrote it: from the voting on, and never while the poems are being made. */
+    by: string | null;
+}
+
+/** A poem of the round: six places of the pool as it is shown. */
+export interface MiroirRoomPoemView {
+    id: string;
+    mine: boolean;
+    by: string;
+    places: number[];
+}
+
+/** A vote of the round, as it is read once the round is over. */
+export interface MiroirRoomVoteView {
+    voter: string;
+    poem: string | null;
+    line: string | null;
+    /** The poem and the line as they are kept, to count a vote to one of them. */
+    poemId: string | null;
+    lineId: number | null;
+}
+
+/** A round of Miroir in a room, as one player sees it. */
+export interface MiroirRoomRoundView {
+    id: string;
+    no: number;
+    day: string;
+    /** `count`, `first` or `lipogram`. */
+    mirror: string;
+    terms: { first: string; forbidden: string };
+    phase: MiroirRoomPhase;
+    players: MiroirRoomPlayer[];
+    /** This player's own: their three lines as they sent them (null in a place not written), their poem, their vote. */
+    mine: { lines: (string | null)[]; poem: number[] | null; votes: { poem: string | null; line: number | null } };
+    /** The pool, from the assembling on; empty while the lines are being written. */
+    pool: MiroirRoomLineView[];
+    /** Every poem, from the voting on. */
+    poems: MiroirRoomPoemView[];
+    /** Every vote, once the round is over. */
+    votes: MiroirRoomVoteView[];
+    /** The points of the round, most first, once it is over: of everyone who played and whoever is in the room, with nothing where nothing was given. */
+    points: { userId: string; name: string; mine: boolean; points: number }[];
+    /** Those who took the round, once it is over: none when no point was given. */
+    leaders: string[];
+    /** Gulliver brought his lines to this round. */
+    his: boolean;
+}
+
+/** A room of Miroir as one player sees it. */
+export interface MiroirRoomView {
+    code: string;
+    locale: Lang;
+    date: string;
+    /** The room's latest round's phase, or `idle` when it has none. */
+    status: 'idle' | MiroirRoomPhase;
+    now: number;
+    members: { userId: string; name: string; host: boolean; mine: boolean; here: boolean }[];
+    /** This player runs the room. */
+    host: boolean;
+    canTakeHost: boolean;
+    /** A round may be opened now, by this player. */
+    canOpen: boolean;
+    /** This player runs the room, and the round is under way: they may close its phase. */
+    canClose: boolean;
+    nextWhy: '' | 'alone' | 'limit';
+    round: MiroirRoomRoundView | null;
+    /** The room's points of the day, most first — and among equals in points, whoever took more rounds first: the players', and Gulliver's. */
+    tally: { userId: string; name: string; mine: boolean; points: number; rounds: number }[];
+    /** The day's rounds before the latest one, with who took each. */
+    earlier: { no: number; mirror: string; leaders: string[]; points: number }[];
+}
+
+/** A room of Miroir the player is in, for the door: how its latest round stands. */
+export interface MiroirRoomRow {
+    code: string;
+    locale: Lang;
+    members: number;
+    status: 'idle' | MiroirRoomPhase;
+}
+
 // ── Basta ──────────────────────────────────────────────────────────────
 
 /** One line of a closed Basta sheet: the answer, the verdict on it, and its points. */

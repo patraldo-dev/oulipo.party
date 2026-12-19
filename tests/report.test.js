@@ -79,11 +79,13 @@ describe('the rules of a report', () => {
     it('know the room a page is the page of, and that any other page is none', () => {
         assert.deepEqual(roomOfPath('/sneakle/ABCDE'), { game: 'sneak', code: 'ABCDE' });
         assert.deepEqual(roomOfPath('/basta/sala/FGHJK'), { game: 'basta', code: 'FGHJK' });
+        assert.deepEqual(roomOfPath('/miroir/sala/STVWX'), { game: 'miroir', code: 'STVWX' });
         assert.deepEqual(roomOfPath('/siege/MNPQR'), { game: 'siege', code: 'MNPQR' });
         assert.deepEqual(roomOfPath('/siege/MNPQR/2026-11-19'), { game: 'siege', code: 'MNPQR' }, 'an earlier day of a siege room is still the room');
-        for (const path of ['/', '/sneakle', '/basta/sala', '/basta', '/duel', '/miroir', '', null, undefined, '/sneakle/ABCDE/more']) assert.equal(roomOfPath(/** @type {string} */ (path)), null, String(path));
+        for (const path of ['/', '/sneakle', '/basta/sala', '/miroir/sala', '/basta', '/duel', '/miroir', '', null, undefined, '/sneakle/ABCDE/more']) assert.equal(roomOfPath(/** @type {string} */ (path)), null, String(path));
         assert.equal(roomPath('sneak', 'ABCDE'), '/sneakle/ABCDE');
         assert.equal(roomPath('basta', 'FGHJK'), '/basta/sala/FGHJK');
+        assert.equal(roomPath('miroir', 'STVWX'), '/miroir/sala/STVWX');
         assert.equal(roomPath('siege', 'MNPQR'), '/siege/MNPQR');
     });
 

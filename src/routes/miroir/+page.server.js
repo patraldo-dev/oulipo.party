@@ -1,10 +1,13 @@
-// /miroir — pure-D1 load for Miroir (zero AI calls): the day's pools that are
+// /miroir — pure-D1 load for Miroir (zero AI calls): the rooms of Miroir the
+// player is in (for the door in the header), the day's pools that are
 // already written, in the order they are shown; the player's poems of the day
 // (member or anonymous guest); and, for each mirror whose poem is sent,
 // Gulliver's poem, which is not sent before. A pool that is not written yet is
-// asked for from the page (POST /api/miroir/prepare).
+// asked for from the page (POST /api/miroir/prepare). The rooms of Miroir the
+// player is in are read too, for the door in the header.
 import { MIRRORS } from '#lib/oulipo/miroir-rules.js';
 import { readGuestId } from '#lib/server/guest.js';
+import { listRooms } from '#lib/server/miroir-room.js';
 import { gulliversPoem, miroirDay, poolView, readMiroirEntries, readMiroirPools } from '#lib/server/miroir.js';
 
 /** @type {import('./$types').PageServerLoad} */
@@ -21,6 +24,8 @@ export async function load({ locals, cookies, url }) {
     let entries = [];
     /** @type {Record<string, import('#lib/oulipo/types.js').MiroirPoemView>} */
     let gulliver = {};
+    /** @type {import('#lib/oulipo/types.js').MiroirRoomRow[]} */
+    let rooms = [];
 
     try {
         const rows = await readMiroirPools(locals.db, day, locale);
@@ -33,6 +38,8 @@ export async function load({ locals, cookies, url }) {
             for (const one of entries) {
                 if (rows[one.mirror]) gulliver[one.mirror] = gulliversPoem(rows[one.mirror]);
             }
+            // The way back to a room at a touch: the rooms this player is in.
+            rooms = await listRooms(locals.db, activeId, day);
         }
     } catch (error) {
         console.error('[miroir] load failed:', error instanceof Error ? error.message : error);
@@ -45,6 +52,7 @@ export async function load({ locals, cookies, url }) {
         open,
         pools,
         entries,
-        gulliver
+        gulliver,
+        rooms
     };
 }

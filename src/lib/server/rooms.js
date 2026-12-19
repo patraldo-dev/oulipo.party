@@ -20,7 +20,7 @@ import { guestLabel, overAddressLimit } from './guest.js';
 import { DuelError } from './oulipo-duel.js';
 
 /** The games that have rooms. */
-export const GAMES = Object.freeze({ sneak: 'sneak', basta: 'basta' });
+export const GAMES = Object.freeze({ sneak: 'sneak', basta: 'basta', miroir: 'miroir' });
 /** @typedef {(typeof GAMES)[keyof typeof GAMES]} Game */
 
 /** @param {unknown} error */

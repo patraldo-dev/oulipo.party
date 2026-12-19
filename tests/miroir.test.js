@@ -840,8 +840,8 @@ describe('miroir: a guest’s poems come to their account', () => {
 });
 
 describe('miroir: the routes and the table', () => {
-    it('the routes of Miroir are four: prepare, submit, again, keep', () => {
-        assert.deepEqual(readdirSync(new URL('../src/routes/api/miroir', import.meta.url)).sort(), ['again', 'keep', 'prepare', 'submit']);
+    it('the routes of the day’s Miroir are four — prepare, submit, again, keep — and beside them stand the room’s (tests/miroir-room.test.js)', () => {
+        assert.deepEqual(readdirSync(new URL('../src/routes/api/miroir', import.meta.url)).sort(), ['again', 'keep', 'prepare', 'room', 'submit']);
         for (const route of ['again', 'keep', 'prepare', 'submit']) assert.ok(readdirSync(new URL(`../src/routes/api/miroir/${route}`, import.meta.url)).includes('+server.js'));
     });
 

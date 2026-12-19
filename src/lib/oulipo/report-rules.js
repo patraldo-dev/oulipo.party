@@ -29,13 +29,13 @@ export function isReportKind(value) {
 }
 
 /** The games that have rooms, as the database keeps them and as they are named. */
-export const ROOM_GAMES = Object.freeze({ sneak: 'Sneakle', basta: 'Basta', siege: 'Siege' });
+export const ROOM_GAMES = Object.freeze({ sneak: 'Sneakle', basta: 'Basta', siege: 'Siege', miroir: 'Miroir' });
 /** @typedef {keyof typeof ROOM_GAMES} RoomGame */
 
 /**
  * The room a page is the page of — its game and its code — or null anywhere
- * else: /sneakle/ABCDE is Sneakle's, /basta/sala/ABCDE Basta's, /siege/ABCDE
- * Siege's (an earlier day of a siege room is still that room).
+ * else: /sneakle/ABCDE is Sneakle's, /basta/sala/ABCDE Basta's, /miroir/sala/ABCDE
+ * Miroir's, /siege/ABCDE Siege's (an earlier day of a siege room is still that room).
  * @param {string} pathname
  * @returns {{ game: RoomGame, code: string } | null}
  */
@@ -43,13 +43,14 @@ export function roomOfPath(pathname) {
     const [head, second, third] = String(pathname ?? '').split('/').filter(Boolean);
     if (head === 'sneakle' && second && !third) return { game: 'sneak', code: second };
     if (head === 'basta' && second === 'sala' && third) return { game: 'basta', code: third };
+    if (head === 'miroir' && second === 'sala' && third) return { game: 'miroir', code: third };
     if (head === 'siege' && second) return { game: 'siege', code: second };
     return null;
 }
 
 /** The address of a room's page. @param {RoomGame} game @param {string} code */
 export function roomPath(game, code) {
-    return game === 'basta' ? `/basta/sala/${code}` : `/${game === 'sneak' ? 'sneakle' : 'siege'}/${code}`;
+    return game === 'basta' || game === 'miroir' ? `/${game}/sala/${code}` : `/${game === 'sneak' ? 'sneakle' : 'siege'}/${code}`;
 }
 
 /**

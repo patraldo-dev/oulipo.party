@@ -10,12 +10,15 @@
      is scored: no board and no clock. While few people play, a player whose
      day's poem is sent may make another from the same pool: kept, and counting
      for nothing. A pool that is not written yet is asked for from here, the
-     mirror on the page first and the other two after it. -->
+     mirror on the page first and the other two after it. The door to the
+     game's rooms stands in the header (MiroirRoomDoor.svelte). -->
 <script>
     import { onMount } from 'svelte';
+    import { page } from '$app/state';
     import { fill, t } from '#lib/i18n/index.js';
     import GameCards from '#lib/components/GameCards.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
+    import MiroirRoomDoor from '#lib/components/MiroirRoomDoor.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import { post } from '#lib/api.js';
     import { MIROIR, MIRRORS, miroirTerms } from '#lib/oulipo/miroir-rules.js';
@@ -23,6 +26,7 @@
     /** @typedef {import('#lib/oulipo/types.js').MiroirEntryView} MiroirEntryView */
     /** @typedef {import('#lib/oulipo/types.js').MiroirPoolView} MiroirPoolView */
     /** @typedef {import('#lib/oulipo/types.js').MiroirPoemView} MiroirPoemView */
+    /** @typedef {import('#lib/oulipo/types.js').MiroirRoomRow} MiroirRoomRow */
     /** @typedef {{ readonly id: string, readonly name: string, readonly rule: string }} Mirror */
 
     let { data } = $props();
@@ -35,8 +39,12 @@
         open: String(data.open ?? ''),
         pools: /** @type {Record<string, MiroirPoolView>} */ (data.pools ?? {}),
         entries: /** @type {MiroirEntryView[]} */ (data.entries ?? []),
-        gulliver: /** @type {Record<string, MiroirPoemView>} */ (data.gulliver ?? {})
+        gulliver: /** @type {Record<string, MiroirPoemView>} */ (data.gulliver ?? {}),
+        rooms: /** @type {MiroirRoomRow[]} */ (data.rooms ?? [])
     };
+
+    /** Reached from a room the player has just left: the page says so, and the door in the header no longer holds that room. */
+    const justLeft = $derived(page.state?.left === true);
 
     const lang = initial.locale;
     const LOGIN = '/sign-in?redirect=%2Fmiroir';
@@ -415,6 +423,8 @@
             <h1>{$t('hub.miroir_title')}</h1>
             <p class="tagline">{$t('miroir.tagline')}</p>
         </div>
+        <!-- The door to the rooms: a touch starts one, a code joins one, and the rooms this player is in are the way back. -->
+        <MiroirRoomDoor rooms={initial.rooms} news={justLeft ? 'siege.left' : ''} />
     </header>
 
     <!-- ── The three mirrors, side by side; no heading over them ── -->

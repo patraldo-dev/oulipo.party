@@ -4084,8 +4084,11 @@ a.basta-variant:focus-visible {
 
 /* ── Miroir: a daily poem out of the same ten lines ────────────────────── */
 
+/* The header wraps, so the door to the rooms stands at the right of the name
+   where there is room, and under it where there is not (MiroirRoomDoor.svelte). */
 .miroir-head {
   align-items: center;
+  flex-wrap: wrap;
   margin-bottom: 1.25rem;
 }
 .miroir-date {
