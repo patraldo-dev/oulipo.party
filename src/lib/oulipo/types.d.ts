@@ -649,6 +649,42 @@ export interface SnowballBoardRow {
     clocks: { step: number; timedMinutes: number; clockSeconds: number }[];
 }
 
+// ── Miroir ─────────────────────────────────────────────────────────────
+
+/** A day's pool of one mirror of Miroir, as a page may have it before any poem is sent: the lines in the order they are shown. */
+export interface MiroirPoolView {
+    /** `count`, `first` or `lipogram`. */
+    mirror: string;
+    /** What the day asks: the word every line of `first` begins with, and the letter no line of `lipogram` carries. */
+    terms: { first: string; forbidden: string };
+    /** What the lines all speak of. */
+    subject: string;
+    /** Ten lines, in the order the pool is shown in. */
+    lines: string[];
+}
+
+/** A poem of Miroir: six lines of a pool, and the place each had in it as shown, counted from one. */
+export interface MiroirPoemView {
+    poem: string[];
+    order: number[];
+}
+
+/** A poem a player sent for a day and language in one mirror: the day's (`replay` 1), or one made again after it — kept, counting nothing. */
+export interface MiroirEntryView {
+    id: string;
+    date: string;
+    locale: Lang;
+    /** `count`, `first` or `lipogram`. */
+    mirror: string;
+    /** The poem's number in its mirror's day: 1 is the day's poem, the one that counts. */
+    replay: number;
+    poem: string[];
+    /** Where each line stood in the pool as it is shown, counted from one. */
+    order: number[];
+    /** Which of the two poems the player keeps: their own or Gulliver's; nothing yet. */
+    choice: '' | 'mine' | 'gulliver';
+}
+
 // ── Basta ──────────────────────────────────────────────────────────────
 
 /** One line of a closed Basta sheet: the answer, the verdict on it, and its points. */
@@ -803,7 +839,7 @@ export interface BastaRoomRow {
 /** A result of today as it goes to the site's Discord channel: the site's own lines over one player's numbers. */
 export interface ShareCard {
     /** The game as the server names it; `sneak`, `siege` and `basta-room` are rooms. */
-    game: 'smuggle' | 'vanish' | 'duel' | 'basta' | 'sneak' | 'siege' | 'basta-room' | 'snowball';
+    game: 'smuggle' | 'vanish' | 'duel' | 'basta' | 'sneak' | 'siege' | 'basta-room' | 'snowball' | 'miroir';
     /** The game's day the result belongs to. */
     day: string;
     locale: Lang;

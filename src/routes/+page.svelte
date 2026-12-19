@@ -108,6 +108,12 @@
                 ? $t('hub.snowball_done')
                 : data.snowball && data.snowball.medals > 0
                   ? fill($t('hub.snowball_progress'), { n: data.snowball.medals, total: data.snowball.total })
+                  : '',
+        miroir:
+            data.miroir && data.miroir.played >= data.miroir.total
+                ? $t('hub.miroir_done')
+                : data.miroir && data.miroir.played > 0
+                  ? fill($t('hub.miroir_progress'), { n: data.miroir.played, total: data.miroir.total })
                   : ''
     });
 

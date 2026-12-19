@@ -3,7 +3,7 @@
      the rules and gameplay for whichever game the reader is currently on
      (Smuggle on /, Duel on /duel, Siege on /siege, the room game on
      /sneakle, Basta and each of its variants under /basta, Snowball under
-     /snowball). Supports both
+     /snowball, Miroir under /miroir). Supports both
      gentle mouse hover on desktop and click-to-pin everywhere, with Escape
      and outside-click dismissal. -->
 <script>
@@ -33,6 +33,7 @@
         if (path.startsWith('/vanish')) return 'vanish';
         if (path.startsWith('/basta')) return 'basta';
         if (path.startsWith('/snowball')) return 'snowball';
+        if (path.startsWith('/miroir')) return 'miroir';
         return 'smuggle';
     });
     /** The variant of Basta whose page this is: /basta/sin-e is Sin E, and /basta the classic. Null on every other page. */
@@ -129,6 +130,8 @@
                             : $t('basta.how_title')}
                     {:else if mode === 'snowball'}
                         {$t('snowball.how_title')}
+                    {:else if mode === 'miroir'}
+                        {$t('miroir.how_title')}
                     {:else}
                         {$t('smuggle.how_title')}
                     {/if}
@@ -176,6 +179,14 @@
                     <li><span class="step s3">3</span><p>{$t('snowball.rule_3')}</p></li>
                 </ol>
                 <p class="help-note">{$t('snowball.rule_note')}</p>
+            {:else if mode === 'miroir'}
+                <p class="help-lead">{$t('miroir.tagline')}</p>
+                <ol class="steps">
+                    <li><span class="step s1">1</span><p>{$t('miroir.rule_1')}</p></li>
+                    <li><span class="step s2">2</span><p>{$t('miroir.rule_2')}</p></li>
+                    <li><span class="step s3">3</span><p>{$t('miroir.rule_3')}</p></li>
+                </ol>
+                <p class="help-note">{$t('miroir.rule_note')}</p>
             {:else if mode === 'basta'}
                 <p class="help-lead">{bastaVariant && bastaVariant.id !== 'classico' ? $t(bastaVariant.short ?? '') : $t('basta.tagline')}</p>
                 <ol class="steps">

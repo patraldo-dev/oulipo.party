@@ -8,6 +8,7 @@
 import { LIVE_VARIANTS } from '#lib/oulipo/basta-rules.js';
 import { bastaDayStatus } from '#lib/server/basta.js';
 import { readGuestId } from '#lib/server/guest.js';
+import { miroirStatus } from '#lib/server/miroir.js';
 import { duelDay, readDayDuel } from '#lib/server/oulipo-duel.js';
 import { siegeStatus } from '#lib/server/siege.js';
 import { sneakStatus } from '#lib/server/sneak.js';
@@ -47,6 +48,8 @@ export async function load({ locals, cookies }) {
     let basta = null;
     /** The medals the player's Snowballs of the day earned, of the nine a day holds. @type {{ medals: number, total: number } | null} */
     let snowball = null;
+    /** The mirrors whose day's poem the player sent in Miroir, of the three a day holds. @type {{ played: number, total: number } | null} */
+    let miroir = null;
 
     try {
         const guestId = readGuestId(cookies);
@@ -88,5 +91,13 @@ export async function load({ locals, cookies }) {
         console.error('[home] Snowball status failed:', error instanceof Error ? error.message : error);
     }
 
-    return { ...base, smuggle, entry, board, duel, siege, sneak, vanish, basta, snowball };
+    // Apart from the rest too: the front door must open even if this game's table is not there yet.
+    try {
+        const mirrorId = locals.user ? locals.user.id : readGuestId(cookies);
+        if (mirrorId) miroir = await miroirStatus(locals.db, mirrorId, day, locals.locale);
+    } catch (error) {
+        console.error('[home] Miroir status failed:', error instanceof Error ? error.message : error);
+    }
+
+    return { ...base, smuggle, entry, board, duel, siege, sneak, vanish, basta, snowball, miroir };
 }

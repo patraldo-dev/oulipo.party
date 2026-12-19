@@ -1,8 +1,9 @@
 // src/lib/server/prune.js
 // What each day's warming throws away (POST /api/warm): the clocks of rounds
 // two days over; the day's counters — of an address's tries, of wrong codes —
-// thirty days over; and the solo prose a visitor played without an account
-// and never brought to one, thirty days over (the cookie that kept it lasts
+// thirty days over; a day's pools of Miroir, thirty days over; and the solo
+// prose a visitor played without an account and never brought to one, thirty
+// days over (the cookie that kept it lasts
 // seven). Never touched: the rooms of Sneakle, Siege and Basta and their
 // history, anything of a member's, and Gulliver's pages, prompts and drafts.
 // Each statement is tried apart: one that cannot run does not keep the
@@ -77,6 +78,14 @@ function sweepings(now) {
         ofTheCounter('smuggle_guest_limits', 'limit_date'),
         ofTheCounter('vanish_guest_limits', 'limit_date'),
         ofTheCounter('siege_join_misses', 'miss_date'),
+        // A day's pools of Miroir are nobody's play: they go with the month, for nothing is made from an old pool and every poem keeps its own lines.
+        {
+            name: 'miroir_pools',
+            group: /** @type {'counters'} */ ('counters'),
+            count: 'SELECT COUNT(*) AS n FROM miroir_pools WHERE miroir_date < ?',
+            drop: 'DELETE FROM miroir_pools WHERE miroir_date < ?',
+            with: [oldDay]
+        },
         ofTheDay('smuggle_entries', 'smuggle_date'),
         ofTheDay('smuggle_replays', 'smuggle_date'),
         ofTheDay('vanish_entries', 'vanish_date'),
@@ -84,6 +93,7 @@ function sweepings(now) {
         ofTheDay('basta_entries', 'basta_date'),
         ofTheDay('basta_replays', 'basta_date'),
         ofTheDay('snowball_entries', 'snowball_date'),
+        ofTheDay('miroir_entries', 'miroir_date'),
         // The Duel: what hangs off a round goes before the round does.
         ofTheDay('duel_ledger', 'duel_date'),
         ofTheDay('duel_wagers', 'duel_date'),

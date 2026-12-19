@@ -34,7 +34,8 @@ const GAMES = [
     ['duel', '/duel', false],
     ['siege', '/siege', false],
     ['basta', '/basta', false],
-    ['snowball', '/snowball', false]
+    ['snowball', '/snowball', false],
+    ['miroir', '/miroir', false]
 ];
 const LANGUAGES = ['en', 'es', 'fr'];
 /** What a picture leaves out: the day's date everywhere; on the front page everything under the opening line, which the frame would cut. */
@@ -61,6 +62,8 @@ try {
             } else {
                 await page.waitForSelector('h1', { timeout: 60000 });
             }
+            // Miroir's lines are written by whoever asks first in a language that day: the picture waits for them.
+            if (name === 'miroir') await page.waitForSelector('.miroir-lines', { timeout: 240000 });
             // Whatever is still moving (the ink leaving the written name) is brought to its end, so that the picture is of the page at rest.
             await page.evaluate(() => document.getAnimations().forEach((animation) => {
                 try {

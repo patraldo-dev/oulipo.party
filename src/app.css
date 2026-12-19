@@ -56,6 +56,8 @@
   --sappho: #c96b96;
   --snowball: #c96b96;
   --snowball-soft: #fdf0f6;
+  --miroir: #4a7396;
+  --miroir-soft: #edf3f8;
 
   /* A pair that always contrasts: black on white, or white on black. */
   --contrast-bg: #121212;
@@ -91,6 +93,8 @@ html[data-theme='dark'] {
   --basta: #f5c182;
   --snowball: #f2b5cf;
   --snowball-soft: rgba(242, 181, 207, 0.13);
+  --miroir: #a5c6de;
+  --miroir-soft: rgba(165, 198, 222, 0.13);
   --signature: #f3f3f0;
   --contrast-bg: #f3f3f0;
   --contrast-text: #121212;
@@ -2306,14 +2310,14 @@ html[data-theme='dark'] .smuggle-standing b.ahead {
   outline-offset: 2px;
 }
 
-/* One column per game (the row says how many), each as wide as a card can be
-   read in (a name and its Beta mark on one line): the row is as long as its
-   cards, and the carousel's track moves along it. The last card has the longest
-   name, and a card cannot widen the column it stands in: the row says how much
-   room that one asks for (the phone lays its cards out another way). */
+/* One column per game, each as wide as a card can be read in (a name and its
+   Beta mark on one line): the row is as long as its cards, and the carousel's
+   track moves along it. A card cannot widen the column it stands in, so the row
+   says each column's breadth, and gives more to the two names that ask for it
+   (the phone lays its cards out another way). */
 .other-row {
   display: grid;
-  grid-template-columns: repeat(calc(var(--cards, 5) - 1), 8.25rem) var(--last, 8.25rem);
+  grid-template-columns: var(--columns, 8.25rem);
   align-items: center;
   gap: 0.7rem;
   width: max-content;
@@ -2364,6 +2368,10 @@ html[data-theme='dark'] .smuggle-standing b.ahead {
 /* Snowball came last, and is marked so too: its light is the dusty rose of its balls. */
 .quiet-game.snowball {
   --tint: var(--snowball);
+}
+/* Miroir came after it: its light is the steel blue of its glass. */
+.quiet-game.miroir {
+  --tint: var(--miroir);
 }
 html[data-theme='dark'] .quiet-game.smuggle {
   border-color: rgba(137, 203, 185, 0.3);
@@ -4066,6 +4074,407 @@ a.basta-variant:focus-visible {
 }
 .discord-actions:empty {
   display: none;
+}
+
+/* ── Miroir: a daily poem out of the same ten lines ────────────────────── */
+
+.miroir-head {
+  align-items: center;
+  margin-bottom: 1.25rem;
+}
+.miroir-date {
+  margin: 0 0 0.25rem;
+}
+
+/* The three mirrors side by side, with no heading over them: the chosen one
+   lit in the steel blue of its glass, and a mirror whose day's poem is sent
+   saying so under its rule. */
+.miroir-mirrors {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0 0 1.25rem;
+}
+.miroir-mirror {
+  display: grid;
+  gap: 0.18rem;
+  align-content: start;
+  padding: 0.7rem 0.8rem;
+  border-radius: 13px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+}
+.miroir-mirror:hover:not(:disabled),
+.miroir-mirror:focus-visible:not(:disabled) {
+  border-color: var(--miroir);
+  transform: translateY(-1px);
+}
+.miroir-mirror:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.miroir-mirror.active {
+  border-color: var(--miroir);
+  background: var(--miroir-soft);
+}
+.miroir-mirror .pips {
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  color: var(--text-muted);
+}
+.miroir-mirror.active .pips {
+  color: var(--miroir);
+}
+.miroir-mirror strong {
+  font-family: var(--font-heading);
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.miroir-mirror .rule {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+.miroir-mirror .won {
+  margin-top: 0.1rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--hit);
+}
+
+.miroir-stage {
+  margin-bottom: 1.75rem;
+}
+.miroir-banner {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.95rem;
+}
+.miroir-tile {
+  width: 3.4rem;
+  height: 3.4rem;
+  border-radius: 13px;
+  background: #a9c8e0;
+  color: #121212;
+  font-family: var(--font-display);
+  font-size: 1.95rem;
+  font-weight: 900;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.12);
+}
+.miroir-tile.small {
+  width: 2.9rem;
+  height: 2.9rem;
+  font-size: 1.5rem;
+}
+.miroir-tile .pips {
+  letter-spacing: 0.06em;
+}
+.miroir-banner-text h2 {
+  margin: 0 0 0.2rem;
+  font-family: var(--font-heading);
+  font-size: clamp(1.18rem, 2.5vw, 1.4rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.miroir-rule-line {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text-dim);
+  line-height: 1.45;
+}
+.miroir-again {
+  display: block;
+  font-weight: 600;
+}
+.miroir-subject {
+  margin: 0.2rem 0 0;
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+/* The lines take their time: a mirror not written yet says so, with the way to ask again. */
+.miroir-stage .paper-waiting {
+  margin: 1rem 0 1.5rem;
+}
+.miroir-stage .paper-waiting .btn-secondary.small {
+  margin-left: 0.4rem;
+}
+
+/* The sheet of making: the poem above and the pool under it, both a line at a
+   time with the number each line has in the pool. */
+.miroir-sheet {
+  border-top: 1px solid var(--border);
+  padding-top: 1.2rem;
+}
+.miroir-part + .miroir-part {
+  margin-top: 1.35rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--border);
+}
+.miroir-part h3 {
+  display: block;
+  margin: 0 0 0.35rem;
+  font-size: 0.98rem;
+}
+.miroir-hint {
+  margin: 0 0 0.5rem;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+.miroir-verses {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.miroir-verses li {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.3rem 0;
+  font-family: var(--font-reading);
+  font-size: 1.05rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+.miroir-verses.build li {
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+}
+.miroir-verses .n {
+  font-family: var(--font-heading);
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* The moves of a line of the poem being made: up, down, and out. */
+.miroir-verse .moves {
+  display: inline-flex;
+  gap: 0.2rem;
+}
+.miroir-verse .move {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-dim);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.15s, color 0.15s, opacity 0.15s;
+}
+.miroir-verse .move:hover:not(:disabled) {
+  border-color: var(--miroir);
+  color: var(--miroir);
+}
+.miroir-verse .move:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+.miroir-verse .move svg {
+  display: block;
+}
+.miroir-verse .move:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+.miroir-verse .move.cross:hover:not(:disabled) {
+  border-color: var(--miss);
+  color: var(--miss);
+}
+/* The place a seventh line would take is not drawn: one empty slot stands while the poem is short of six. It is not laid out as a line of the poem — its words have the whole breadth — so it is named over the rule of the poem’s lines. */
+.miroir-verses.build li.miroir-verse.empty {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0.2rem;
+  padding: 0.45rem 0.75rem;
+  border: 1.5px dashed var(--border);
+  border-radius: var(--radius);
+}
+.miroir-verse.empty .miroir-text {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* The pool: ten lines, each one a touch away from the poem. A line taken is
+   struck where it was touched; none may be taken once the poem is full. */
+.miroir-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+.miroir-line {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.42rem 0.6rem 0.42rem 0;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, opacity 0.15s;
+}
+.miroir-line:hover:not(:disabled),
+.miroir-line:focus-visible:not(:disabled) {
+  border-color: var(--miroir);
+  background: var(--miroir-soft);
+}
+.miroir-line:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.miroir-line .miroir-text {
+  font-family: var(--font-reading);
+  font-size: 1.05rem;
+  line-height: 1.45;
+}
+.miroir-line .plus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border: 1.5px solid var(--border);
+  border-radius: 50%;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+  transition: border-color 0.15s, color 0.15s;
+}
+.miroir-line:hover:not(:disabled) .plus {
+  border-color: var(--miroir);
+  color: var(--miroir);
+}
+.miroir-line:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.miroir-line.taken .miroir-text {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.miroir-line.taken .plus {
+  border-color: var(--hit);
+  color: var(--hit);
+}
+
+/* The two poems side by side, the one kept lit in the mirror's blue; under a
+   narrow screen, one under the other. */
+.miroir-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.15rem;
+}
+.miroir-one {
+  padding: 0.9rem 1rem 1rem;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  transition: border-color 0.15s, background 0.15s;
+}
+.miroir-one h3 {
+  display: block;
+  margin: 0 0 0.45rem;
+  font-size: 0.9rem;
+  color: var(--text-dim);
+}
+.miroir-one .miroir-verses li {
+  padding: 0.12rem 0;
+  font-size: 1rem;
+}
+.miroir-one.kept {
+  border-color: var(--miroir);
+  background: var(--miroir-soft);
+}
+.miroir-one.kept h3 {
+  color: var(--miroir);
+}
+.miroir-choice-title {
+  margin: 0 0 0.5rem;
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: 0.98rem;
+}
+.miroir-keeps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.miroir-keeps .chosen {
+  border-color: var(--miroir);
+  background: var(--miroir-soft);
+  color: var(--miroir);
+}
+.miroir-keeps .chosen:hover {
+  background: var(--miroir-soft);
+}
+
+@media (max-width: 560px) {
+  .miroir-mirrors {
+    gap: 0.4rem;
+  }
+  .miroir-mirror {
+    padding: 0.55rem 0.6rem;
+  }
+  .miroir-mirror strong {
+    font-size: 0.84rem;
+  }
+  .miroir-mirror .rule {
+    font-size: 0.68rem;
+  }
+  .miroir-mirror .won {
+    font-size: 0.7rem;
+  }
+  .miroir-tile {
+    width: 2.9rem;
+    height: 2.9rem;
+    font-size: 1.65rem;
+  }
+  .miroir-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The moves stand under the words of a line here, so a line of six words keeps its breadth. */
+  .miroir-verses.build li {
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+  }
+  .miroir-verses.build .moves {
+    grid-column: 2;
+    justify-self: end;
+  }
+  .miroir-verse .move {
+    width: 2.3rem;
+    height: 2.3rem;
+  }
 }
 
 /* ── The writing clock's marks ──────────────────────────────────── */

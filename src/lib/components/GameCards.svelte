@@ -1,7 +1,7 @@
 <!-- src/lib/components/GameCards.svelte
      The games as a row of cards, across the top of every page, in one standing
      order that never changes: Smuggle, the Sneakle it is practice for, Vanish,
-     then the four still being worked on, Duel, Siege, Basta and Snowball. The
+     then the five still being worked on, Duel, Siege, Basta, Snowball and Miroir. The
      row is a
      carousel (Carousel.svelte): too long to show all its cards at once, it
      rests at its start — with nothing left blank before the first card — and
@@ -23,7 +23,7 @@
     import Carousel from './Carousel.svelte';
     import GameIcon from './GameIcon.svelte';
 
-    /** @typedef {'smuggle' | 'sneak' | 'vanish' | 'duel' | 'siege' | 'basta' | 'snowball'} Game */
+    /** @typedef {'smuggle' | 'sneak' | 'vanish' | 'duel' | 'siege' | 'basta' | 'snowball' | 'miroir'} Game */
 
     /**
      * `active` is the game whose page this is. `status` holds, for each game,
@@ -47,18 +47,25 @@
         { id: 'duel', href: '/duel', title: 'duel.title', short: 'hub.duel_short' },
         { id: 'siege', href: '/siege', title: 'hub.siege_title', short: 'hub.siege_short' },
         { id: 'basta', href: '/basta', title: 'hub.basta_title', short: 'hub.basta_short' },
-        { id: 'snowball', href: '/snowball', title: 'hub.snowball_title', short: 'hub.snowball_short' }
+        { id: 'snowball', href: '/snowball', title: 'hub.snowball_title', short: 'hub.snowball_short' },
+        { id: 'miroir', href: '/miroir', title: 'hub.miroir_title', short: 'hub.miroir_short' }
     ]);
 
     /** The games still being worked on: quieter in the row, marked so, and playable. */
-    const BETA = new Set(/** @type {Game[]} */ (['duel', 'siege', 'basta', 'snowball']));
+    const BETA = new Set(/** @type {Game[]} */ (['duel', 'siege', 'basta', 'snowball', 'miroir']));
+
+    /** The cards whose name and Beta mark ask for more room than a column holds. */
+    const WIDE = new Set(/** @type {Game[]} */ (['snowball', 'miroir']));
+
+    /** One column per card, each as wide as a card can be read in — and wider where its name asks for it. */
+    const COLUMNS = GAMES.map((game) => (WIDE.has(game.id) ? '10rem' : '8.25rem')).join(' ');
 </script>
 
 <!-- No heading over the row: everything on the site is a game, so the cards
      simply stand there. The nav keeps its name for those who hear the page. -->
 <div class="other-games">
     <Carousel active=".quiet-game.active" item=".quiet-game">
-        <nav class="other-row" style="--cards: {GAMES.length}; --last: 10rem" aria-label={$t('hub.title')}>
+        <nav class="other-row" style="--columns: {COLUMNS}" aria-label={$t('hub.title')}>
             {#each GAMES as game (game.id)}
                 {@const mine = game.id === active}
                 {@const beta = BETA.has(game.id)}
