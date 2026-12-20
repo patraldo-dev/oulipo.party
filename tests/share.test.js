@@ -237,15 +237,15 @@ describe('what a Worker may post with, and what a card may call a player', () =>
 // ── The card of each game ───────────────────────────────────────────────
 
 describe('the card of a result', () => {
-    it('names the nine games that have a result, and the route that shares it is the only one there', () => {
-        assert.deepEqual([...SHARED_GAMES], ['smuggle', 'vanish', 'duel', 'basta', 'sneak', 'siege', 'basta-room', 'snowball', 'miroir']);
+    it('names the ten games that have a result, and the route that shares it is the only one there', () => {
+        assert.deepEqual([...SHARED_GAMES], ['smuggle', 'vanish', 'duel', 'basta', 'sneak', 'siege', 'basta-room', 'snowball', 'miroir', 'ruleta']);
         assert.deepEqual(readdirSync(new URL('../src/routes/api/share', import.meta.url)), ['discord']);
     });
 
     it('makes nothing of a game that has no result, and says nothing for a game it does not know', async () => {
         const db = new SqliteD1();
         addUser(db, 'ana');
-        for (const game of ['smuggle', 'vanish', 'duel', 'basta', 'sneak', 'siege', 'basta-room', 'snowball', 'miroir', 'chess', '']) {
+        for (const game of ['smuggle', 'vanish', 'duel', 'basta', 'sneak', 'siege', 'basta-room', 'snowball', 'miroir', 'ruleta', 'chess', '']) {
             assert.equal(await resultCard(db, { userId: 'ana', locale: 'en', game, origin: ORIGIN, say: speaker('en'), day: DAY }), null, game || '(no game)');
         }
         assert.equal(await resultCard(db, { userId: 'ana', locale: 'en', game: 'smuggle', origin: ORIGIN, day: DAY }), null, 'nobody to say the lines');

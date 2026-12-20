@@ -114,7 +114,17 @@
                 ? $t('hub.miroir_done')
                 : data.miroir && data.miroir.played > 0
                   ? fill($t('hub.miroir_progress'), { n: data.miroir.played, total: data.miroir.total })
-                  : ''
+                  : '',
+        ruleta:
+            data.ruleta && data.ruleta.medal >= 3
+                ? $t('hub.ruleta_gold')
+                : data.ruleta && data.ruleta.medal === 2
+                  ? $t('hub.ruleta_silver')
+                  : data.ruleta && data.ruleta.medal === 1
+                    ? $t('hub.ruleta_bronze')
+                    : data.ruleta
+                      ? $t('hub.ruleta_none')
+                      : ''
     });
 
     /** The page, over which the arch of ink is drawn. @type {HTMLElement | null} */

@@ -961,3 +961,64 @@ export interface ShareCard {
     image: string;
     footer: string;
 }
+
+// ── Ruleta ─────────────────────────────────────────────────────────────
+
+/** A turn's mark on a round's trail. */
+export interface RuletaMark {
+    type: 'letter' | 'hint' | 'guess';
+    letter?: string;
+    found?: boolean;
+    /** The slice was double or nothing, and the letter was in the phrase: the turn was not spent. */
+    refunded?: boolean;
+    right?: boolean;
+    /** The secret named is true of the phrase too, but a lesser truth than the day's. */
+    weaker?: boolean;
+    /** It was the phrase that was said. */
+    phrase?: boolean;
+    /** The kind of the secret that was named, and its parameter, as they were named. */
+    kind?: string;
+    param?: string;
+}
+
+/** A round of Ruleta as a page may have it: the phrase with its letters hidden while the round is open, and whole with its secret once it is over. */
+export interface RuletaRoundView {
+    id: string;
+    date: string;
+    locale: Lang;
+    /** The round's number in its day: 1 is the day's round, the one that counts. */
+    replay: number;
+    /** One string a word: a letter not yet asked is a line, a letter asked is shown as the phrase writes it, and an apostrophe or a hyphen as it stands. Whole once the round is over or the phrase is said. */
+    words: string[];
+    /** The letters asked for, in order, and whether each is in the phrase. */
+    asked: { letter: string; found: boolean }[];
+    trail: RuletaMark[];
+    /** The turns spent, of the eight a round holds. */
+    turns: number;
+    left: number;
+    /** The slice the wheel gave and nobody has played yet; '' while none is pending. */
+    slice: string;
+    /** A key of the page's language naming the kind of the secret, once the wheel has given a hint; '' before. */
+    hint: string;
+    phraseSaid: boolean;
+    over: boolean;
+    won: boolean;
+    /** Three for the secret named with five turns or more to spare, two for the secret named later, one for the phrase said alone, nothing for a round that ran out. */
+    medal: 0 | 1 | 2 | 3;
+    how: '' | 'rule' | 'phrase';
+    /** The secret — its kind, its parameter and the phrase — once the round is over; null before. */
+    secret: { kind: string; param: string; phrase: string } | null;
+    /** The turns the round had to spare when it ended. */
+    endedLeft: number;
+}
+
+export interface RuletaBoardRow {
+    id: string;
+    mine: boolean;
+    name: string;
+    /** The place on the board: those who came out alike share it. */
+    place: number;
+    medal: number;
+    left: number;
+    how: '' | 'rule' | 'phrase';
+}

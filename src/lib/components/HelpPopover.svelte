@@ -3,7 +3,7 @@
      the rules and gameplay for whichever game the reader is currently on
      (Smuggle on /, Duel on /duel, Siege on /siege, the room game on
      /sneakle, Basta and each of its variants under /basta, Snowball under
-     /snowball, Miroir under /miroir). At the foot of the card, where the
+     /snowball, Miroir under /miroir, Ruleta under /ruleta). At the foot of the card, where the
      Worker holds the address reports go to, a box to report something
      (src/lib/report.svelte.js). Supports both
      gentle mouse hover on desktop and click-to-pin everywhere, with Escape
@@ -14,6 +14,7 @@
     import { BASTA, keyOf, namedVariant, secondsOf } from '#lib/oulipo/basta-rules.js';
     import { DUEL } from '#lib/oulipo/duel-rules.js';
     import { SMUGGLE } from '#lib/oulipo/smuggle-rules.js';
+    import { RULETA } from '#lib/oulipo/ruleta-rules.js';
     import { SNOWBALL } from '#lib/oulipo/snowball-rules.js';
     import { VANISH } from '#lib/oulipo/vanish-rules.js';
     import { REPORT } from '#lib/oulipo/report-rules.js';
@@ -44,6 +45,7 @@
         if (path.startsWith('/basta')) return 'basta';
         if (path.startsWith('/snowball')) return 'snowball';
         if (path.startsWith('/miroir')) return 'miroir';
+        if (path.startsWith('/ruleta')) return 'ruleta';
         return 'smuggle';
     });
     /** The variant of Basta whose page this is: /basta/sin-e is Sin E, and /basta the classic. Null on every other page. */
@@ -162,6 +164,8 @@
                         {$t('snowball.how_title')}
                     {:else if mode === 'miroir'}
                         {$t('miroir.how_title')}
+                    {:else if mode === 'ruleta'}
+                        {$t('ruleta.how_title')}
                     {:else}
                         {$t('smuggle.how_title')}
                     {/if}
@@ -217,6 +221,14 @@
                     <li><span class="step s3">3</span><p>{$t('miroir.rule_3')}</p></li>
                 </ol>
                 <p class="help-note">{$t('miroir.rule_note')}</p>
+            {:else if mode === 'ruleta'}
+                <p class="help-lead">{$t('ruleta.tagline')}</p>
+                <ol class="steps">
+                    <li><span class="step s1">1</span><p>{fill($t('ruleta.rule_1'), { turns: RULETA.turns })}</p></li>
+                    <li><span class="step s2">2</span><p>{$t('ruleta.rule_2')}</p></li>
+                    <li><span class="step s3">3</span><p>{fill($t('ruleta.rule_3'), { left: RULETA.goldLeft })}</p></li>
+                </ol>
+                <p class="help-note">{$t('ruleta.rule_note')}</p>
             {:else if mode === 'basta'}
                 <p class="help-lead">{bastaVariant && bastaVariant.id !== 'classico' ? $t(bastaVariant.short ?? '') : $t('basta.tagline')}</p>
                 <ol class="steps">

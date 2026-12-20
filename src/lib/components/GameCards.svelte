@@ -1,7 +1,7 @@
 <!-- src/lib/components/GameCards.svelte
      The games as a row of cards, across the top of every page, in one standing
      order that never changes: Smuggle, the Sneakle it is practice for, Vanish,
-     then the five still being worked on, Duel, Siege, Basta, Snowball and Miroir. The
+     then the six still being worked on, Duel, Siege, Basta, Snowball, Miroir and Ruleta. The
      row is a
      carousel (Carousel.svelte): too long to show all its cards at once, it
      rests at its start — with nothing left blank before the first card — and
@@ -23,7 +23,7 @@
     import Carousel from './Carousel.svelte';
     import GameIcon from './GameIcon.svelte';
 
-    /** @typedef {'smuggle' | 'sneak' | 'vanish' | 'duel' | 'siege' | 'basta' | 'snowball' | 'miroir'} Game */
+    /** @typedef {'smuggle' | 'sneak' | 'vanish' | 'duel' | 'siege' | 'basta' | 'snowball' | 'miroir' | 'ruleta'} Game */
 
     /**
      * `active` is the game whose page this is. `status` holds, for each game,
@@ -48,14 +48,15 @@
         { id: 'siege', href: '/siege', title: 'hub.siege_title', short: 'hub.siege_short' },
         { id: 'basta', href: '/basta', title: 'hub.basta_title', short: 'hub.basta_short' },
         { id: 'snowball', href: '/snowball', title: 'hub.snowball_title', short: 'hub.snowball_short' },
-        { id: 'miroir', href: '/miroir', title: 'hub.miroir_title', short: 'hub.miroir_short' }
+        { id: 'miroir', href: '/miroir', title: 'hub.miroir_title', short: 'hub.miroir_short' },
+        { id: 'ruleta', href: '/ruleta', title: 'hub.ruleta_title', short: 'hub.ruleta_short' }
     ]);
 
     /** The games still being worked on: quieter in the row, marked so, and playable. */
-    const BETA = new Set(/** @type {Game[]} */ (['duel', 'siege', 'basta', 'snowball', 'miroir']));
+    const BETA = new Set(/** @type {Game[]} */ (['duel', 'siege', 'basta', 'snowball', 'miroir', 'ruleta']));
 
     /** The cards whose name and Beta mark ask for more room than a column holds. */
-    const WIDE = new Set(/** @type {Game[]} */ (['snowball', 'miroir']));
+    const WIDE = new Set(/** @type {Game[]} */ (['snowball', 'miroir', 'ruleta']));
 
     /** One column per card, each as wide as a card can be read in — and wider where its name asks for it. */
     const COLUMNS = GAMES.map((game) => (WIDE.has(game.id) ? '10rem' : '8.25rem')).join(' ');

@@ -20,6 +20,7 @@ export const SITEMAP_PAGES = Object.freeze([
     { path: '/basta', changefreq: 'daily', priority: '0.7' },
     { path: '/snowball', changefreq: 'daily', priority: '0.7' },
     { path: '/miroir', changefreq: 'daily', priority: '0.7' },
+    { path: '/ruleta', changefreq: 'daily', priority: '0.7' },
     // The doors of Basta's and Miroir's rooms; a room itself is entered with its code, and is not listed.
     { path: '/basta/sala', changefreq: 'monthly', priority: '0.5' },
     { path: '/miroir/sala', changefreq: 'monthly', priority: '0.5' },

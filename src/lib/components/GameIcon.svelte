@@ -4,7 +4,7 @@
      * simple glyph drawn as geometry, so it stays crisp from a phone up to
      * the hero. Decorative unless a label is given: the heading beside it
      * says what it is.
-     * @type {{ icon: 'duel' | 'siege' | 'sneak' | 'smuggle' | 'vanish' | 'basta' | 'snowball' | 'miroir' | 'prompt' | 'write' | 'send' | 'score' | 'sappho' | 'board' | 'coin' | 'chat' | 'voice', size?: number, label?: string }}
+     * @type {{ icon: 'duel' | 'siege' | 'sneak' | 'smuggle' | 'vanish' | 'basta' | 'snowball' | 'miroir' | 'ruleta' | 'prompt' | 'write' | 'send' | 'score' | 'sappho' | 'board' | 'coin' | 'chat' | 'voice', size?: number, label?: string }}
      */
     let { icon, size = 40, label = '' } = $props();
 
@@ -26,6 +26,8 @@
         snowball: ['#f2b5cf', '#121212'],
         /** Miroir: a hand mirror whose glass holds lines of a poem. Pale steel blue. */
         miroir: ['#a9c8e0', '#121212'],
+        /** Ruleta: a wheel of eight slices with a pointer over it. Soft sage green. */
+        ruleta: ['#c9e5b0', '#121212'],
         /** Today's prompt: Spelling Bee butter-gold. */
         prompt: ['#f7da21', '#121212'],
         /** Your piece: Strands seafoam-mint. */
@@ -139,6 +141,12 @@
             <rect x="25" y="29" width="9" height="2.6" rx="1.3" fill={background} />
             <rect x="24.5" y="42" width="15" height="4.5" rx="2.25" fill="currentColor" />
             <rect x="28" y="44" width="8" height="16" rx="4" fill="currentColor" />
+        {:else if icon === 'ruleta'}
+            <!-- A wheel of eight slices, and a pointer standing over it. -->
+            <circle cx="32" cy="35" r="19.5" fill="currentColor" />
+            <path d="M32 35V15.5M32 35l13.8-13.8M32 35h19.5M32 35l13.8 13.8M32 35v19.5M32 35 18.2 48.8M32 35H12.5M32 35 18.2 21.2" stroke={background} stroke-width="2.3" />
+            <circle cx="32" cy="35" r="4" fill={background} />
+            <path d="M32 12.5 25.5 4.5h13Z" fill="currentColor" />
         {:else if icon === 'prompt'}
             <path d="M32 9 C34.6 25 39 29.4 55 32 C39 34.6 34.6 39 32 55 C29.4 39 25 34.6 9 32 C25 29.4 29.4 25 32 9 Z" fill="currentColor" />
         {:else if icon === 'write'}

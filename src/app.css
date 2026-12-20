@@ -58,6 +58,8 @@
   --snowball-soft: #fdf0f6;
   --miroir: #4a7396;
   --miroir-soft: #edf3f8;
+  --ruleta: #5f8f52;
+  --ruleta-soft: #f1f7ec;
 
   /* A pair that always contrasts: black on white, or white on black. */
   --contrast-bg: #121212;
@@ -95,6 +97,8 @@ html[data-theme='dark'] {
   --snowball-soft: rgba(242, 181, 207, 0.13);
   --miroir: #a5c6de;
   --miroir-soft: rgba(165, 198, 222, 0.13);
+  --ruleta: #c9e5b0;
+  --ruleta-soft: rgba(201, 229, 176, 0.13);
   --signature: #f3f3f0;
   --contrast-bg: #f3f3f0;
   --contrast-text: #121212;
@@ -2379,6 +2383,10 @@ html[data-theme='dark'] .smuggle-standing b.ahead {
 .quiet-game.miroir {
   --tint: var(--miroir);
 }
+/* Ruleta came last: its light is the sage green of the wheel. */
+.quiet-game.ruleta {
+  --tint: var(--ruleta);
+}
 html[data-theme='dark'] .quiet-game.smuggle {
   border-color: rgba(137, 203, 185, 0.3);
 }
@@ -4483,6 +4491,573 @@ a.basta-variant:focus-visible {
   .miroir-verse .move {
     width: 2.3rem;
     height: 2.3rem;
+  }
+}
+
+/* ── Ruleta: the wheel of the restrictions ────────────────────────────── */
+
+/* The wheel's eight slices, in the site's own pastels: the same in both
+   themes, as the tiles keep their colours. The tiles of the phrase are sized
+   to its longest word, so that a word of twelve letters stands whole on a
+   telephone. */
+.ruleta-page {
+  --ruleta-c-1: #f7da21;
+  --ruleta-c-2: #9ec2ff;
+  --ruleta-c-3: #cbb2e8;
+  --ruleta-c-4: #b5e0d5;
+  --ruleta-c-5: #f0a198;
+  --ruleta-c-6: #f5c182;
+  --ruleta-c-7: #f2b5cf;
+  --ruleta-c-8: #c9e5b0;
+  --ruleta-wheel: 15rem;
+  --ruleta-longest: 8;
+  --ruleta-tile: min(2.5rem, calc((100vw - 2.5rem - (var(--ruleta-longest) - 1) * 3px) / var(--ruleta-longest)));
+}
+.ruleta-head {
+  margin-bottom: 1.25rem;
+}
+.ruleta-stage {
+  margin-bottom: 1.75rem;
+}
+.ruleta-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-bottom: 0.3rem;
+}
+.ruleta-banner h2 {
+  flex-wrap: wrap;
+  gap: 0.3rem 0.6rem;
+  margin: 0;
+}
+/* A round played again says so beside its name: kept, and counting nothing. */
+.ruleta-again {
+  display: inline-block;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  font-family: var(--font-body);
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+
+/* The turns: eight rings under the name; a spent one is filled, and the ones
+   a round has to spare when it ends stay as they are. */
+.ruleta-turns {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.6rem;
+  margin: 0 0 0.1rem 3.7rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.ruleta-turns ol {
+  display: inline-flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ruleta-turns li {
+  width: 0.78rem;
+  height: 0.78rem;
+  border-radius: 50%;
+  border: 1.5px solid var(--ruleta);
+}
+.ruleta-turns li.spent {
+  border-color: var(--text-muted);
+  background: var(--text-muted);
+  opacity: 0.4;
+}
+.ruleta-turns .text-link {
+  margin-left: 0.4rem;
+}
+
+/* The phrase: a tile a letter, a narrow one an apostrophe or a hyphen, and
+   the words wrapping as a line does. A letter not yet asked for is an empty
+   tile with its foot alone. */
+.ruleta-words {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 0.55rem 1.1rem;
+  margin: 1.15rem 0 1.35rem;
+}
+.ruleta-word {
+  display: inline-flex;
+  gap: 3px;
+}
+.ruleta-tile {
+  display: inline-grid;
+  place-items: center;
+  width: var(--ruleta-tile);
+  height: calc(var(--ruleta-tile) * 1.32);
+  border-bottom: 3px solid var(--text);
+  border-radius: 7px 7px 0 0;
+  font-family: var(--font-heading);
+  font-size: calc(var(--ruleta-tile) * 0.74);
+  font-style: normal;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text);
+}
+.ruleta-tile.open {
+  background: var(--surface-raised);
+}
+.ruleta-tile.mark {
+  width: calc(var(--ruleta-tile) * 0.42);
+  border-bottom-color: transparent;
+}
+
+/* The wheel at the left, and what it says at the right. The disc turns by a
+   transition; a wheel given its place has none. */
+.ruleta-top {
+  display: grid;
+  grid-template-columns: var(--ruleta-wheel) minmax(0, 1fr);
+  gap: 1rem 1.6rem;
+  align-items: center;
+  margin: 0 0 0.9rem;
+}
+.ruleta-wheel {
+  position: relative;
+  width: var(--ruleta-wheel);
+}
+.ruleta-disc {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px var(--text),
+    0 10px 24px rgba(0, 0, 0, 0.14);
+  transition: transform 2.8s cubic-bezier(0.12, 0.66, 0.08, 1);
+}
+.ruleta-disc.still,
+.ruleta-mark.still {
+  transition: none;
+}
+/* The marks of the wheel: letters set over it, never printed on it, so that
+   they stand upright wherever it stops. Each is set at the wheel's centre and
+   carried out along its slice by the same turn as the wheel's own — the same
+   transition — and by the turn of the slice beside. */
+.ruleta-mark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 3.6rem;
+  height: 1.3rem;
+  margin: -0.65rem 0 0 -1.8rem;
+  font-family: var(--font-heading);
+  font-size: calc(var(--ruleta-wheel) * 0.07);
+  font-weight: 800;
+  line-height: 1;
+  color: #121212;
+  pointer-events: none;
+  transition: transform 2.8s cubic-bezier(0.12, 0.66, 0.08, 1);
+}
+.ruleta-mark-4 {
+  font-size: calc(var(--ruleta-wheel) * 0.045);
+  letter-spacing: 0.03em;
+}
+.ruleta-hub {
+  fill: #121212;
+}
+.ruleta-pointer {
+  position: absolute;
+  top: -0.25rem;
+  left: 50%;
+  width: 1.7rem;
+  height: 2.1rem;
+  transform: translateX(-50%);
+}
+.ruleta-pointer path {
+  fill: #121212;
+  stroke: var(--bg);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.ruleta-side {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+}
+.ruleta-says {
+  min-height: 3.6rem;
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+/* The slice's name on a line of its own, and its note under it. */
+.ruleta-says b {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.15rem 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.ruleta-says b i {
+  width: 0.78rem;
+  height: 0.78rem;
+  border-radius: 50%;
+  border: 1.5px solid rgba(18, 18, 18, 0.35);
+}
+.ruleta-label {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+/* What the wheel holds: eight chips, and the one it came to lit. */
+.ruleta-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.3rem 0.35rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+.ruleta-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.14rem 0.6rem 0.14rem 0.35rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-dim);
+  transition: border-color 0.15s, background 0.15s;
+}
+.ruleta-legend li i {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  border: 1px solid rgba(18, 18, 18, 0.25);
+}
+.ruleta-legend li.on {
+  border-color: var(--ruleta);
+  background: var(--ruleta-soft);
+  color: var(--text);
+}
+
+/* The keyboard: nine columns, the last row of eight set in from the left. A
+   letter asked for keeps its answer; one the slice does not let be asked for
+   is faded; and all wait, half-lit, until the wheel has spoken. */
+.ruleta-keys {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 6px;
+}
+.ruleta-key {
+  height: 2.9rem;
+  border: 1.5px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-heading);
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition:
+    transform 0.12s,
+    background 0.15s,
+    border-color 0.15s,
+    opacity 0.15s;
+}
+.ruleta-key.free:not(:disabled):hover {
+  border-color: var(--ruleta);
+  background: var(--ruleta-soft);
+  transform: translateY(-1px);
+}
+.ruleta-key:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.ruleta-key:disabled {
+  cursor: default;
+}
+.ruleta-key.free:disabled {
+  opacity: 0.45;
+}
+.ruleta-key.blocked {
+  border-color: transparent;
+  opacity: 0.24;
+}
+.ruleta-key.found {
+  border-color: transparent;
+  background: var(--hit-bg);
+  color: var(--hit);
+}
+.ruleta-key.absent {
+  border-color: transparent;
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  text-decoration: line-through;
+  opacity: 0.75;
+}
+.ruleta-key-note {
+  margin: 0.6rem 0 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-align: center;
+  color: var(--text-muted);
+}
+/* The hint the wheel gave stays in sight, in the gold of its slice. */
+.ruleta-hint {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin: 1rem 0 0;
+  padding: 0.7rem 0.95rem;
+  border-radius: 13px;
+  background: var(--bee-soft);
+  font-size: 0.95rem;
+}
+.ruleta-hint b {
+  flex: none;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Two boxes: saying the phrase, and naming the restriction with its kind and
+   its parameter. A box that may not be used now — a slice waits — is dimmed. */
+.ruleta-names {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+  margin-top: 1.4rem;
+}
+.ruleta-name {
+  display: grid;
+  gap: 0.55rem;
+  align-content: start;
+  padding: 0.95rem 1rem 1rem;
+  border: 1.5px solid var(--border);
+  border-radius: 15px;
+  background: var(--surface);
+  transition: opacity 0.2s;
+}
+.ruleta-name.off {
+  opacity: 0.55;
+}
+.ruleta-name h3 {
+  margin: 0;
+  font-size: 0.98rem;
+}
+.ruleta-name .note {
+  margin: -0.3rem 0 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.ruleta-name input,
+.ruleta-name select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.55rem 0.7rem;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+}
+.ruleta-name input:focus-visible,
+.ruleta-name select:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+/* Each label stands over its control: the longest name of a kind is never cut by the arrow of its list. */
+.ruleta-name-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.2rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+.ruleta-name-row label:not(:first-child) {
+  margin-top: 0.25rem;
+}
+.ruleta-kind-note {
+  margin-top: 0.1rem;
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+.ruleta-name-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.ruleta-name .btn-secondary.small:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* The round as it came out. */
+.ruleta-done h2 {
+  margin-bottom: 0.4rem;
+}
+.ruleta-medal {
+  font-size: 2.2rem;
+  line-height: 1;
+}
+.ruleta-outcome {
+  margin: 0;
+  font-family: var(--font-reading);
+  font-size: 1.12rem;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+.ruleta-secret {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+  margin: 1.2rem 0 0;
+  padding: 0.85rem 1rem;
+  border-radius: 13px;
+  background: var(--ruleta-soft);
+}
+.ruleta-secret .ruleta-label {
+  flex-basis: 100%;
+}
+.ruleta-secret b {
+  font-family: var(--font-heading);
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.ruleta-param {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ruleta);
+}
+.ruleta-phrase-title {
+  margin-top: 1.2rem;
+}
+.ruleta-words.whole {
+  justify-content: flex-start;
+  margin: 0.5rem 0 1rem;
+}
+.ruleta-trail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.45rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ruleta-trail li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.18rem 0.68rem;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+.ruleta-trail .ruleta-glyph {
+  font-size: 0.9rem;
+}
+.ruleta-done .reveal-actions {
+  margin-top: 1.2rem;
+}
+
+/* The day's table: the medal and its name, and under them the turns to spare. */
+.ruleta-board .smuggle-standing {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+}
+.ruleta-board .smuggle-standing b {
+  font-size: 0.92rem;
+  white-space: nowrap;
+}
+.ruleta-board .smuggle-standing small {
+  font-size: 0.78rem;
+}
+
+@media (max-width: 700px) {
+  /* The two boxes are one column here, each as wide as the stage. */
+  .ruleta-names {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .ruleta-page {
+    --ruleta-wheel: 9.75rem;
+  }
+  .ruleta-top {
+    gap: 0.75rem 0.9rem;
+  }
+  .ruleta-turns {
+    margin-left: 0;
+  }
+  .ruleta-words {
+    gap: 0.5rem 0.7rem;
+    margin: 0.9rem 0 1.1rem;
+  }
+  .ruleta-says {
+    min-height: 0;
+    font-size: 0.88rem;
+  }
+  .ruleta-says b {
+    font-size: 0.96rem;
+  }
+  .ruleta-key {
+    height: 2.6rem;
+  }
+  .ruleta-keys {
+    gap: 4px;
+  }
+  .ruleta-legend li {
+    padding: 0.12rem 0.5rem 0.12rem 0.28rem;
+    font-size: 0.7rem;
+  }
+  .ruleta-pointer {
+    width: 1.5rem;
+    height: 1.85rem;
+  }
+  .ruleta-medal {
+    font-size: 1.8rem;
+  }
+  .ruleta-board .smuggle-standing b {
+    font-size: 0.84rem;
+  }
+  .ruleta-board .smuggle-standing small {
+    font-size: 0.72rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ruleta-disc,
+  .ruleta-mark {
+    transition: none;
   }
 }
 

@@ -1,7 +1,8 @@
 // src/lib/server/prune.js
 // What each day's warming throws away (POST /api/warm): the clocks of rounds
 // two days over; the day's counters — of an address's tries, of wrong codes —
-// thirty days over; a day's pools of Miroir, thirty days over; and the solo
+// thirty days over; a day's pools of Miroir and the phrases of Ruleta, thirty
+// days over; and the solo
 // prose a visitor played without an account and never brought to one, thirty
 // days over (the cookie that kept it lasts
 // seven). Never touched: the rooms of Sneakle, Siege and Basta and their
@@ -86,6 +87,14 @@ function sweepings(now) {
             drop: 'DELETE FROM miroir_pools WHERE miroir_date < ?',
             with: [oldDay]
         },
+        // The phrases of Ruleta are nobody's play either: every round keeps its own.
+        {
+            name: 'ruleta_days',
+            group: /** @type {'counters'} */ ('counters'),
+            count: 'SELECT COUNT(*) AS n FROM ruleta_days WHERE ruleta_date < ?',
+            drop: 'DELETE FROM ruleta_days WHERE ruleta_date < ?',
+            with: [oldDay]
+        },
         ofTheDay('smuggle_entries', 'smuggle_date'),
         ofTheDay('smuggle_replays', 'smuggle_date'),
         ofTheDay('vanish_entries', 'vanish_date'),
@@ -94,6 +103,7 @@ function sweepings(now) {
         ofTheDay('basta_replays', 'basta_date'),
         ofTheDay('snowball_entries', 'snowball_date'),
         ofTheDay('miroir_entries', 'miroir_date'),
+        ofTheDay('ruleta_rounds', 'ruleta_date'),
         // The Duel: what hangs off a round goes before the round does.
         ofTheDay('duel_ledger', 'duel_date'),
         ofTheDay('duel_wagers', 'duel_date'),

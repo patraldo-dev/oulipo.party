@@ -1,8 +1,8 @@
 // POST /api/warm — Gulliver writes the new day's pages before anyone asks for
 // them: the Smuggle page, the day's prompt and his Basta sheet of every
 // variant that is played, in each of the three languages; the nine pools of
-// Miroir, all at once; and then the day's
-// cleaning runs (src/lib/server/prune.js): old clocks, old day counters, and
+// Miroir, all at once; the phrases of Ruleta; and then the
+// day's cleaning runs (src/lib/server/prune.js): old clocks, old day counters, and
 // the solo prose guests never brought to an account. The Worker's schedule calls it a few minutes after midnight
 // in Mexico City (scripts/with-scheduled.mjs). Anyone may call it; once the
 // day is written it costs a few reads. It always answers 200, and says what it
@@ -12,11 +12,13 @@ import { env } from 'cloudflare:workers';
 import { gulliver } from '#lib/server/budget.js';
 import { LIVE_VARIANTS } from '#lib/oulipo/basta-rules.js';
 import { MIRRORS } from '#lib/oulipo/miroir-rules.js';
+import { DAYS_OWN } from '#lib/oulipo/ruleta-rules.js';
 import { ensureBastaDay } from '#lib/server/basta.js';
 import { clearChats } from '#lib/server/chat.js';
 import { ensurePrompt } from '#lib/server/daily-prompt.js';
 import { duelDay } from '#lib/server/oulipo-duel.js';
 import { ensureMiroirPool } from '#lib/server/miroir.js';
+import { ensureRuletaDay } from '#lib/server/ruleta.js';
 import { ensureSmuggleDay } from '#lib/server/smuggle.js';
 import { prune } from '#lib/server/prune.js';
 import { clearVoice } from '#lib/server/voice.js';
@@ -74,6 +76,25 @@ export async function POST({ locals }) {
     again.forEach(({ locale, id }, at) => {
         if (!rewritten[at]) unwritten.push(`${locale} ${id}`);
     });
+    // The phrases of Ruleta, one a language, each tried apart and once more before
+    // the night is over: a letter left out takes the model that thinks here too.
+    /** @type {string[]} */
+    const unphrased = [];
+    /** @param {import('#lib/oulipo/types.js').Lang} locale */
+    const writePhrase = (locale) =>
+        ensureRuletaDay(locals.db, ai, day, locale, DAYS_OWN, env.ASSETS).then(
+            () => true,
+            (error) => {
+                console.error(`[warm] the phrase of Ruleta ${locale} was not written:`, error instanceof Error ? error.message : error);
+                return false;
+            }
+        );
+    const phrased = await Promise.all(LANGUAGES.map((locale) => writePhrase(locale)));
+    const phraseAgain = LANGUAGES.filter((_, at) => !phrased[at]);
+    const phrasedAgain = await Promise.all(phraseAgain.map((locale) => writePhrase(locale)));
+    phraseAgain.forEach((locale, at) => {
+        if (!phrasedAgain[at]) unphrased.push(locale);
+    });
     // After the pages: what the day no longer keeps.
     const swept = await prune(locals.db, Date.now());
     // And the chat of the rooms, which goes with the rooms: whatever was left when the night came.
@@ -90,5 +111,5 @@ export async function POST({ locals }) {
     } catch (error) {
         console.error('[warm] the voice of the rooms was not cleared:', error instanceof Error ? error.message : error);
     }
-    return json({ day, pages, miroir: unwritten.length ? `without ${unwritten.join(', ')}` : 'ready', written: ai.refused ? !ai.refused() : true, pruned: { clocks: swept.clocks, counters: swept.counters, guests: swept.guests, chats, voices } });
+    return json({ day, pages, miroir: unwritten.length ? `without ${unwritten.join(', ')}` : 'ready', ruleta: unphrased.length ? `without ${unphrased.join(', ')}` : 'ready', written: ai.refused ? !ai.refused() : true, pruned: { clocks: swept.clocks, counters: swept.counters, guests: swept.guests, chats, voices } });
 }

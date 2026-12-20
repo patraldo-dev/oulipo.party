@@ -218,6 +218,8 @@ describe('the day’s cleaning', () => {
                 snowball_entries: 2,
                 miroir_entries: 2,
                 miroir_pools: 1,
+                ruleta_days: 0,
+                ruleta_rounds: 0,
                 duel_ledger: ledger,
                 duel_wagers: 1,
                 oulipo_duel_rounds: 1,

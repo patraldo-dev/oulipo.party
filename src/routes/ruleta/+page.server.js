@@ -1,0 +1,37 @@
+// /ruleta — pure-D1 load for Ruleta (zero AI calls): the player's rounds of
+// the day (member or anonymous guest) and the day's table. The phrase of the
+// day is not read here: the page asks for it (POST /api/ruleta/prepare), and
+// whoever asks first has it written if the night's warming did not.
+import { readGuestId } from '#lib/server/guest.js';
+import { getRuletaBoard, readRuletaRounds, ruletaDay } from '#lib/server/ruleta.js';
+
+/** @type {import('./$types').PageServerLoad} */
+export async function load({ locals, cookies }) {
+    const day = ruletaDay();
+    const locale = locals.locale;
+
+    /** @type {import('#lib/oulipo/types.js').RuletaRoundView[]} */
+    let rounds = [];
+    /** @type {import('#lib/oulipo/types.js').RuletaBoardRow[]} */
+    let board = [];
+
+    try {
+        const activeId = locals.user ? locals.user.id : readGuestId(cookies);
+        if (activeId) rounds = await readRuletaRounds(locals.db, activeId, day, locale);
+    } catch (error) {
+        console.error('[ruleta] rounds failed:', error instanceof Error ? error.message : error);
+    }
+    try {
+        board = await getRuletaBoard(locals.db, locale, day, { userId: locals.user?.id ?? null });
+    } catch (error) {
+        console.error('[ruleta] board failed:', error instanceof Error ? error.message : error);
+    }
+
+    return {
+        locale,
+        today: day,
+        signedIn: Boolean(locals.user),
+        rounds,
+        board
+    };
+}
