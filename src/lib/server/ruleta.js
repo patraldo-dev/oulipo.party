@@ -66,7 +66,10 @@ export const readRuletaDay = (db, day, locale, no = DAYS_OWN) => db.prepare('SEL
  * for that writing instead of ordering another (once.js); the unique index
  * would settle a collision all the same. A letter left out or a single vowel
  * takes the model that thinks a minute and may be asked three times, so the
- * wait for it is long. What none of his phrases may be, the reserve is.
+ * wait for it is long. For the day's own phrase, when the quick model has
+ * written nothing, the model that thinks is asked once before the reserve.
+ * What none of his phrases may be, the reserve is — never a phrase the day
+ * has already used in the language, while the reserve has another.
  * @param {Db} db
  * @param {Engine | null | undefined} ai
  * @param {string} day
@@ -85,15 +88,17 @@ export async function ensureRuletaDay(db, ai, day, locale, no = DAYS_OWN, assets
     const secret = ruletaSecret(day, locale, number);
     return oneWrites(db, `ruleta:${day}:${locale}:${number}`, {
         isDone: () => readRuletaDay(db, day, locale, number),
-        ...(HARD_KINDS.includes(secret.kind) ? { patienceMs: 200000 } : {}),
+        ...(HARD_KINDS.includes(secret.kind) || number === DAYS_OWN ? { patienceMs: 200000 } : {}),
         write: async () => {
             const table = await wordTableFor(locale, assets);
             const unknownOf = table ? (/** @type {string} */ text) => unknownWords(table, text) : null;
-            const written = await writePhrase(ai, locale, secret, unknownOf);
+            const written = await writePhrase(ai, locale, secret, unknownOf, number === DAYS_OWN);
             // What is kept: Gulliver's phrase under the secret drawn, or one of the reserve under the secret it was written for.
+            // What the day has already used in the language is not given again while the reserve has another.
+            const used = ((await db.prepare('SELECT phrase FROM ruleta_days WHERE ruleta_date = ? AND locale = ?').bind(day, locale).all()).results ?? []).map((one) => String(/** @type {Row} */ (one).phrase));
             const kept = written
                 ? { kind: secret.kind, param: secret.param, phrase: written.phrase, model: written.model, reserved: 0 }
-                : { ...reservePhrase(locale, secret.kind, `${day}:${number}`), model: '', reserved: 1 };
+                : { ...reservePhrase(locale, secret.kind, `${day}:${number}`, used), model: '', reserved: 1 };
             if (!kept || !phraseWords(kept.phrase).length) throw new DuelError(503, 'day_failed');
 
             const id = crypto.randomUUID();

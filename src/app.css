@@ -3466,9 +3466,10 @@ html[data-theme='dark'] .slip-hit {
 }
 .room-door-label {
   margin: 0;
-  font-size: 0.7rem;
+  /* A heading of the door, not a caption: asked of a telephone screenshot (20 December 2026). */
+  font-size: 1.05rem;
   font-weight: 800;
-  letter-spacing: 0.11em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
 }

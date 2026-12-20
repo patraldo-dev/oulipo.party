@@ -94,12 +94,14 @@ export const modelFor = (kind) => (HARD_KINDS.includes(kind) ? THINKING_MODEL : 
 /**
  * What a call for a phrase asks of the model: room for the five phrases of
  * an answer, and for a thinking model's thinking, which turns over longer
- * than the phrases.
+ * than the phrases. A kind the quick model writes is asked of the model
+ * that thinks with `thinking`.
  * @param {string} kind
+ * @param {boolean} [thinking]
  * @returns {{ max_tokens: number, temperature: number, reasoning_effort?: 'low' }}
  */
-export const phraseCall = (kind) =>
-    HARD_KINDS.includes(kind) ? { max_tokens: 2500, temperature: 0.7, reasoning_effort: /** @type {'low'} */ ('low') } : { max_tokens: 440, temperature: 0.9 };
+export const phraseCall = (kind, thinking = HARD_KINDS.includes(kind)) =>
+    thinking ? { max_tokens: 2500, temperature: 0.7, reasoning_effort: /** @type {'low'} */ ('low') } : { max_tokens: 440, temperature: 0.9 };
 
 /**
  * The other letters a secret is told apart from, as a line: those of its
@@ -182,23 +184,31 @@ export const parsePhrase = (raw) => parsePhrases(raw)[0] ?? '';
  * Write the phrase of a secret: the first of Gulliver's that may be the
  * round's, among the phrases of at most three writings — five are asked for
  * in each. Null when none may — and then the caller reads the reserve. A
- * writing that does not come is asked again.
+ * writing that does not come is asked again. For the day's own phrase
+ * (`lastResort`), when the quick model has written nothing, the model that
+ * thinks is asked once before the reserve is read, so that a day's phrase is
+ * Gulliver's every day (the user's word, 2026-12-20); a round played again,
+ * which scores nothing, is never asked of it.
  * @param {Engine} ai
  * @param {Lang} locale
  * @param {{ kind: string, param: string }} secret
  * @param {((text: string) => string[]) | null} [unknownOf] The language's table of words, to refuse a word that is not the language's.
+ * @param {boolean} [lastResort] Whether the model that thinks may be asked once more.
  * @returns {Promise<{ phrase: string, model: string, attempts: number, faults: number } | null>}
  */
-export async function writePhrase(ai, locale, secret, unknownOf = null) {
-    const model = modelFor(secret.kind);
+export async function writePhrase(ai, locale, secret, unknownOf = null, lastResort = false) {
+    // The writings asked for, in order: the kind's own model, three times at most, and then the model that thinks once.
+    const writings = Array.from({ length: RULETA.attempts }, () => ({ model: modelFor(secret.kind), call: phraseCall(secret.kind) }));
+    if (lastResort && !HARD_KINDS.includes(secret.kind)) writings.push({ model: THINKING_MODEL, call: phraseCall(secret.kind, true) });
     /** @type {string[]} */
     const refused = [];
     let faults = 0;
-    for (let attempt = 1; attempt <= RULETA.attempts; attempt++) {
+    for (const [index, writing] of writings.entries()) {
+        const attempt = index + 1;
         try {
-            const answer = await ai.run(model, {
+            const answer = await ai.run(writing.model, {
                 messages: [{ role: 'system', content: phrasePrompt(locale, secret) }],
-                ...phraseCall(secret.kind)
+                ...writing.call
             });
             // The phrases of the answer, in its order: the first that may be the round's.
             /** @type {string[]} */
@@ -213,7 +223,7 @@ export async function writePhrase(ai, locale, secret, unknownOf = null) {
             if (verdict) {
                 // What the server's log sees: counts and reasons, never a letter of the phrase.
                 if (refused.length) console.log(`[ruleta] ${locale} ${secret.kind}: kept on the writing ${attempt}, after ${refused.join(', ')}`);
-                return { phrase: verdict.words.join(' '), model, attempts: attempt, faults };
+                return { phrase: verdict.words.join(' '), model: writing.model, attempts: attempt, faults };
             }
             refused.push(nothing.join(', ') || 'no phrase in the answer');
         } catch {

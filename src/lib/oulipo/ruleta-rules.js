@@ -65,24 +65,44 @@ export const VOWELS = Object.freeze(['a', 'e', 'i', 'o', 'u']);
 /**
  * The letters a secret may be drawn with, by language and kind: those the
  * phrases of the language lean on, so that a letter missing or carried
- * everywhere is something a player can notice.
+ * everywhere is something a player can notice — and those a phrase can be
+ * made of. A secret is drawn for Gulliver to write under before a player
+ * reads it, and the quick model writes nothing under most consonants
+ * carried everywhere: on production's first day (2026-12-20) it was asked
+ * three times in Spanish for a phrase whose every word carries an S, and
+ * three times in French for one whose every word begins with an I, and
+ * nothing came. So a letter carried everywhere is a vowel, and a letter
+ * every word begins with is one the small words of the language begin with
+ * too. A letter left out stays as it was: that kind the model that thinks
+ * writes. What the days keep is told by their `reserved` flag.
  */
 export const LETTERS = Object.freeze({
     es: Object.freeze({
         without: Object.freeze(['e', 'a', 'o', 's', 'r', 'n', 'i', 'l', 'd', 't', 'c', 'u']),
-        carries: Object.freeze(['a', 'e', 'o', 's', 'r', 'n', 'l', 'd', 'c', 't']),
-        tautogram: Object.freeze(['a', 'c', 'd', 'e', 'l', 'm', 'n', 'p', 'q', 's', 't', 'v'])
+        carries: Object.freeze(['a', 'e', 'o']),
+        tautogram: Object.freeze(['a', 'c', 'd', 'e', 'l', 'm', 'n', 'p', 's', 't', 'v'])
     }),
     en: Object.freeze({
         without: Object.freeze(['e', 'a', 'o', 'i', 'r', 's', 't', 'n', 'h', 'l', 'd', 'u']),
-        carries: Object.freeze(['a', 'e', 'o', 'i', 'r', 's', 't', 'n', 'l', 'd']),
+        carries: Object.freeze(['a', 'e', 'o']),
         tautogram: Object.freeze(['a', 'b', 'c', 'd', 'f', 'h', 'i', 'l', 'm', 'p', 's', 't', 'w'])
     }),
     fr: Object.freeze({
         without: Object.freeze(['e', 'a', 's', 'i', 'n', 't', 'r', 'u', 'l', 'o', 'd', 'c']),
-        carries: Object.freeze(['a', 'e', 'i', 's', 'n', 'r', 'l', 't', 'o', 'c']),
-        tautogram: Object.freeze(['a', 'c', 'd', 'e', 'f', 'i', 'l', 'm', 'n', 'p', 'r', 's', 't', 'v'])
+        carries: Object.freeze(['a', 'e', 'o']),
+        tautogram: Object.freeze(['a', 'c', 'd', 'e', 'l', 'm', 'n', 'p', 's', 't', 'v'])
     })
+});
+
+/**
+ * The vowels a phrase of one vowel may be drawn with, by language: the
+ * others have too few words of their own to make a phrase of, and none has
+ * a phrase of U.
+ */
+export const ONE_VOWELS = Object.freeze({
+    es: Object.freeze(['a', 'e']),
+    en: Object.freeze(['a', 'e', 'o']),
+    fr: Object.freeze(['a', 'e'])
 });
 
 /**
@@ -115,7 +135,7 @@ const tongue = (locale) => /** @type {keyof typeof LETTERS} */ (locale in LETTER
  */
 export function parametersOf(kind, locale) {
     const lang = tongue(locale);
-    if (kind === 'onevowel') return VOWELS;
+    if (kind === 'onevowel') return ONE_VOWELS[lang];
     if (kind === 'acrostic') return ACROSTICS[lang];
     // A kind with no parameter has the empty one, and no other.
     if (kind === 'vowelstart') return [''];
@@ -125,7 +145,7 @@ export function parametersOf(kind, locale) {
 
 /**
  * Is this a parameter the kind takes? A letter is one of the kind's letters,
- * a vowel one of the five, a word one of the language's acrostics (whatever
+ * a vowel one of the language's, a word one of its acrostics (whatever
  * its case or its accents), and the kind with no parameter the empty one.
  * @param {string} kind
  * @param {string} param

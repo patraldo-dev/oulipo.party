@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SqliteD1, addUser, fakeAi } from './helpers.js';
 import { ACROSTICS, HARD_KINDS, KINDS, LETTERS, RULETA, SLICES, VOWELS, allowedLetters, alsoKeeps, checkPhrase, holdsRule, isParam, isSlice, judgeSecret, letterAllowed, letterIn, masked, medalOf, phraseWords, ruletaSecret, saidPhrase, sliceAt } from '../src/lib/oulipo/ruleta-rules.js';
-import { everyReservePhrase, reservePhrase } from '../src/lib/oulipo/ruleta-reserves.js';
+import { parametersOf } from '../src/lib/oulipo/ruleta-rules.js';
+import { everyReservePhrase, reservePhrase, reservePhrases } from '../src/lib/oulipo/ruleta-reserves.js';
 import { decodeWordTable, unknownWords } from '../src/lib/words.js';
 import { SAPPHO_MODEL, THINKING_MODEL } from '../src/lib/server/sappho-persona.js';
 import { modelFor, parsePhrase, parsePhrases, phraseCall, phrasePrompt, writePhrase } from '../src/lib/server/ruleta-gulliver.js';
@@ -125,11 +126,21 @@ describe('the secrets', () => {
             }
             assert.deepEqual(Object.keys(drawn).sort(), KINDS.map((one) => one.id).sort(), `${locale}: every kind comes`);
             for (const one of KINDS) {
-                const list = one.param === 'vowel' ? [...VOWELS] : one.param === 'word' ? ACROSTICS[locale] : one.param === '' ? [''] : [...LETTERS[locale][/** @type {'without' | 'carries' | 'tautogram'} */ (one.id)]];
+                const list = one.param === 'vowel' ? [...parametersOf('onevowel', locale)] : one.param === 'word' ? ACROSTICS[locale] : one.param === '' ? [''] : [...LETTERS[locale][/** @type {'without' | 'carries' | 'tautogram'} */ (one.id)]];
                 for (const param of list) assert.ok(drawn[one.id].has(param), `${locale}: ${one.id} ${param} never came in ten years`);
             }
         }
         assert.equal(ruletaSecret(DAY, 'de', 1).kind, ruletaSecret(DAY, 'en', 1).kind);
+    });
+
+    it('the letters kept are those a phrase can be made of: a letter carried everywhere is a vowel, and no phrase of one vowel is asked for in I or U', () => {
+        for (const locale of LANGS) {
+            assert.deepEqual([...LETTERS[locale].carries], ['a', 'e', 'o'], `${locale}: a letter carried everywhere`);
+            assert.ok(!parametersOf('onevowel', locale).includes('u') && !parametersOf('onevowel', locale).includes('i'), `${locale}: the vowels of one vowel`);
+            for (const kind of ['carries', 'tautogram']) for (const param of parametersOf(kind, locale)) assert.equal(isParam(kind, param, locale), true);
+        }
+        assert.equal(isParam('onevowel', 'u', 'es'), false, 'a phrase of U is nobody’s to write');
+        assert.equal(isParam('carries', 's', 'es'), false, 'the quick model wrote nothing under it on production’s first day');
     });
 
     it('what keeps a secret and what does not', () => {
@@ -165,13 +176,26 @@ describe('the secrets', () => {
 describe('a phrase as the day’s', () => {
     it('every phrase of the reserve keeps the secret it was written for, the table of its language asked, and keeps no stronger one', () => {
         const all = everyReservePhrase();
-        assert.equal(all.length, 19);
+        assert.equal(all.length, 49);
+        for (const one of all) assert.ok(isParam(one.kind, one.param, one.locale), `${one.locale}: ${one.kind} ${one.param} is one the page can name`);
+        for (const locale of LANGS) for (const one of KINDS) assert.ok(reservePhrases(locale, one.id).length >= (HARD_KINDS.includes(one.id) ? 2 : 3), `${locale} ${one.id}: how many the reserve holds`);
         for (const one of all) {
             const verdict = checkPhrase(one.phrase, one.kind, one.param, one.locale, unknownOf(one.locale));
             assert.equal(verdict.ok, true, `${one.locale} ${one.kind} ${one.param}: ${verdict.reason} ${verdict.strange.join(', ')} ${JSON.stringify(verdict.stronger)} — ${one.phrase}`);
             assert.deepEqual(verdict.words, words(one.phrase));
         }
         for (const locale of LANGS) for (const one of KINDS) assert.ok(reservePhrase(locale, one.id, 'x'), `${locale} has a phrase for ${one.id}`);
+    });
+
+    it('never gives again a phrase the day has already used in the language, while the reserve has another', () => {
+        const every = reservePhrases('es', 'carries').map((one) => one.phrase);
+        assert.ok(every.length >= 2, 'the kind has more than one phrase');
+        const first = reservePhrase('es', 'carries', 'day:2')?.phrase ?? '';
+        assert.ok(first, 'a phrase is drawn');
+        const second = reservePhrase('es', 'carries', 'day:2', [first]);
+        assert.ok(second && second.phrase !== first, 'another one, the first being used');
+        assert.equal(reservePhrase('es', 'carries', 'day:2', every.slice(0, -1))?.phrase, every[every.length - 1], 'the last one left');
+        assert.equal(reservePhrase('es', 'carries', 'day:2', every)?.phrase, first, 'when every one was used, the seed decides again');
     });
 
     it('refuses a phrase by what is wrong with it, the first thing looked at first', () => {
@@ -296,7 +320,7 @@ describe('what Gulliver writes', () => {
             assert.ok(phrasePrompt(/** @type {'en'} */ (locale), { kind: 'tautogram', param: 'q' }).includes('Q'), locale);
             assert.ok(phrasePrompt(/** @type {'en'} */ (locale), { kind: 'onevowel', param: 'e' }).includes('A'), locale);
         }
-        assert.ok(phrasePrompt('en', { kind: 'carries', param: 'e' }).includes('A, O, I'), 'the other letters that would make it another secret');
+        assert.ok(phrasePrompt('en', { kind: 'carries', param: 'e' }).includes('A, O'), 'the other vowels: a letter carried everywhere is a vowel');
         assert.equal(phrasePrompt(/** @type {'en'} */ ('de'), { kind: 'vowelstart' }), phrasePrompt('en', { kind: 'vowelstart' }), 'a language the site has not is English');
     });
 
@@ -323,6 +347,10 @@ describe('what Gulliver writes', () => {
         assert.equal(await writePhrase(failing, 'en', secret, unknownOf('en')), null);
         assert.equal(failing.calls.length, 3, 'the fourth answer is never asked for');
 
+        const notResort = fakeAi(['{"phrase":"Nope nope nope"}', '{"phrase":"Still nope nope nope"}', '{"phrase":"Yet again nope nope"}', `{"phrase":"${ACROSTIC.phrase}"}`]);
+        assert.equal(await writePhrase(notResort, 'en', secret, unknownOf('en'), false), null);
+        assert.equal(notResort.calls.length, 3, 'and by a round played again the model that thinks is never asked');
+
         const Fault = new Error('a call that did not come');
         const faulted = fakeAi([Fault, `{"phrase":"${ACROSTIC.phrase}"}`]);
         const afterFault = await writePhrase(faulted, 'en', secret, unknownOf('en'));
@@ -346,6 +374,23 @@ describe('what Gulliver writes', () => {
         assert.deepEqual(parsePhrases('["Uno dos tres cuatro", 7]'), ['Uno dos tres cuatro']);
         assert.deepEqual(parsePhrases('{"lines":["x"]}'), []);
         assert.equal(parsePhrase('{"phrases":["Uno dos tres cuatro", "Cinco seis siete ocho"]}'), 'Uno dos tres cuatro');
+    });
+
+    it('for the day’s own phrase, when the quick model has written nothing three times, the model that thinks is asked once before the reserve', async () => {
+        const secret = { kind: 'acrostic', param: 'OULIPO' };
+        const ai = fakeAi(['{"phrase":"Nope nope nope"}', '{"phrase":"Still nope nope nope"}', '{"phrase":"Yet again nope nope"}', `{"phrase":"${ACROSTIC.phrase}"}`]);
+        const written = await writePhrase(ai, 'en', secret, unknownOf('en'), true);
+        assert.equal(written?.phrase, ACROSTIC.phrase);
+        assert.equal(written?.model, THINKING_MODEL);
+        assert.equal(written?.attempts, 4);
+        assert.deepEqual(ai.calls.map((one) => one.model), [SAPPHO_MODEL, SAPPHO_MODEL, SAPPHO_MODEL, THINKING_MODEL]);
+        assert.ok(ai.calls[3].input.max_tokens >= 2000, 'room for its thinking');
+        const failing = fakeAi(['{"phrase":"Nope nope nope"}', '{"phrase":"Still nope nope nope"}', '{"phrase":"Yet again nope nope"}', '{"phrase":"Nope once more"}']);
+        assert.equal(await writePhrase(failing, 'en', secret, unknownOf('en'), true), null, 'and once alone');
+        assert.equal(failing.calls.length, 4);
+        const hard = fakeAi(['{"phrase":"Nope nope nope"}', '{"phrase":"Still nope nope nope"}', '{"phrase":"Yet again nope nope"}']);
+        assert.equal(await writePhrase(hard, 'en', { kind: 'without', param: 'e' }, unknownOf('en'), true), null);
+        assert.equal(hard.calls.length, 3, 'a kind the model that thinks writes is asked nothing more');
     });
 
     it('a letter left out goes to the model that thinks', async () => {
@@ -380,14 +425,45 @@ describe('the phrases of the day', () => {
     it('what none of Gulliver’s phrases may be, a phrase of the reserve is, under the secret it was written for', async () => {
         const db = new SqliteD1();
         const day = dayOf('en', 1, 'acrostic', 'OULIPO');
-        const ai = fakeAi(['{"phrase":"Nope nope nope"}', '{"phrase":"Nope nope nope"}', '{"phrase":"Nope nope nope"}']);
+        const ai = fakeAi(['{"phrase":"Nope nope nope"}', '{"phrase":"Nope nope nope"}', '{"phrase":"Nope nope nope"}', '{"phrase":"Nope once more"}']);
         const row = await ensureRuletaDay(db, ai, day, 'en', 1, ASSETS);
-        assert.equal(ai.calls.length, 3);
+        assert.equal(ai.calls.length, 4, 'three of the quick model, and one of the model that thinks for the day’s own phrase');
+        assert.equal(ai.calls[3].model, THINKING_MODEL);
         assert.equal(Number(row.reserved), 1);
         const reserve = reservePhrase('en', 'acrostic', `${day}:1`);
         assert.equal(row.phrase, reserve?.phrase);
         assert.equal(row.param, reserve?.param);
         assert.equal(checkPhrase(row.phrase, 'acrostic', String(row.param), 'en', unknownOf('en')).ok, true);
+    });
+
+    it('a round played again is not given the day’s own phrase over again when both come from the reserve', async () => {
+        // A day whose round and whose first round played again draw the same kind, in Spanish.
+        let day = '';
+        for (let at = 0; at < 3650 && !day; at++) {
+            const own = ruletaSecret(dayAfter(at), 'es', 1);
+            const again = ruletaSecret(dayAfter(at), 'es', 2);
+            if (own.kind === again.kind && !HARD_KINDS.includes(own.kind)) day = dayAfter(at);
+        }
+        assert.ok(day, 'such a day comes within ten years');
+        const db = new SqliteD1();
+        const refusing = () => fakeAi(['{"phrase":"Nope nope nope"}', '{"phrase":"Nope nope nope"}', '{"phrase":"Nope nope nope"}']);
+        const own = await ensureRuletaDay(db, refusing(), day, 'es', 1, ASSETS);
+        const again = await ensureRuletaDay(db, refusing(), day, 'es', 2, ASSETS);
+        assert.equal(Number(own.reserved), 1);
+        assert.equal(Number(again.reserved), 1);
+        assert.equal(again.kind, own.kind, 'the reserve’s phrase of the kind drawn');
+        assert.notEqual(again.phrase, own.phrase, 'another phrase of the reserve');
+    });
+
+    it('the day’s own phrase that the quick model cannot write is written by the model that thinks before the reserve is read', async () => {
+        const db = new SqliteD1();
+        const day = dayOf('en', 1, 'acrostic', 'OULIPO');
+        const ai = fakeAi(['{"phrase":"Nope nope nope"}', '{"phrase":"Nope nope nope"}', '{"phrase":"Nope nope nope"}', `{"phrase":"${ACROSTIC.phrase}"}`]);
+        const row = await ensureRuletaDay(db, ai, day, 'en', 1, ASSETS);
+        assert.equal(Number(row.reserved), 0);
+        assert.equal(row.model, THINKING_MODEL);
+        assert.equal(row.phrase, ACROSTIC.phrase);
+        assert.equal(ai.calls.length, 4);
     });
 
     it('a letter left out takes the model that thinks; a round played again never draws one', async () => {
@@ -400,6 +476,7 @@ describe('the phrases of the day', () => {
         const spareDay = dayOf('en', 2, 'carries', 'e');
         const spares = fakeAi(['{"phrase":"Nope nope nope"}', '{"phrase":"Nope nope nope"}', '{"phrase":"Nope nope nope"}']);
         const spare = await ensureRuletaDay(db, spares, spareDay, 'en', 2, ASSETS);
+        assert.equal(spares.calls.length, 3, 'a round played again never asks the model that thinks for a kind the quick model writes');
         assert.equal(spare.kind, 'carries', 'the kind drawn for a round played again, or the reserve’s own of it');
         assert.ok(!HARD_KINDS.includes(spare.kind));
         assert.equal((await readRuletaDay(db, spareDay, 'en', 2))?.ruleta_date, spareDay, 'another phrase of the day, apart from the day’s own');
