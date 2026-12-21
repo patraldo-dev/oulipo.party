@@ -10,14 +10,19 @@
      touch. While few people play, a player whose day's round is over may play
      another on another phrase of the day: kept, and counting for nothing. The
      phrase of the day is asked for from here if the night's warming did not
-     write it. -->
+     write it. The door to the rooms stands in the header (RuletaRoomDoor.svelte).
+     -->
 <script>
     import { onMount } from 'svelte';
+    import { page } from '$app/state';
     import { fill, t } from '#lib/i18n/index.js';
     import GameCards from '#lib/components/GameCards.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
+    import RuletaRoomDoor from '#lib/components/RuletaRoomDoor.svelte';
+    import RuletaWheel from '#lib/components/RuletaWheel.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import { post } from '#lib/api.js';
+    import { SPIN_MS, angleOf, angleTo, colourOf, turnTo } from '#lib/oulipo/ruleta-wheel.js';
     import { DAYS_OWN, KINDS, RULETA, SLICES, allowedLetters, isParam, isSlice, kindOf, parametersOf, sliceOf, trailGlyphs } from '#lib/oulipo/ruleta-rules.js';
 
     /** @typedef {import('#lib/oulipo/types.js').RuletaRoundView} RuletaRoundView */
@@ -33,10 +38,13 @@
         locale: data.locale,
         today: data.today,
         rounds: /** @type {RuletaRoundView[]} */ (data.rounds ?? []),
-        board: /** @type {RuletaBoardRow[]} */ (data.board ?? [])
+        board: /** @type {RuletaBoardRow[]} */ (data.board ?? []),
+        rooms: /** @type {import('#lib/oulipo/types.js').RuletaRoomRow[]} */ (data.rooms ?? [])
     };
 
     const lang = initial.locale;
+    /** Reached from a room the player has just left: the page says so, and the door in the header no longer holds that room. */
+    const justLeft = $derived(page.state?.left === true);
     const LOGIN = '/sign-in?redirect=%2Fruleta';
     const SIGNUP = '/sign-up?redirect=%2Fruleta';
     const PIPS = Array.from({ length: RULETA.turns }).map((_, at) => at);
@@ -48,11 +56,6 @@
         { id: 'silver', glyph: '🥈' },
         { id: 'gold', glyph: '🥇' }
     ]);
-    /** What each slice of the wheel carries, upright over it; the legend under the wheel names it. */
-    const SLICE_MARKS = ['A', 'Z', 'K', 'OULIPO', '≠E', '★', '×2', '?'];
-    /** How long the wheel takes to come to rest, and a breath after it. */
-    const SPIN_MS = 2800;
-
     /** @type {Record<string, string>} */
     const ERROR_KEYS = {
         no_engine: 'ruleta.writing_failed',
@@ -106,27 +109,6 @@
     /** Whether the day's phrase was asked for already, so it is not asked for twice at once. */
     let askedFor = false;
 
-    // The wheel: eight slices of forty-five degrees from the top, clockwise, and the pointer over the top.
-    const DEG = Math.PI / 180;
-    /** A point of the wheel: `deg` from the top, clockwise, and `r` from its centre. @param {number} deg @param {number} r @returns {[number, number]} */
-    const pointAt = (deg, r) => [110 + r * Math.sin(deg * DEG), 110 - r * Math.cos(deg * DEG)];
-    /** The slice `at` of the wheel as a path. @param {number} at */
-    function wedge(at) {
-        const [x0, y0] = pointAt(at * 45, 100);
-        const [x1, y1] = pointAt((at + 1) * 45, 100);
-        return `M110 110 L${x0} ${y0} A100 100 0 0 1 ${x1} ${y1} Z`;
-    }
-    /** How far a slice's middle stands from the top before the wheel turns: its mark is set over it by the same turn as the wheel's. @param {number} at */
-    const markTurn = (at) => at * 45 + 22.5 + wheelTurns;
-    /** How far the wheel must stand for a slice to be under the pointer: its middle brought to the top. @param {string} slice */
-    function angleOf(slice) {
-        const at = SLICES.findIndex((one) => one.id === slice);
-        return at < 0 ? 0 : 360 - (at * 45 + 22.5);
-    }
-    /** The same, a little off the exact middle, so that no two stops are alike. @param {string} slice */
-    const angleTo = (/** @type {string} */ slice) => angleOf(slice) + Math.random() * 18 - 9;
-    /** The place of a slice in the wheel, from one: its colour. @param {string} slice */
-    const colourOf = (slice) => SLICES.findIndex((one) => one.id === slice) + 1;
 
     /** The round on the page, or null while the day's phrase is not there. */
     const round = $derived(rounds.find((one) => one.replay === playing) ?? null);
@@ -250,8 +232,7 @@
             if (!sameDay(sent)) return;
             keep(sent);
             // Never a shorter way back: at least two whole turns ahead of where the wheel stands.
-            const target = angleTo(given);
-            wheelTurns += 720 + ((((target - (wheelTurns % 360)) % 360) + 360) % 360);
+            wheelTurns = turnTo(wheelTurns, angleTo(given));
             window.setTimeout(
                 () => {
                     spinning = false;
@@ -505,6 +486,8 @@
             <h1>{$t('hub.ruleta_title')}</h1>
             <p class="tagline">{$t('ruleta.tagline')}</p>
         </div>
+        <!-- The door to the rooms: a touch starts one, a code joins one, and the rooms this player is in are the way back. -->
+        <RuletaRoomDoor rooms={initial.rooms} news={justLeft ? 'siege.left' : ''} />
     </header>
 
     {#if notice}
@@ -622,19 +605,7 @@
 
             {#if !round.phraseSaid}
                 <div class="ruleta-top">
-                    <div class="ruleta-wheel">
-                        <svg class="ruleta-disc" class:still viewBox="0 0 220 220" style="transform: rotate({wheelTurns}deg)" aria-hidden="true">
-                            {#each SLICES as one, at (one.id)}
-                                <path d={wedge(at)} fill={`var(--ruleta-c-${at + 1})`} />
-                            {/each}
-                            <circle class="ruleta-hub" cx="110" cy="110" r="15" />
-                        </svg>
-                        {#each SLICES as one, at (one.id)}
-                            <!-- Turned with its slice about the wheel's centre, carried out along it, and turned back about itself: upright wherever the wheel stops. -->
-                            <span class="ruleta-mark ruleta-mark-{at + 1}" class:still style="transform: rotate({markTurn(at)}deg) translateY(calc(var(--ruleta-wheel) * -0.264)) rotate({-markTurn(at)}deg)" aria-hidden="true">{SLICE_MARKS[at]}</span>
-                        {/each}
-                        <svg class="ruleta-pointer" viewBox="0 0 24 30" aria-hidden="true"><path d="M1 1H23L12 29Z" /></svg>
-                    </div>
+                    <RuletaWheel turns={wheelTurns} {still} />
 
                     <div class="ruleta-side">
                         <p class="ruleta-says" aria-live="polite">

@@ -39,10 +39,10 @@ export const SIEGE = Object.freeze({
 
 const CODE = new RegExp(`^[${SIEGE.codeAlphabet}]{${SIEGE.codeLength}}$`);
 
-/** A code as a player may type or paste it: any case, with spaces, dashes, or a full link to a room of any game (/siege/CODE, /sneakle/CODE, /basta/sala/CODE, /miroir/sala/CODE). @param {unknown} value */
+/** A code as a player may type or paste it: any case, with spaces, dashes, or a full link to a room of any game (/siege/CODE, /sneakle/CODE, /basta/sala/CODE, /miroir/sala/CODE, /ruleta/sala/CODE). @param {unknown} value */
 export function normalizeCode(value) {
     const raw = String(value ?? '').trim();
-    const fromLink = raw.match(/\/(?:siege|sneakle|basta\/sala|miroir\/sala)\/([^/?#\s]+)/i);
+    const fromLink = raw.match(/\/(?:siege|sneakle|basta\/sala|miroir\/sala|ruleta\/sala)\/([^/?#\s]+)/i);
     const candidate = fromLink ? fromLink[1] : raw;
     return candidate.toUpperCase().replace(/[\s-]/g, '');
 }

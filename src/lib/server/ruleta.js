@@ -20,7 +20,7 @@
 /** @typedef {import('./word-tables.js').Assets} Assets */
 
 import { isLang } from '#lib/oulipo/engine.js';
-import { DAYS_OWN, HARD_KINDS, RULETA, SLICES, allowedLetters, isKind, isLetter, isParam, judgeSecret, kindOf, letterAllowed, letterIn, masked, medalOf, phraseWords, ruletaSecret, saidPhrase, sliceAt } from '#lib/oulipo/ruleta-rules.js';
+import { DAYS_OWN, HARD_KINDS, RULETA, SLICES, allowedLetters, isDayNumber, isKind, isLetter, isParam, judgeSecret, kindOf, letterAllowed, letterIn, masked, medalOf, phraseWords, ruletaSecret, saidPhrase, sliceAt } from '#lib/oulipo/ruleta-rules.js';
 import { reservePhrase } from '#lib/oulipo/ruleta-reserves.js';
 import { unknownWords } from '#lib/words.js';
 import { getToday } from './day.js';
@@ -69,18 +69,21 @@ export const readRuletaDay = (db, day, locale, no = DAYS_OWN) => db.prepare('SEL
  * wait for it is long. For the day's own phrase, when the quick model has
  * written nothing, the model that thinks is asked once before the reserve.
  * What none of his phrases may be, the reserve is — never a phrase the day
- * has already used in the language, while the reserve has another.
+ * has already used in the language, while the reserve has another. A room's
+ * phrase (ruleta-room.js) is written here too, under its own number of
+ * ROOM_POOL, when a round needs one; it is asked of the quick model only.
  * @param {Db} db
  * @param {Engine | null | undefined} ai
  * @param {string} day
  * @param {Lang} locale
- * @param {number} [no]
+ * @param {number} [no] The day's own by 1, another by its number, a room's by its own.
  * @param {Assets} [assets] The Worker's own assets, for the language's table of words.
  * @returns {Promise<Row>}
  */
 export async function ensureRuletaDay(db, ai, day, locale, no = DAYS_OWN, assets = undefined) {
     if (!isLang(locale)) throw new DuelError(400, 'bad_locale');
-    const number = Number.isInteger(no) && /** @type {number} */ (no) >= DAYS_OWN && /** @type {number} */ (no) <= RULETA.replaysPerDay + 1 ? /** @type {number} */ (no) : DAYS_OWN;
+    // The day's own by 1, a replay by its number, or a room's by its own (ROOM_POOL); anything else is the day's own.
+    const number = isDayNumber(no) ? Number(no) : DAYS_OWN;
     const existing = await readRuletaDay(db, day, locale, number);
     if (existing) return existing;
     if (!ai) throw new DuelError(503, 'no_engine');

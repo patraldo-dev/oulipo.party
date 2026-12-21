@@ -787,6 +787,92 @@ export interface MiroirRoomRow {
     status: 'idle' | MiroirRoomPhase;
 }
 
+// ── Ruleta in a room ───────────────────────────────────────────────────
+
+/** A round of Ruleta in a room is under way or over. */
+export type RuletaRoomPhase = 'playing' | 'done';
+
+/** One move of a round of Ruleta in a room, as the players see it. */
+export interface RuletaRoomMoveView {
+    /** A letter asked for, a hint taken, a naming, a turn passed, or the ending. */
+    type: 'letter' | 'hint' | 'guess' | 'pass' | 'end';
+    /** Who made it, by the name they go by; empty when nobody did. */
+    by: string;
+    mine: boolean;
+    letter: string;
+    found: boolean;
+    /** The slice a letter was asked under, and the kind a naming named. */
+    slice: string;
+    points: number;
+    /** A naming that was the phrase or the secret. */
+    ok: boolean;
+    /** A naming of another secret the phrase keeps as well. */
+    weaker: boolean;
+    /** A naming that said the phrase; an ending that said it or completed it. */
+    phrase: boolean;
+    /** `time` or `gone` for a turn passed; how the round ended for the ending. */
+    why: string;
+}
+
+/** A round of Ruleta in a room, as one player sees it. */
+export interface RuletaRoomRoundView {
+    id: string;
+    no: number;
+    day: string;
+    phase: RuletaRoomPhase;
+    /** The phrase with its letters hidden until they are asked for; whole once the round is over. */
+    words: string[];
+    /** The letters asked for, in order, and whether each is in the phrase. */
+    asked: { letter: string; found: boolean; by: string }[];
+    /** The last moves of the round, oldest first. */
+    trail: RuletaRoomMoveView[];
+    /** The slice the wheel gave and that waits to be played; empty when none does. */
+    slice: string;
+    /** Whose turn it is, and how long it has; null once the round is over. */
+    turn: { userId: string; name: string; mine: boolean; left: number } | null;
+    turnNo: number;
+    /** The key of the hint the wheel gave this player alone, and only to them; empty when they took none. */
+    hint: string;
+    /** The points of the round so far, most first: of everyone in the room and everyone who played. */
+    scores: { userId: string; name: string; mine: boolean; points: number }[];
+    /** How the round ended and who ended it, once it is over. */
+    end: { how: 'rule' | 'phrase' | 'complete' | 'closed'; by: string; mine: boolean } | null;
+    /** The secret, once the round is over. */
+    secret: { kind: string; param: string } | null;
+}
+
+/** A room of Ruleta as one player sees it. */
+export interface RuletaRoomView {
+    code: string;
+    locale: Lang;
+    date: string;
+    /** The room's latest round's phase, or `idle` when it has none. */
+    status: 'idle' | RuletaRoomPhase;
+    now: number;
+    members: { userId: string; name: string; host: boolean; mine: boolean; here: boolean }[];
+    /** This player runs the room. */
+    host: boolean;
+    canTakeHost: boolean;
+    /** A round may be opened now, by this player. */
+    canOpen: boolean;
+    /** This player runs the room, and a round is under way: they may close it. */
+    canClose: boolean;
+    nextWhy: '' | 'alone' | 'limit';
+    round: RuletaRoomRoundView | null;
+    /** The room's points of the day, most first — and among equals in points, whoever took more rounds first. */
+    tally: { userId: string; name: string; mine: boolean; points: number; rounds: number }[];
+    /** The day's rounds before the latest one, with who took each. */
+    earlier: { no: number; how: string; by: string; points: number }[];
+}
+
+/** A room of Ruleta the player is in, for the door: how its latest round stands. */
+export interface RuletaRoomRow {
+    code: string;
+    locale: Lang;
+    members: number;
+    status: 'idle' | RuletaRoomPhase;
+}
+
 // ── Basta ──────────────────────────────────────────────────────────────
 
 /** One line of a closed Basta sheet: the answer, the verdict on it, and its points. */

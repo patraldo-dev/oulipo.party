@@ -56,6 +56,7 @@ export class SqliteD1 {
         this.db.exec(sql('migrations/0029_miroir.sql'));
         this.db.exec(sql('migrations/0030_miroir_rooms.sql'));
         this.db.exec(sql('migrations/0031_ruleta.sql'));
+        this.db.exec(sql('migrations/0032_ruleta_rooms.sql'));
     }
 
     prepare(query) {

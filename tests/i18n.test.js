@@ -3,7 +3,7 @@
 // shown to that language's members as the key itself, and nothing else fails,
 // in tests, in the type check or in the build.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { test } from 'node:test';
 
 /** @typedef {Record<string, string>} Dictionary */
@@ -57,5 +57,31 @@ test('a message with a number in one language keeps it in the others', () => {
                 assert.ok(holes(dictionaries[name][key]).includes(hole), `${name}: "${key}" lost ${hole}`);
             }
         }
+    }
+});
+
+test('every key the site names is in the three languages', () => {
+    // A key a page names and no dictionary holds is shown to everybody as the
+    // key itself — a card on the door's page of Ruleta's rooms said
+    // «ruleta.room_yours» — and nothing else says so: not the tests above,
+    // not the type check, not the build. A key whose last word is built as
+    // the page runs (`ruleta.room_status_${status}`) is never named whole,
+    // and is not looked for here.
+    const prefixes = new Set(Object.keys(dictionaries.es).map((key) => key.split('.')[0]));
+    /** Every file of the site under a folder. @param {string} path */
+    const walk = (path) =>
+        statSync(new URL(path, import.meta.url)).isDirectory()
+            ? readdirSync(new URL(path, import.meta.url)).flatMap((one) => walk(`${path}/${one}`))
+            : [path];
+    const named = new Set();
+    for (const file of walk('../src').filter((one) => /\.(svelte|js|ts)$/.test(one))) {
+        for (const found of readFileSync(new URL(file, import.meta.url), 'utf8').matchAll(/'([a-z][a-z_0-9]*(?:\.[a-z][a-z_0-9]*)+)'/g)) {
+            if (prefixes.has(found[1].split('.')[0])) named.add(found[1]);
+        }
+    }
+    assert.ok(named.size > 100, 'the site names its keys in whole');
+    for (const name of NAMES) {
+        const missing = [...named].filter((key) => !(key in dictionaries[name])).sort();
+        assert.deepEqual(missing, [], `${name} is missing keys the site names`);
     }
 });

@@ -4499,8 +4499,8 @@ a.basta-variant:focus-visible {
 
 /* The wheel's eight slices, in the site's own pastels: the same in both
    themes, as the tiles keep their colours. The tiles of the phrase are sized
-   to its longest word, so that a word of twelve letters stands whole on a
-   telephone. */
+   to its longest word where the phrase stands (.ruleta-words), so that a word
+   of twelve letters fits the column whole on a telephone. */
 .ruleta-page {
   --ruleta-c-1: #f7da21;
   --ruleta-c-2: #9ec2ff;
@@ -4511,10 +4511,11 @@ a.basta-variant:focus-visible {
   --ruleta-c-7: #f2b5cf;
   --ruleta-c-8: #c9e5b0;
   --ruleta-wheel: 15rem;
-  --ruleta-longest: 8;
-  --ruleta-tile: min(2.5rem, calc((100vw - 2.5rem - (var(--ruleta-longest) - 1) * 3px) / var(--ruleta-longest)));
 }
+/* The head of /ruleta holds the door to the rooms beside the title, as Miroir's does. */
 .ruleta-head {
+  align-items: center;
+  flex-wrap: wrap;
   margin-bottom: 1.25rem;
 }
 .ruleta-stage {
@@ -4581,8 +4582,16 @@ a.basta-variant:focus-visible {
 
 /* The phrase: a tile a letter, a narrow one an apostrophe or a hyphen, and
    the words wrapping as a line does. A letter not yet asked for is an empty
-   tile with its foot alone. */
+   tile with its foot alone. The block is a size container, so a tile is
+   measured against the width the phrase truly has here — the card's, not the
+   window's — and against the longest word the page names: never wider than
+   what lets that word stand whole. Sized once for a word of eight letters
+   against the window, a longer word pushed the card past the edge of a
+   telephone. */
 .ruleta-words {
+  container-type: inline-size;
+  --ruleta-longest: 8;
+  --ruleta-tile: min(2.5rem, calc((100cqw - (var(--ruleta-longest) - 1) * 3px) / var(--ruleta-longest)));
   display: flex;
   flex-wrap: wrap;
   justify-content: center;

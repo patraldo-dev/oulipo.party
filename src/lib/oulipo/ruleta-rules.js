@@ -161,6 +161,23 @@ export function isParam(kind, param, locale) {
 export const DAYS_OWN = 1;
 
 /**
+ * The numbers a room's phrases are kept under in `ruleta_days` (Ruleta in a
+ * room, ruleta-room-rules.js): never the day's own nor a replay's, so that a
+ * room never plays a phrase a player may have read in the daily.
+ */
+export const ROOM_POOL = Object.freeze([100, 199]);
+
+/**
+ * Whether `no` names a phrase of the day at all: the day's own, a replay's,
+ * or one a room may play.
+ * @param {unknown} no
+ */
+export const isDayNumber = (no) => {
+    const number = Number(no);
+    return Number.isInteger(number) && ((number >= DAYS_OWN && number <= RULETA.replaysPerDay + 1) || (number >= ROOM_POOL[0] && number <= ROOM_POOL[1]));
+};
+
+/**
  * A seed as a number of thirty-two bits, well mixed in every bit: FNV-1a
  * and the final stir of MurmurHash3, so that seeds which differ in one
  * character fall all over the range.

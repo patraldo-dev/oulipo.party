@@ -21,9 +21,10 @@ export const SITEMAP_PAGES = Object.freeze([
     { path: '/snowball', changefreq: 'daily', priority: '0.7' },
     { path: '/miroir', changefreq: 'daily', priority: '0.7' },
     { path: '/ruleta', changefreq: 'daily', priority: '0.7' },
-    // The doors of Basta's and Miroir's rooms; a room itself is entered with its code, and is not listed.
+    // The doors of Basta's, Miroir's and Ruleta's rooms; a room itself is entered with its code, and is not listed.
     { path: '/basta/sala', changefreq: 'monthly', priority: '0.5' },
     { path: '/miroir/sala', changefreq: 'monthly', priority: '0.5' },
+    { path: '/ruleta/sala', changefreq: 'monthly', priority: '0.5' },
     // The variants of Basta’s second wall, in the order they stand on it.
     ...LIVE_VARIANTS.filter((one) => one.path && one.path !== '/basta').map(({ path }) => ({
         path: /** @type {string} */ (path),

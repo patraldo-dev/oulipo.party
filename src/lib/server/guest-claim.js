@@ -241,6 +241,11 @@ async function claimAnonymousSneak(db, guestId, memberId) {
             }
         }
     }
+
+    // The moves a guest made in the rooms of Ruleta, and the turns and the rounds that were theirs. Nothing of theirs can be twice the member's.
+    await db.prepare('UPDATE ruleta_room_moves SET user_id = ? WHERE user_id = ?').bind(memberId, guestId).run();
+    await db.prepare('UPDATE ruleta_room_rounds SET turn_user = ? WHERE turn_user = ?').bind(memberId, guestId).run();
+    await db.prepare('UPDATE ruleta_room_rounds SET winner = ? WHERE winner = ?').bind(memberId, guestId).run();
 }
 
 /**
