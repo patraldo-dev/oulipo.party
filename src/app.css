@@ -4570,6 +4570,10 @@ a.basta-variant:focus-visible {
   height: 0.78rem;
   border-radius: 50%;
   border: 1.5px solid var(--ruleta);
+  transition:
+    background 0.3s,
+    border-color 0.3s,
+    opacity 0.3s;
 }
 .ruleta-turns li.spent {
   border-color: var(--text-muted);
@@ -4580,49 +4584,99 @@ a.basta-variant:focus-visible {
   margin-left: 0.4rem;
 }
 
-/* The phrase: a tile a letter, a narrow one an apostrophe or a hyphen, and
-   the words wrapping as a line does. A letter not yet asked for is an empty
-   tile with its foot alone. The block is a size container, so a tile is
-   measured against the width the phrase truly has here — the card's, not the
-   window's — and against the longest word the page names: never wider than
-   what lets that word stand whole. Sized once for a word of eight letters
-   against the window, a longer word pushed the card past the edge of a
-   telephone. */
+/* The phrase: a small square card a letter, which turns over to show the
+   letter once it is asked for; a narrow one an apostrophe or a hyphen, as it
+   stands; and the words wrapping as a line does. The block is a size
+   container, so a card is measured against the width the phrase truly has
+   here — the card's, not the window's — and against the longest word the page
+   names: never wider than what lets that word stand whole. Sized once for a
+   word of eight letters against the window, a longer word pushed the card
+   past the edge of a telephone. */
 .ruleta-words {
   container-type: inline-size;
   --ruleta-longest: 8;
   --ruleta-tile: min(2.5rem, calc((100cqw - (var(--ruleta-longest) - 1) * 3px) / var(--ruleta-longest)));
+  --ruleta-turn: 0.52s;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   align-items: flex-end;
-  gap: 0.55rem 1.1rem;
+  gap: 0.65rem 1.1rem;
   margin: 1.15rem 0 1.35rem;
 }
 .ruleta-word {
   display: inline-flex;
   gap: 3px;
 }
+/* A card turns about its upright edge, a little in perspective, as a card
+   laid on a table turns; the cards a move brought to light turn one after
+   another (--wait, set by the page, RuletaTiles.svelte). */
 .ruleta-tile {
-  display: inline-grid;
-  place-items: center;
+  position: relative;
+  display: inline-block;
   width: var(--ruleta-tile);
-  height: calc(var(--ruleta-tile) * 1.32);
-  border-bottom: 3px solid var(--text);
-  border-radius: 7px 7px 0 0;
+  height: var(--ruleta-tile);
+  transform: perspective(24rem) rotateY(0deg);
+  transform-style: preserve-3d;
+  transition: transform var(--ruleta-turn) cubic-bezier(0.3, 0.9, 0.36, 1);
+  transition-delay: var(--wait, 0ms);
+}
+.ruleta-tile.open {
+  transform: perspective(24rem) rotateY(180deg);
+}
+.ruleta-face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: calc(var(--ruleta-tile) * 0.22);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+/* The back: the card's face while the letter is hidden, with the foot the tiles always had. */
+.ruleta-back {
+  border: 1.5px solid var(--text-muted);
+  background: var(--surface-raised);
+  box-shadow: inset 0 -3px 0 var(--border);
+}
+/* The front: the letter, in the game's green. */
+.ruleta-front {
+  transform: rotateY(180deg);
+  border: 1.5px solid var(--ruleta);
+  background: var(--ruleta-soft);
   font-family: var(--font-heading);
-  font-size: calc(var(--ruleta-tile) * 0.74);
+  font-size: calc(var(--ruleta-tile) * 0.6);
   font-style: normal;
   font-weight: 800;
   line-height: 1;
   color: var(--text);
 }
-.ruleta-tile.open {
-  background: var(--surface-raised);
+/* A result set out as it comes: every card turns, in the order they read, as it is laid. */
+.ruleta-words.deal .ruleta-tile.of-now.open {
+  animation: ruleta-turn var(--ruleta-turn) cubic-bezier(0.3, 0.9, 0.36, 1) backwards;
+  animation-delay: calc(var(--deal-from, 0s) + var(--wait, 0ms));
+}
+@keyframes ruleta-turn {
+  from {
+    transform: perspective(24rem) rotateY(0deg);
+  }
+  to {
+    transform: perspective(24rem) rotateY(180deg);
+  }
 }
 .ruleta-tile.mark {
+  display: inline-grid;
+  place-items: end center;
   width: calc(var(--ruleta-tile) * 0.42);
-  border-bottom-color: transparent;
+  height: var(--ruleta-tile);
+  border: 0;
+  transform: none;
+  font-family: var(--font-heading);
+  font-size: calc(var(--ruleta-tile) * 0.6);
+  font-style: normal;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text);
 }
 
 /* The wheel at the left, and what it says at the right. The disc turns by a
@@ -4715,6 +4769,7 @@ a.basta-variant:focus-visible {
   font-size: 1.05rem;
   font-weight: 800;
   color: var(--text);
+  animation: ruleta-pop 0.4s cubic-bezier(0.2, 0.8, 0.3, 1.3);
 }
 .ruleta-says b i {
   width: 0.78rem;
@@ -4794,6 +4849,9 @@ a.basta-variant:focus-visible {
   background: var(--ruleta-soft);
   transform: translateY(-1px);
 }
+.ruleta-key.free:not(:disabled):active {
+  transform: translateY(1px) scale(0.94);
+}
 .ruleta-key:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
@@ -4827,6 +4885,34 @@ a.basta-variant:focus-visible {
   text-align: center;
   color: var(--text-muted);
 }
+/* The spin, when there is nothing else to do: a halo leaves it, again and
+   again, to be found. The button itself does not move, so that a touch lands
+   where the eye saw it. */
+.ruleta-side .btn-primary.ready {
+  animation: ruleta-halo 1.8s ease-out infinite;
+}
+/* The last chance: the turns are spent, and one naming remains. */
+.ruleta-last {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0.5rem 0 1rem;
+  padding: 0.85rem 1rem;
+  border: 1.5px solid var(--ruleta);
+  border-radius: 13px;
+  background: var(--ruleta-soft);
+  animation: ruleta-rise 0.45s ease-out both;
+}
+.ruleta-last b {
+  font-family: var(--font-heading);
+  font-size: 1.04rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.ruleta-last span {
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
 /* The hint the wheel gave stays in sight, in the gold of its slice. */
 .ruleta-hint {
   display: flex;
@@ -4837,6 +4923,7 @@ a.basta-variant:focus-visible {
   border-radius: 13px;
   background: var(--bee-soft);
   font-size: 0.95rem;
+  animation: ruleta-rise 0.4s ease-out both;
 }
 .ruleta-hint b {
   flex: none;
@@ -4996,6 +5083,73 @@ a.basta-variant:focus-visible {
 .ruleta-done .reveal-actions {
   margin-top: 1.2rem;
 }
+/* A result that came by a move (.came, set by the page): the medal lands,
+   and the secret, the phrase — its cards turning, one after another — and the
+   trail follow. A result found on the page stands still. */
+.ruleta-done.came .ruleta-medal {
+  display: inline-block;
+  animation: ruleta-land 0.7s cubic-bezier(0.2, 0.8, 0.3, 1.25) both;
+}
+.ruleta-done.came .ruleta-outcome,
+.ruleta-done.came .ruleta-secret,
+.ruleta-done.came .ruleta-phrase-title {
+  animation: ruleta-rise 0.5s ease-out both;
+}
+.ruleta-done.came .ruleta-outcome {
+  animation-delay: 0.3s;
+}
+.ruleta-done.came .ruleta-secret {
+  animation-delay: 0.55s;
+}
+.ruleta-done.came .ruleta-phrase-title {
+  animation-delay: 0.85s;
+}
+.ruleta-done.came .ruleta-words {
+  --deal-from: 1s;
+}
+.ruleta-done.came .ruleta-trail li,
+.ruleta-done.came .room-trail.whole li {
+  animation: ruleta-rise 0.4s ease-out both;
+  animation-delay: calc(1.7s + var(--at, 0) * 0.05s);
+}
+@keyframes ruleta-land {
+  from {
+    opacity: 0;
+    transform: translateY(-1.4rem) scale(0.3) rotate(-20deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ruleta-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.55rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ruleta-pop {
+  from {
+    opacity: 0;
+    transform: translateY(0.3rem) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ruleta-halo {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ruleta) 60%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 0.9rem transparent;
+  }
+}
 
 /* The day's table: the medal and its name, and under them the turns to spare. */
 .ruleta-board .smuggle-standing {
@@ -5066,8 +5220,22 @@ a.basta-variant:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   .ruleta-disc,
-  .ruleta-mark {
+  .ruleta-mark,
+  .ruleta-tile {
     transition: none;
+  }
+  .ruleta-words.deal .ruleta-tile,
+  .ruleta-done.came .ruleta-medal,
+  .ruleta-done.came .ruleta-outcome,
+  .ruleta-done.came .ruleta-secret,
+  .ruleta-done.came .ruleta-phrase-title,
+  .ruleta-done.came .ruleta-trail li,
+  .ruleta-done.came .room-trail.whole li,
+  .ruleta-says b,
+  .ruleta-hint,
+  .ruleta-last,
+  .ruleta-side .btn-primary.ready {
+    animation: none;
   }
 }
 

@@ -1119,6 +1119,19 @@ describe('basta: rounds played again', () => {
         assert.equal((await readBastaEntry(db, 'alice', DAY, 'en'))?.id, day.id);
     });
 
+    it('asks Gulliver for the sheet once, however many asks arrive together', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'alice');
+        const dayLetter = addDay(db, 'en');
+        await playDay(db, 'alice');
+        const drawn = replayLetter(DAY, 'en', 'alice:2', [dayLetter]);
+        const ai = fakeAi([JSON.stringify(sheetWords(drawn))]);
+        const [mine, yours] = await Promise.all([1, 2].map(() => prepareBastaReplay(db, ai, { userId: 'alice', locale: 'en', day: DAY })));
+        assert.equal(ai.calls.length, 1, 'one sheet written');
+        assert.deepEqual({ ...mine }, { ...yours }, 'and both pages are given the round');
+        assert.equal(db.rows('SELECT COUNT(*) AS n FROM basta_replays')[0].n, 1);
+    });
+
     it('is returned as it stands while left open, and nothing is written twice', async () => {
         const db = new SqliteD1();
         addUser(db, 'alice');

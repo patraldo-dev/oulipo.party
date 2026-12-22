@@ -39,6 +39,18 @@ const NOTHING = /\p{Cf}/gu;
 /** The hyphens a line of text may hold. */
 const HYPHENS = /[-\u2010\u2011\u2012\u2013\u2014\u2015]/u;
 const APOSTROPHES = /'+/u;
+/**
+ * What an apostrophe may elide in a language, before what it elides: in
+ * French l'amour, qu'importe, aujourd'hui, quelqu'un. In the other languages
+ * nothing is elided in writing, and what stands before an apostrophe is not
+ * read — as it has been.
+ * @type {Record<string, readonly string[]>}
+ */
+const ELISIONS = Object.freeze({
+    fr: Object.freeze(['l', 'd', 'j', 'm', 'n', 's', 't', 'c', 'qu', 'jusqu', 'lorsqu', 'puisqu', 'quelqu', 'aujourd', 'presqu', 'entr', 'grand'])
+});
+/** One encoder for every word hashed, made once. */
+const ENCODER = new TextEncoder();
 
 /**
  * A word as every table knows it: one accent to a letter (a decomposed é is é),
@@ -63,7 +75,7 @@ export function foldWord(word) {
  * @returns {number}
  */
 export function hashWord(folded) {
-    const bytes = new TextEncoder().encode(folded);
+    const bytes = ENCODER.encode(folded);
     let hash = 0x811c9dc5;
     for (const byte of bytes) {
         hash ^= byte;
@@ -109,7 +121,8 @@ export function decodeWordTable(bytes) {
     const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     if (data.length < HEAD || !MAGIC.every((byte, at) => data[at] === byte)) return null;
     const count = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(8, true);
-    if (count > (data.length - HEAD) * 8) return null;
+    // Every word takes at least one byte: a count the bytes cannot hold is not a table.
+    if (count > data.length - HEAD) return null;
     const table = new Uint32Array(count);
     let at = HEAD;
     let word = 0;
@@ -119,6 +132,8 @@ export function decodeWordTable(bytes) {
         for (;;) {
             if (at >= data.length) return null;
             const byte = data[at++];
+            // Five bytes hold thirty-two bits: a sixth, or a fifth that carries more than four, is not a step.
+            if (shift > 28 || (shift === 28 && byte > 0x0f)) return null;
             step |= (byte & 0x7f) << shift;
             if (!(byte & 0x80)) break;
             shift += 7;
@@ -151,34 +166,41 @@ export function tableHas(table, hash) {
 /**
  * Does the language know this word? As it stands, apostrophe and all
  * (aujourd'hui); failing that, after its apostrophes (l'amour is of the
- * French dictionary's, and so is the English possessive, cat's); and in parts
- * when it is hyphenated (porte-monnaie, rendez-vous), each part a word.
+ * French dictionary's — in French only where what stands before the
+ * apostrophe is what French elides — and so is the English possessive,
+ * cat's); and in parts when it is hyphenated (porte-monnaie, rendez-vous),
+ * each part a word. A hyphen stands only between two words: -chat- and
+ * chat--chien are no word.
  * @param {WordTable | null} table
  * @param {string} token
+ * @param {string} [lang] The language, for what its apostrophes elide
  * @returns {boolean}
  */
-export function wordKnown(table, token) {
+export function wordKnown(table, token, lang = undefined) {
     if (!table) return false;
     const parts = foldWord(token).split(HYPHENS);
-    // Hyphens alone are no word.
-    if (!parts.some(Boolean)) return false;
-    return parts.every((part) => !part || chainKnown(table, part));
+    // Hyphens alone are no word, and neither is a word with a hyphen hanging from it.
+    if (parts.some((part) => !part)) return false;
+    return parts.every((part) => chainKnown(table, part, lang));
 }
 
 /**
  * @param {WordTable} table
  * @param {string} part
+ * @param {string} [lang]
  * @returns {boolean}
  */
-function chainKnown(table, part) {
+function chainKnown(table, part, lang = undefined) {
     // As it stands, apostrophe and all: aujourd'hui.
     if (tableHas(table, hashWord(part))) return true;
     const pieces = part.split(APOSTROPHES).filter(Boolean);
     const last = pieces[pieces.length - 1] ?? '';
+    const before = pieces.slice(0, -1);
+    const elided = ELISIONS[lang ?? ''];
     // After an apostrophe: l'amour is of the dictionary's.
-    if (last && tableHas(table, hashWord(last))) return true;
+    if (last && tableHas(table, hashWord(last)) && (!elided || before.every((one) => elided.includes(one)))) return true;
     // cat's: the word before the apostrophe, and s.
-    return last === 's' && pieces.length > 1 && tableHas(table, hashWord(pieces.slice(0, -1).join("'")));
+    return last === 's' && before.length > 0 && tableHas(table, hashWord(before.join("'")));
 }
 
 /**
@@ -189,17 +211,19 @@ function chainKnown(table, part) {
  * a word is not judged before it is done. Empty without a table.
  * @param {WordTable | null} table
  * @param {string} text
- * @param {{ writing?: boolean }} [how]
+ * @param {{ writing?: boolean, lang?: string }} [how]
  * @returns {string[]}
  */
-export function unknownWords(table, text, { writing = false } = {}) {
+export function unknownWords(table, text, { writing = false, lang = undefined } = {}) {
     if (!table) return [];
     const whole = String(text ?? '');
     // The word still being written: a text that does not end in a space loses its last word here.
     const settled = !writing || /\s$/u.test(whole) ? whole : whole.replace(/\S+$/u, '');
+    // One accent to a letter, and nothing that writes nothing: a zero-width mark between two letters does not make a word unread.
+    const clean = settled.normalize('NFC').replace(NOTHING, '');
     /** @type {Map<string, { capitalized: boolean, first: string }>} */
     const seen = new Map();
-    for (const token of settled.match(/[\p{L}][\p{L}'’\u2019-]*[\p{L}]/gu) ?? []) {
+    for (const token of clean.match(/[\p{L}\p{M}][\p{L}\p{M}'’ʼ\-\u2010-\u2015]*[\p{L}\p{M}]/gu) ?? []) {
         const lower = token.toLowerCase();
         if (lower.length < 2) continue;
         const entry = seen.get(lower);
@@ -210,7 +234,7 @@ export function unknownWords(table, text, { writing = false } = {}) {
     const found = [];
     for (const [lower, entry] of seen) {
         if (entry.capitalized) continue;
-        if (!wordKnown(table, lower)) {
+        if (!wordKnown(table, lower, lang)) {
             found.push(entry.first);
             if (found.length >= 50) break;
         }
@@ -221,19 +245,36 @@ export function unknownWords(table, text, { writing = false } = {}) {
 /** The tables a page has asked for, by language: one fetch each. */
 /** @type {Record<string, Promise<WordTable | null> | undefined>} */
 const asked = {};
+/** When a table that could not be had was last asked for, by language. */
+/** @type {Record<string, number>} */
+const missed = {};
+/** How long a page waits before it asks again for a table that could not be had. */
+const ASK_AGAIN_MS = 15000;
 
 /**
- * The language's table, fetched from the site's static files once and kept.
- * Null when it cannot be had — and then nothing is refused over a word.
+ * The language's table, fetched from the site's static files and kept. Null
+ * when it cannot be had — and then nothing is refused over a word, and the
+ * next ask after a quarter of a minute asks for it again: a table that is
+ * not had is not a word that is known.
  * @param {string} lang
  * @returns {Promise<WordTable | null>}
  */
 export function loadWordTable(lang) {
     if (!asked[lang]) {
+        if (Date.now() - (missed[lang] ?? 0) < ASK_AGAIN_MS) return Promise.resolve(null);
         asked[lang] = fetch(`/dictionaries/${lang}.words.bin`)
             .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(String(response.status)))))
             .then((bytes) => decodeWordTable(bytes))
-            .catch(() => null);
+            .then((table) => {
+                if (!table) throw new Error('not a table');
+                return table;
+            })
+            .catch(() => {
+                // Not kept: a page that could not have the table does not go on counting every word as known.
+                missed[lang] = Date.now();
+                asked[lang] = undefined;
+                return null;
+            });
     }
     return asked[lang] ?? null;
 }

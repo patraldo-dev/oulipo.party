@@ -120,8 +120,9 @@ async function settle(db, round, room, day) {
     const locale = langOf(room);
 
     if (String(round.day) !== day) {
-        await db.prepare("INSERT INTO ruleta_room_moves (round_id, user_id, type, why) VALUES (?, '', 'end', 'closed')").bind(id).run();
-        await db.prepare("UPDATE ruleta_room_rounds SET phase = 'done', how = 'closed', slice = '', ended_at = datetime('now') WHERE id = ? AND phase = 'playing'").bind(id).run();
+        // Closed where it stands, and said once: two pages that ask at midnight do not say it twice.
+        const { meta } = await db.prepare("UPDATE ruleta_room_rounds SET phase = 'done', how = 'closed', slice = '', ended_at = datetime('now') WHERE id = ? AND phase = 'playing'").bind(id).run();
+        if (Number(meta?.changes) === 1) await db.prepare("INSERT INTO ruleta_room_moves (round_id, user_id, type, why) VALUES (?, '', 'end', 'closed')").bind(id).run();
         const over = await roundById(db, id);
         if (!over) throw new DuelError(500, 'server_error');
         return over;
@@ -371,6 +372,17 @@ export async function stateOf(db, { userId, code, day = today() }) {
 }
 
 /**
+ * Whoever opened a round waited for its phrase without asking after the room, and a
+ * writing can take longer than a page gone is quiet (ROOM.goneSeconds): they
+ * are set down as at the table now, whatever the wait was, or the first turn
+ * — theirs, on some rounds — would pass at once. The mark is written without
+ * the half-minute's spare of `seen`, for it is once a round.
+ * @param {Db} db @param {string} roomId @param {string} userId
+ */
+const atTheTable = (db, roomId, userId) =>
+    db.prepare("UPDATE sneak_members SET seen_at = datetime('now') WHERE room_id = ? AND user_id = ?").bind(roomId, userId).run();
+
+/**
  * Open the room's next round. Anybody in the room may, once the round before
  * is over, by two with the room open at least, and no more than
  * ROOM.roundsPerDay in a day. The round takes a phrase of the day's own for
@@ -422,10 +434,14 @@ export async function openRound(db, ai, { userId, code, day = today(), assets = 
             if (!(error instanceof Error && /unique/i.test(error.message))) throw error;
             // Two players opened a round at once: the round that won the race is the room's.
             const won = await latestRoundOf(db, roomId);
-            if (won && Number(won.round_no) === no) return viewOf(db, room, userId, day, won);
+            if (won && Number(won.round_no) === no) {
+                await atTheTable(db, roomId, userId);
+                return viewOf(db, room, userId, day, won);
+            }
             // Another room's round took the phrase first: another is taken.
             continue;
         }
+        await atTheTable(db, roomId, userId);
         const round = await latestRoundOf(db, roomId);
         if (!round || Number(round.round_no) !== no) throw new DuelError(503, 'no_round');
         return viewOf(db, room, userId, day, round);
@@ -451,7 +467,7 @@ export async function spinWheel(db, { userId, code, roundId, day = today() }) {
     const asked = lettersAsked(moves);
     const hinted = moves.some((one) => one.type === 'hint' && String(one.user_id) === userId);
     let slice = '';
-    for (let tries = 0; tries < 16 && !slice; tries++) slice = sliceFor(crypto.getRandomValues(new Uint8Array(1))[0], asked, locale, hinted);
+    for (let tries = 0; tries < 16 && !slice; tries++) slice = sliceFor(crypto.getRandomValues(new Uint8Array(1))[0], asked, locale, String(round.phrase), hinted);
     const moved = await db
         .prepare("UPDATE ruleta_room_rounds SET slice = ?, turn_at = ? WHERE id = ? AND phase = 'playing' AND turn_user = ? AND slice = ''")
         .bind(slice || 'free', new Date().toISOString(), id, userId)

@@ -1,5 +1,5 @@
 // src/lib/server/prune.js
-// What each day's warming throws away (POST /api/warm): the clocks of rounds
+// What each day's warming throws away (src/lib/server/warm.js): the clocks of rounds
 // two days over; the day's counters — of an address's tries, of wrong codes —
 // thirty days over; a day's pools of Miroir and the phrases of Ruleta, thirty
 // days over; and the solo

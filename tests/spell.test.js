@@ -45,3 +45,18 @@ test('a dictionary that cannot be had says nothing and stands in nobody’s way'
         globalThis.fetch = original;
     }
 });
+
+test('reads a word as it reads: one accent to a letter, nothing that writes nothing, and the apostrophe of a telephone as the apostrophe of a keyboard', async () => {
+    const original = globalThis.fetch;
+    const WORDS_FR = ['un', 'et', 'chat', "l'amour", 'café'];
+    globalThis.fetch = async (url) => ({
+        ok: true,
+        text: async () => (String(url).endsWith('.aff') ? AFF : DIC(WORDS_FR))
+    });
+    try {
+        assert.deepEqual(await suspiciousWords('Un chat c\u200ba\u200bf\u0065\u0301 et l’amour', 'fr'), []);
+        assert.deepEqual(await suspiciousWords("Un chat et l’amour qrzz", 'fr'), ['qrzz']);
+    } finally {
+        globalThis.fetch = original;
+    }
+});

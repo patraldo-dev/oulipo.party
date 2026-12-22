@@ -165,7 +165,8 @@ export const DAYS_OWN = 1;
  * room, ruleta-room-rules.js): never the day's own nor a replay's, so that a
  * room never plays a phrase a player may have read in the daily.
  */
-export const ROOM_POOL = Object.freeze([100, 199]);
+// Nine thousand nine hundred phrases a day for the rooms of a language: written one at a time, as rounds ask for them.
+export const ROOM_POOL = Object.freeze([100, 9999]);
 
 /**
  * Whether `no` names a phrase of the day at all: the day's own, a replay's,
@@ -287,8 +288,8 @@ export function alsoKeeps(words, kind, param, locale) {
 /**
  * A mark a turn leaves on the round's trail: a letter asked for, the hint
  * taken, or a naming — of the phrase, or of a secret with its kind and its
- * parameter.
- * @typedef {{ type: 'letter' | 'hint' | 'guess', letter?: string, found?: boolean, refunded?: boolean, right?: boolean, weaker?: boolean, phrase?: boolean, kind?: string, param?: string }} Mark
+ * parameter. A naming of the last chance says so (`last`): it cost no turn.
+ * @typedef {{ type: 'letter' | 'hint' | 'guess', letter?: string, found?: boolean, refunded?: boolean, right?: boolean, weaker?: boolean, phrase?: boolean, kind?: string, param?: string, last?: boolean }} Mark
  */
 
 /**
@@ -457,6 +458,26 @@ export function letterAllowed(slice, letter, locale) {
  */
 export function allowedLetters(slice, locale) {
     return 'abcdefghijklmnopqrstuvwxyz'.split('').filter((letter) => letterAllowed(slice, letter, locale));
+}
+
+/**
+ * May the wheel give this slice now? Never one that could not be played —
+ * the hint to one who took it already — nor one that would tell nothing:
+ * some letter the slice lets be asked for must be in the phrase and not
+ * asked for yet, so that the slice the wheel stops on always holds a letter
+ * to find. The slice that asks any letter stands or falls with the phrase
+ * alone: it holds while a letter of the phrase is hidden.
+ * @param {string} slice
+ * @param {string[]} asked The letters asked for, whether or not they are in the phrase.
+ * @param {string} locale
+ * @param {string} phrase
+ * @param {boolean} [hinted] The hint was taken already.
+ * @returns {boolean}
+ */
+export function slicePlayable(slice, asked, locale, phrase, hinted = false) {
+    if (slice === 'hint') return !hinted;
+    const had = new Set(asked);
+    return allowedLetters(slice, locale).some((one) => !had.has(one) && letterIn(phrase, one));
 }
 
 /**

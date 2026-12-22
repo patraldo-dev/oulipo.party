@@ -6,10 +6,13 @@ import { json } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
 import { gulliver } from '#lib/server/budget.js';
 import { ensureSmuggleDay, publicDayView, smuggleDay } from '#lib/server/smuggle.js';
+import { rejectCrossOrigin } from '../../_player.js';
 import { fail } from '../../_respond.js';
 
 /** @type {import('./$types').RequestHandler} */
-export async function POST({ locals }) {
+export async function POST({ locals, request, url }) {
+    const blocked = rejectCrossOrigin(request, url);
+    if (blocked) return blocked;
     const ai = gulliver(locals, env.AI, env);
     try {
         const row = await ensureSmuggleDay(locals.db, ai, smuggleDay(), locals.locale);

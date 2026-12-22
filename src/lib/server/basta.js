@@ -519,22 +519,33 @@ export async function prepareBastaReplay(db, ai, { userId, locale, day, variant 
     const letter = replayLetter(day, locale, `${userId}:${replay}`, used, one.id);
     const forbidden = forbiddenFor(one.id, letter);
 
-    const sheet = await writeGulliverSheet(ai, locale, letter, one, forbidden);
-    if (!sheet) throw new DuelError(503, 'sheet_failed', 'nothing in the sheet follows the rule');
+    // Whoever asks first writes the round; another ask of the same player that arrives meanwhile
+    // waits for that writing instead of ordering another (once.js). The unique index would settle a
+    // collision all the same.
+    return oneWrites(db, `basta:again:${day}:${locale}:${one.id}:${userId}`, {
+        isDone: async () => {
+            const open = await readOpenReplay(db, userId, day, locale, one.id);
+            return open ? replayRoundView(open) : null;
+        },
+        write: async () => {
+        const sheet = await writeGulliverSheet(ai, locale, letter, one, forbidden);
+        if (!sheet) throw new DuelError(503, 'sheet_failed', 'nothing in the sheet follows the rule');
 
-    const id = crypto.randomUUID();
-    try {
-        await db
-            .prepare('INSERT INTO basta_replays (id, user_id, locale, basta_date, variant, replay, letter, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-            .bind(id, userId, locale, day, one.id, replay, letter, JSON.stringify(sheet))
-            .run();
-    } catch (error) {
-        // Two requests at once: the round that won the race is the one open.
-        const winner = await readOpenReplay(db, userId, day, locale, one.id);
-        if (winner) return replayRoundView(winner);
-        throw error;
-    }
-    return replayRoundView({ variant: one.id, replay, letter });
+        const id = crypto.randomUUID();
+        try {
+            await db
+                .prepare('INSERT INTO basta_replays (id, user_id, locale, basta_date, variant, replay, letter, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+                .bind(id, userId, locale, day, one.id, replay, letter, JSON.stringify(sheet))
+                .run();
+        } catch (error) {
+            // Two requests at once: the round that won the race is the one open.
+            const winner = await readOpenReplay(db, userId, day, locale, one.id);
+            if (winner) return replayRoundView(winner);
+            throw error;
+        }
+        return replayRoundView({ variant: one.id, replay, letter });
+        }
+    });
 }
 
 /**

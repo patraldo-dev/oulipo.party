@@ -1,6 +1,9 @@
 // src/lib/sound.js
 // What the site's timers say aloud: a ding when a sheet opens under the
 // clock, three when the clock runs out. Nothing between — no tick-tock.
+// Ruleta alone speaks as it goes: a tick for each slice that passes under
+// the pointer while its wheel turns, a note for each card as it turns over,
+// and a chord for a medal.
 // The tones are the browser's own, so no file is carried; they are off when
 // the player turns them off, which the browser remembers; and they stay
 // silent until the player has touched the page, as browsers insist. A timer
@@ -11,8 +14,9 @@
  * 'stop' when a hand stops the clock of a room; 'won' and 'lost' when Gulliver
  * rules on a challenge; 'join' when someone comes into the voice of a room;
  * 'pop' when a message comes; 'resolve' when a result comes; 'win' when it is
- * a first place.
- * @typedef {'open' | 'end' | 'stop' | 'won' | 'lost' | 'join' | 'pop' | 'resolve' | 'win'} Ring
+ * a first place; 'tick' while the wheel of Ruleta turns; 'medal' when a
+ * medal of Ruleta is won that is no first place.
+ * @typedef {'open' | 'end' | 'stop' | 'won' | 'lost' | 'join' | 'pop' | 'resolve' | 'win' | 'tick' | 'medal'} Ring
  */
 /** One tone: when it starts after the ring begins, how long it sounds, how high, how loud. @typedef {{ at: number, seconds: number, hz: number, gain: number }} Tone */
 
@@ -62,6 +66,15 @@ const NOTES = {
         [0.11, 0.24, 659.25, 0.08],
         [0.22, 0.24, 783.99, 0.085],
         [0.33, 0.5, 1046.5, 0.1]
+    ],
+    // A slice passing under the pointer of Ruleta's wheel: a tick, short and soft.
+    tick: [[0, 0.03, 1567.98, 0.03]],
+    // A medal of Ruleta: a chord held, with its fifth above it.
+    medal: [
+        [0, 0.5, 392, 0.065],
+        [0, 0.5, 493.88, 0.065],
+        [0, 0.5, 587.33, 0.07],
+        [0.02, 0.6, 783.99, 0.075]
     ]
 };
 
@@ -124,17 +137,18 @@ export function unlock() {
 }
 
 /**
- * Ring once. Says whether anything sounded: nothing does when the timers are
- * muted, or when the player has not touched the page.
- * @param {Ring} kind
+ * Strike the tones, each at its moment. Says whether anything sounded:
+ * nothing does when the site is muted, or when the player has not touched
+ * the page.
+ * @param {{ at: number, seconds: number, hz: number, gain: number }[]} list
  * @returns {boolean}
  */
-export function ring(kind) {
+function strike(list) {
     const audio = maker;
     if (!soundOn() || !audio || audio.state !== 'running') return false;
     try {
         const now = audio.currentTime;
-        for (const { at, seconds, hz, gain } of tones(kind)) {
+        for (const { at, seconds, hz, gain } of list) {
             const osc = audio.createOscillator();
             const loud = audio.createGain();
             const start = now + at + 0.01;
@@ -153,6 +167,56 @@ export function ring(kind) {
     } catch {
         return false;
     }
+}
+
+/**
+ * Ring once. Says whether anything sounded: nothing does when the site is
+ * muted, or when the player has not touched the page.
+ * @param {Ring} kind
+ * @returns {boolean}
+ */
+export function ring(kind) {
+    return strike(tones(kind));
+}
+
+/** The steps a card's note may rise on: five notes of the scale, and their octave. */
+const STEPS = Object.freeze([0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]);
+
+/**
+ * One note of the cards of Ruleta as they turn over: the further a card
+ * stands among those turning now, the higher its note — five notes up the
+ * scale, and no further. Says whether anything sounded.
+ * @param {number} step
+ * @returns {boolean}
+ */
+export function note(step) {
+    const hz = 523.25 * 2 ** (STEPS[Math.max(0, Math.min(step, STEPS.length - 1))] / 12);
+    return strike([
+        { at: 0, seconds: 0.16, hz, gain: 0.06 },
+        { at: 0, seconds: 0.11, hz: hz * 2, gain: 0.017 }
+    ]);
+}
+
+/**
+ * The wheel of Ruleta turning: a tick now, and others slower and slower for
+ * as long as the wheel turns. Nothing is kept when the site is muted. The
+ * page stops the ticks when the wheel has stopped.
+ * @param {number} ms how long the wheel turns
+ * @returns {() => void} to stop the ticks
+ */
+export function ticking(ms) {
+    let at = 0;
+    let wait = 55;
+    let timer = 0;
+    const step = () => {
+        // Muted, or not woken by a touch: nothing to keep counting.
+        if (!ring('tick')) return;
+        at += wait;
+        wait *= 1.08;
+        if (at < ms) timer = window.setTimeout(step, wait);
+    };
+    step();
+    return () => window.clearTimeout(timer);
 }
 
 /**

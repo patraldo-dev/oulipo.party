@@ -59,8 +59,13 @@ export async function suspiciousWords(text, lang) {
     if (!ns) return [];
     /** @type {Map<string, { capitalized: boolean, display: string }>} */
     const seen = new Map();
-    for (const token of String(text ?? '').match(/[\p{L}][\p{L}'’-]*[\p{L}]/gu) ?? []) {
-        const lower = token.toLowerCase();
+    // One accent to a letter, and nothing that writes nothing. A word is looked up with the
+    // apostrophes of a telephone made straight, and said as the piece says it.
+    const clean = String(text ?? '')
+        .normalize('NFC')
+        .replace(/\p{Cf}/gu, '');
+    for (const token of clean.match(/[\p{L}\p{M}][\p{L}\p{M}'’ʼ\-\u2010-\u2015]*[\p{L}\p{M}]/gu) ?? []) {
+        const lower = token.toLowerCase().replace(/[’ʼ]/g, "'");
         if (lower.length < 2) continue;
         let entry = seen.get(lower);
         if (!entry) {

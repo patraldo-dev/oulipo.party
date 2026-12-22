@@ -91,18 +91,17 @@ export async function dailyIpHash(ip, day, scope = 'smuggle') {
  * @returns {Promise<boolean>} true once the limit is passed
  */
 export async function overAddressLimit(db, key, day, limit) {
-    await db
+    // Read what this ask made of the count, where the count stands: asks that arrive together are
+    // each judged by their own, and neither for the other's.
+    const { results } = await db
         .prepare(
             `INSERT INTO smuggle_guest_limits (ip_hash, limit_date, hits) VALUES (?, ?, 1)
-             ON CONFLICT(ip_hash, limit_date) DO UPDATE SET hits = hits + 1`
+             ON CONFLICT(ip_hash, limit_date) DO UPDATE SET hits = hits + 1
+             RETURNING hits`
         )
         .bind(key, day)
-        .run();
-    const row = await db
-        .prepare('SELECT hits FROM smuggle_guest_limits WHERE ip_hash = ? AND limit_date = ?')
-        .bind(key, day)
-        .first();
-    return Number(row?.hits ?? 0) > limit;
+        .all();
+    return Number(results?.[0]?.hits ?? 0) > limit;
 }
 
 const GUEST_WORD = { en: 'Guest', es: 'Invitado', fr: 'Invité' };

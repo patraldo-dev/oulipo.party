@@ -1,6 +1,7 @@
-// POST /api/ruleta/finish — end a round whose phrase was said, and keep the
-// bronze: the naming of the secret may go on while the round has turns, and
-// this is the way to stop there. No model is asked. Works for signed-in
+// POST /api/ruleta/finish — end a round by the player's hand: a round whose
+// phrase was said, keeping the bronze — the naming of the secret may go on
+// while the round has turns, and this is the way to stop there — or, with the
+// turns spent, the last chance given up, to see the answer. No model is asked. Works for signed-in
 // members and anonymous guests alike.
 import { json } from '@sveltejs/kit';
 import { finishRuletaRound, ruletaDay } from '#lib/server/ruleta.js';

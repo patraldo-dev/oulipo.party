@@ -20,7 +20,7 @@
 /** @typedef {import('./word-tables.js').Assets} Assets */
 
 import { isLang } from '#lib/oulipo/engine.js';
-import { DAYS_OWN, HARD_KINDS, RULETA, SLICES, allowedLetters, isDayNumber, isKind, isLetter, isParam, judgeSecret, kindOf, letterAllowed, letterIn, masked, medalOf, phraseWords, ruletaSecret, saidPhrase, sliceAt } from '#lib/oulipo/ruleta-rules.js';
+import { DAYS_OWN, HARD_KINDS, RULETA, SLICES, isDayNumber, isKind, isLetter, isParam, judgeSecret, kindOf, letterAllowed, letterIn, masked, medalOf, phraseWords, ruletaSecret, saidPhrase, sliceAt, slicePlayable } from '#lib/oulipo/ruleta-rules.js';
 import { reservePhrase } from '#lib/oulipo/ruleta-reserves.js';
 import { unknownWords } from '#lib/words.js';
 import { getToday } from './day.js';
@@ -275,7 +275,9 @@ export async function prepareRuletaReplay(db, { userId, locale, day, anonymousIp
 }
 
 /**
- * Write a round as it stands after a turn, and end it if its turns are spent.
+ * Write a round as it stands after a turn. A round ends only where it is
+ * said to: a naming ends it, or the giving up of the last chance; a letter or
+ * the hint that spends the last turn leaves it open for that chance.
  * @param {Db} db
  * @param {Row} row
  * @param {{ asked?: { letter: string, found: boolean }[], trail?: Mark[], hints?: number, turns: number, refunded?: number, slice?: string, phrase_said?: number, over?: number, won?: number, medal?: number, how?: string, ended_left?: number }} stood
@@ -284,13 +286,14 @@ export async function prepareRuletaReplay(db, { userId, locale, day, anonymousIp
 async function keepTurn(db, row, stood) {
     const turns = stood.turns;
     const said = Number(stood.phrase_said ?? row.phrase_said) === 1;
-    const over = stood.over ?? (turns >= RULETA.turns ? 1 : 0);
+    const over = stood.over ?? 0;
     const won = stood.won ?? (over === 1 && said ? 1 : 0);
     const how = stood.how ?? (over === 1 && said ? 'phrase' : '');
     const medal = stood.medal ?? (over === 1 && said ? 1 : 0);
-    await db
+    // Written only over the turn as it was read: two asks on one turn that arrive together keep one, and the other is told the round changed under it.
+    const kept = await db
         .prepare(
-            'UPDATE ruleta_rounds SET asked = ?, trail = ?, hints = ?, slice = ?, turns = ?, refunded = ?, phrase_said = ?, over = ?, won = ?, medal = ?, how = ?, ended_left = ?, finished_at = ? WHERE id = ?'
+            'UPDATE ruleta_rounds SET asked = ?, trail = ?, hints = ?, slice = ?, turns = ?, refunded = ?, phrase_said = ?, over = ?, won = ?, medal = ?, how = ?, ended_left = ?, finished_at = ? WHERE id = ? AND over = 0 AND turns = ? AND slice = ?'
         )
         .bind(
             JSON.stringify(stood.asked ?? read(row.asked, [])),
@@ -306,9 +309,12 @@ async function keepTurn(db, row, stood) {
             how,
             stood.ended_left ?? (over === 1 ? Math.max(0, RULETA.turns - turns) : 0),
             over === 1 ? new Date().toISOString() : null,
-            String(row.id)
+            String(row.id),
+            Number(row.turns),
+            String(row.slice ?? '')
         )
         .run();
+    if (Number(kept?.meta?.changes) !== 1) throw new DuelError(409, 'turn_conflict');
     const saved = await db.prepare('SELECT * FROM ruleta_rounds WHERE id = ?').bind(String(row.id)).first();
     if (!saved) throw new DuelError(500, 'server_error');
     return roundView(saved);
@@ -316,9 +322,11 @@ async function keepTurn(db, row, stood) {
 
 /**
  * Spin the wheel for a round's next turn: a slice is given and waits to be
- * played. Nothing is spent until it is. Never a slice whose every letter was
- * asked for already: the wheel draws again, for that one could not be played
- * and the round would stand still. No model is asked.
+ * played. Nothing is spent until it is. Never a slice that could not be
+ * played for anything — one whose every letter was asked for already, the
+ * hint once it was taken — nor one with no letter of the phrase left to
+ * find: the wheel draws again. With the turns spent there is the last
+ * chance, and the wheel is done. No model is asked.
  * @param {Db} db
  * @param {{ userId: string, locale: string, day: string, replay: unknown }} round
  * @returns {Promise<RuletaRoundView>}
@@ -326,12 +334,14 @@ async function keepTurn(db, row, stood) {
 export async function spinRuleta(db, round) {
     const row = await openRound(db, round);
     if (Number(row.phrase_said) === 1) throw new DuelError(409, 'only_name');
-    const asked = new Set(read(row.asked, /** @type {{ letter: string, found: boolean }[]} */ ([])).map((one) => String(one.letter)));
+    if (Number(row.turns) >= RULETA.turns) throw new DuelError(409, 'no_turns_left');
+    const asked = read(row.asked, /** @type {{ letter: string, found: boolean }[]} */ ([])).map((one) => String(one.letter));
     const locale = /** @type {Lang} */ (round.locale);
+    const hinted = Number(row.hints) > 0;
     let slice = '';
     for (let tries = 0; tries < SLICES.length * 2 && !slice; tries++) {
         const drawn = sliceAt(crypto.getRandomValues(new Uint8Array(1))[0]).id;
-        if (drawn === 'hint' || allowedLetters(drawn, locale).some((one) => !asked.has(one))) slice = drawn;
+        if (slicePlayable(drawn, asked, locale, row.phrase, hinted)) slice = drawn;
     }
     return keepTurn(db, row, { turns: Number(row.turns), slice: slice || 'free' });
 }
@@ -340,8 +350,9 @@ export async function spinRuleta(db, round) {
  * Play the slice the wheel gave: a letter asked for under its restriction,
  * every place of it in the phrase coming to light — or, under the slice that
  * gives a hint, the hint and no letter. The turn is spent, unless the slice
- * was double or nothing and the letter is in the phrase. The round ends when
- * its turns are spent. No model is asked.
+ * was double or nothing and the letter is in the phrase. The last turn spent
+ * here leaves the round open for the last chance: the letter or the hint
+ * came, and there is a naming to make of it. No model is asked.
  * @param {Db} db
  * @param {{ userId: string, locale: Lang, day: string, replay: unknown, letter: unknown }} round
  * @returns {Promise<RuletaRoundView>}
@@ -377,7 +388,11 @@ export async function askRuleta(db, { letter, ...round }) {
  * goes on while it has turns — the secret may still be named — and is at
  * least the bronze. The secret named ends the round with its medal; another
  * secret of the lists the phrase keeps as well is a lesser truth, and counts
- * for nothing. A wrong naming spends the turn. No model is asked.
+ * for nothing. A wrong naming spends the turn, and on the last turn ends the
+ * round. The last chance — the turns spent on a letter or on the hint — is
+ * one naming more, for no turn: it ends the round either way, with the
+ * silver for the secret named and the bronze for the phrase said. No model
+ * is asked.
  * @param {Db} db
  * @param {{ userId: string, locale: Lang, day: string, replay: unknown, phrase?: unknown, kind?: unknown, param?: unknown }} round
  * @returns {Promise<{ round: RuletaRoundView, verdict: 'right' | 'weaker' | 'wrong' }>}
@@ -387,17 +402,21 @@ export async function guessRuleta(db, { phrase, kind, param, ...round }) {
     const trail = read(row.trail, /** @type {Mark[]} */ ([]));
     const said = Number(row.phrase_said) === 1;
     let turns = Number(row.turns);
+    // The last chance stands while the turns are spent and the round is open: one naming more, for no turn.
+    const last = turns >= RULETA.turns;
+    const ofLast = last ? { last: true } : {};
 
     if (typeof phrase === 'string') {
         if (phraseWords(phrase).length === 0) throw new DuelError(400, 'bad_guess');
         if (saidPhrase(phrase) !== saidPhrase(row.phrase)) {
-            trail.push({ type: 'guess', right: false, phrase: true });
-            return { round: await keepTurn(db, row, { trail, turns: turns + 1 }), verdict: 'wrong' };
+            trail.push({ type: 'guess', right: false, phrase: true, ...ofLast });
+            // A wrong saying spends the turn, and on the last turn — or the last chance — ends the round.
+            return { round: await keepTurn(db, row, { trail, turns: last ? turns : turns + 1, over: last || turns + 1 >= RULETA.turns ? 1 : 0 }), verdict: 'wrong' };
         }
         if (said) throw new DuelError(409, 'already_said');
-        trail.push({ type: 'guess', right: true, phrase: true });
-        turns++;
-        // Said, and the round goes on while there are turns: the bronze is had, and the secret may still be named.
+        trail.push({ type: 'guess', right: true, phrase: true, ...ofLast });
+        if (!last) turns++;
+        // Said, and the round goes on while there are turns: the bronze is had, and the secret may still be named. Said with the last turn, or on the last chance, it is the end.
         return {
             round: await keepTurn(db, row, { trail, turns, phrase_said: 1, medal: 1, how: 'phrase', won: turns >= RULETA.turns ? 1 : 0, over: turns >= RULETA.turns ? 1 : 0 }),
             verdict: 'right'
@@ -408,28 +427,37 @@ export async function guessRuleta(db, { phrase, kind, param, ...round }) {
     if (!isKind(one) || !isParam(one, String(param ?? ''), round.locale)) throw new DuelError(400, 'bad_guess');
     const verdict = judgeSecret(phraseWords(row.phrase), { kind: String(row.kind), param: String(row.param ?? '') }, round.locale, one, String(param).toLowerCase());
     // What was named stays on the trail, so the page may set it aside as tried.
-    trail.push({ type: 'guess', right: verdict === 'right', weaker: verdict === 'weaker', kind: one, param: String(param).toLowerCase() });
+    trail.push({ type: 'guess', right: verdict === 'right', weaker: verdict === 'weaker', kind: one, param: String(param).toLowerCase(), ...ofLast });
+    // The last chance is one naming: the silver for the secret, and the end of the round either way.
+    if (last) {
+        if (verdict === 'right') return { round: await keepTurn(db, row, { trail, turns, over: 1, won: 1, medal: medalOf('rule', 0), how: 'rule', ended_left: 0 }), verdict };
+        return { round: await keepTurn(db, row, { trail, turns, over: 1 }), verdict };
+    }
     turns++;
     if (verdict === 'right') {
         const left = Math.max(0, RULETA.turns - turns);
         return { round: await keepTurn(db, row, { trail, turns, over: 1, won: 1, medal: medalOf('rule', left), how: 'rule', ended_left: left }), verdict };
     }
-    return { round: await keepTurn(db, row, { trail, turns }), verdict };
+    return { round: await keepTurn(db, row, { trail, turns, over: turns >= RULETA.turns ? 1 : 0 }), verdict };
 }
 
 /**
- * End a round whose phrase was said, and keep the bronze. Said, the round
- * goes on while it has turns so that the secret may still be named; this is
- * the way to stop there, with the turns it had to spare. No model is asked.
+ * End a round by the player's hand. While it has turns, only a round whose
+ * phrase was said may be ended — said, the round goes on so that the secret
+ * may still be named, and this is the way to stop there with the bronze.
+ * With the turns spent there is the last chance, and it may be given up: the
+ * round is over and the secret is told, with nothing won unless the phrase
+ * was said. No model is asked.
  * @param {Db} db
  * @param {{ userId: string, locale: string, day: string, replay: unknown }} round
  * @returns {Promise<RuletaRoundView>}
  */
 export async function finishRuletaRound(db, round) {
     const row = await openRound(db, round);
-    if (Number(row.phrase_said) !== 1) throw new DuelError(409, 'phrase_first');
+    const said = Number(row.phrase_said) === 1;
     const turns = Number(row.turns);
-    return keepTurn(db, row, { turns, over: 1, won: 1, medal: 1, how: 'phrase', ended_left: Math.max(0, RULETA.turns - turns) });
+    if (!said && turns < RULETA.turns) throw new DuelError(409, 'phrase_first');
+    return keepTurn(db, row, { turns, over: 1, won: said ? 1 : 0, medal: said ? 1 : 0, how: said ? 'phrase' : '', ended_left: Math.max(0, RULETA.turns - turns) });
 }
 
 /**

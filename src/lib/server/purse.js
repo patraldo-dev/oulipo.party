@@ -62,20 +62,36 @@ export async function readRoundWagers(db, roundId) {
 
 /**
  * Place one stake: the purse is charged now, the round's hidden piece pays
- * or not at lock. The caller has validated word, stake and the open count.
+ * or not at lock. The purse is charged where it stands — a stake that is not
+ * there is not taken, however many asks arrive together — and the round's
+ * open count is kept where the stake is written. A stake that is not written
+ * is given back. The caller has validated the word and the stake.
  * @param {Db} db
  * @param {{ roundId: string, userId: string, locale: string, day: string, wordKey: string, wordForm: string, side: 'uses' | 'absent', stake: number, odds: number }} input
+ * @returns {Promise<{ ok: true, purse: number } | { ok: false, error: 'purse_short' | 'bet_limit' }>}
  */
 export async function placeWager(db, { roundId, userId, locale, day, wordKey, wordForm, side, stake, odds }) {
     await readPurse(db, userId);
-    await db
-        .prepare(
-            `INSERT INTO duel_wagers (id, round_id, user_id, locale, duel_date, word_key, word_form, side, stake, odds)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(crypto.randomUUID(), roundId, userId, locale, day, wordKey, wordForm, side, stake, odds)
+    const charged = await db
+        .prepare("UPDATE duel_purse SET balance = balance - ?, updated_at = datetime('now') WHERE user_id = ? AND balance >= ?")
+        .bind(stake, userId, stake)
         .run();
-    return addPurse(db, userId, -stake);
+    if (Number(charged?.meta?.changes) !== 1) return { ok: false, error: 'purse_short' };
+    let written = false;
+    try {
+        const { meta } = await db
+            .prepare(
+                `INSERT INTO duel_wagers (id, round_id, user_id, locale, duel_date, word_key, word_form, side, stake, odds)
+                 SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                  WHERE (SELECT COUNT(*) FROM duel_wagers WHERE round_id = ? AND status = 'open') < ?`
+            )
+            .bind(crypto.randomUUID(), roundId, userId, locale, day, wordKey, wordForm, side, stake, odds, roundId, SIDE_BET.maxOpen)
+            .run();
+        written = Number(meta?.changes) === 1;
+    } finally {
+        if (!written) await addPurse(db, userId, stake);
+    }
+    return written ? { ok: true, purse: await readPurse(db, userId) } : { ok: false, error: 'bet_limit' };
 }
 
 /**
@@ -93,10 +109,12 @@ export async function settleWagers(db, { roundId, userId, usedKeys }) {
         const used = usedKeys.has(String(wager.word_key));
         const won = String(wager.side) === 'uses' ? used : !used;
         const payout = won ? Math.round(Number(wager.stake) * Number(wager.odds)) : 0;
-        await db
-            .prepare('UPDATE duel_wagers SET status = ?, payout = ?, settled_at = datetime(\'now\') WHERE id = ?')
+        // Settled where it stands, and paid only for the writing that settled it: a wager settled a moment before by another hand pays nothing twice.
+        const { meta } = await db
+            .prepare('UPDATE duel_wagers SET status = ?, payout = ?, settled_at = datetime(\'now\') WHERE id = ? AND status = \'open\'')
             .bind(won ? 'won' : 'lost', payout, String(wager.id))
             .run();
+        if (Number(meta?.changes) !== 1) continue;
         if (payout > 0) await addPurse(db, userId, payout);
         settled.push({ word: String(wager.word_form), side: String(wager.side), stake: Number(wager.stake), won, payout });
     }
@@ -111,10 +129,11 @@ export async function settleWagers(db, { roundId, userId, usedKeys }) {
 export async function voidWagers(db, roundId, userId) {
     const open = await readOpenWagers(db, roundId);
     for (const wager of open) {
-        await db
-            .prepare('UPDATE duel_wagers SET status = \'void\', payout = 0, settled_at = datetime(\'now\') WHERE id = ?')
+        const { meta } = await db
+            .prepare('UPDATE duel_wagers SET status = \'void\', payout = 0, settled_at = datetime(\'now\') WHERE id = ? AND status = \'open\'')
             .bind(String(wager.id))
             .run();
+        if (Number(meta?.changes) !== 1) continue;
         await addPurse(db, userId, Number(wager.stake));
     }
 }

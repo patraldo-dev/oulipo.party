@@ -3,7 +3,7 @@
 // the room, and for as long as the room is lived in. Text only: whatever was
 // typed is kept as plain text (chat-rules.js), and a page draws it as text.
 // It goes when the room has been quiet a quarter of an hour, and each night
-// whatever is left (src/routes/api/warm/+server.js). Whoever is in the room
+// whatever the rooms gone quiet left (src/lib/server/warm.js). Whoever is in the room
 // may read it and write in it, a message and a half apart at least and thirty
 // a minute at most; nobody outside the room reads it or writes in it.
 /** @typedef {import('#lib/oulipo/types.js').Db} Db */
@@ -29,7 +29,8 @@ async function asked(db, room, now) {
     const { results } = await db.prepare('SELECT asked_at FROM room_chat_rooms WHERE game = ? AND room_code = ?').bind(game, code).all();
     let askedAt = Date.parse(String(results?.[0]?.asked_at ?? ''));
     if (Number.isFinite(askedAt) && now - askedAt >= CHAT.quietMinutes * 60_000) {
-        await db.prepare('DELETE FROM room_chat WHERE game = ? AND room_code = ?').bind(game, code).run();
+        // Only what was said before the room went quiet: a word that landed between the reading and this goes on.
+        await db.prepare('DELETE FROM room_chat WHERE game = ? AND room_code = ? AND created_at < ?').bind(game, code, new Date(now - CHAT.quietMinutes * 60_000).toISOString()).run();
         await db.prepare('DELETE FROM room_chat_rooms WHERE game = ? AND room_code = ?').bind(game, code).run();
         askedAt = Number.NaN;
     }
@@ -96,30 +97,67 @@ export async function sayInRoom(db, { userId, code, text, after = 0, now = Date.
     if (!said) throw new DuelError(400, 'chat_empty');
     await asked(db, room, now);
 
-    // The pace: what this player wrote in the last minute, newest first.
-    const { results } = await db
-        .prepare('SELECT created_at FROM room_chat WHERE game = ? AND room_code = ? AND user_id = ? AND created_at > ? ORDER BY id DESC LIMIT ?')
-        .bind(String(room.game), String(room.code), userId, new Date(now - 60_000).toISOString(), CHAT.perMinute)
-        .all();
-    const last = Date.parse(String(results?.[0]?.created_at ?? ''));
-    if ((results ?? []).length >= CHAT.perMinute || (Number.isFinite(last) && now - last < CHAT.paceMs)) throw new DuelError(429, 'chat_fast');
-
-    await db
-        .prepare('INSERT INTO room_chat (game, room_code, user_id, text, created_at) VALUES (?, ?, ?, ?, ?)')
-        .bind(String(room.game), String(room.code), userId, said, new Date(now).toISOString())
+    // The pace, kept where the line is written — nobody writes twice in a breath, nor more than
+    // thirty times in a minute, however many asks arrive together.
+    const { meta } = await db
+        .prepare(
+            `INSERT INTO room_chat (game, room_code, user_id, text, created_at)
+             SELECT ?, ?, ?, ?, ?
+              WHERE (SELECT COUNT(*) FROM room_chat WHERE game = ? AND room_code = ? AND user_id = ? AND created_at > ?) < ?
+                AND NOT EXISTS (SELECT 1 FROM room_chat WHERE game = ? AND room_code = ? AND user_id = ? AND created_at > ?)`
+        )
+        .bind(
+            String(room.game),
+            String(room.code),
+            userId,
+            said,
+            new Date(now).toISOString(),
+            String(room.game),
+            String(room.code),
+            userId,
+            new Date(now - 60_000).toISOString(),
+            CHAT.perMinute,
+            String(room.game),
+            String(room.code),
+            userId,
+            new Date(now - CHAT.paceMs).toISOString()
+        )
         .run();
+    if (Number(meta?.changes) !== 1) throw new DuelError(429, 'chat_fast');
     return linesAfter(db, room, userId, after);
 }
 
 /**
- * Each night, whatever chat is left goes: the rooms have been quiet for
- * hours, and their chat was never meant to outlive the evening. Says how
- * many messages went.
- * @param {Db} db
+ * Each night the chat of the rooms gone quiet goes: the rooms have been
+ * quiet for hours, and their chat was never meant to outlive the evening. A
+ * room still saying things keeps its chat, whole — its evening is not over
+ * because the night came. Says how many messages went.
+ * @param {Db} db @param {number} now
  * @returns {Promise<number>}
  */
-export async function clearChats(db) {
-    const gone = await db.prepare('DELETE FROM room_chat').bind().run();
-    await db.prepare('DELETE FROM room_chat_rooms').bind().run();
+export async function clearChats(db, now = Date.now()) {
+    const before = new Date(now - CHAT.quietMinutes * 60_000).toISOString();
+    const gone = await db
+        .prepare(
+            `DELETE FROM room_chat
+              WHERE created_at < ?
+                AND NOT EXISTS (
+                    SELECT 1 FROM room_chat AS live
+                     WHERE live.game = room_chat.game AND live.room_code = room_chat.room_code AND live.created_at >= ?
+                )`
+        )
+        .bind(before, before)
+        .run();
+    await db
+        .prepare(
+            `DELETE FROM room_chat_rooms
+              WHERE asked_at < ?
+                AND NOT EXISTS (
+                    SELECT 1 FROM room_chat AS live
+                     WHERE live.game = room_chat_rooms.game AND live.room_code = room_chat_rooms.room_code
+                )`
+        )
+        .bind(before)
+        .run();
     return Number(gone?.meta?.changes ?? 0);
 }

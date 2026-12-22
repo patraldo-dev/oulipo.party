@@ -33,7 +33,11 @@ const handler = `export default {
 \t\torigin = new URL(env.BETTER_AUTH_URL).origin;
 \t\tconst request = new Request(\`\${origin}/api/warm\`, {
 \t\t\tmethod: 'POST',
-\t\t\theaders: { origin, 'content-type': 'application/json' }
+\t\t\t// The road answers the clock alone (src/lib/server/warm.js); a second lock set
+\t\t\t// on the Worker is carried here.
+\t\t\theaders: env.WARM_SECRET
+\t\t\t\t? { origin, 'content-type': 'application/json', 'x-warm-secret': env.WARM_SECRET }
+\t\t\t\t: { origin, 'content-type': 'application/json' }
 \t\t});
 \t\tconst response = await server.respond(request, { getClientAddress: () => '127.0.0.1' });
 \t\tif (!response.ok) console.error(\`the day was not warmed: \${response.status} \${response.statusText}\`);

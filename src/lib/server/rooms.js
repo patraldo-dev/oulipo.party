@@ -131,7 +131,8 @@ export async function hostOf(db, roomId) {
     if (held && (await isMember(db, roomId, held))) return held;
     const first = await db.prepare('SELECT user_id FROM sneak_members WHERE room_id = ? ORDER BY joined_at, user_id LIMIT 1').bind(roomId).first();
     const host = first ? String(first.user_id) : null;
-    if (held !== host) await db.prepare('UPDATE sneak_rooms SET host_id = ? WHERE id = ?').bind(host, roomId).run();
+    // Mended only where it stands as it was read: a room that found its runner in between is left to them.
+    if (held !== host) await db.prepare("UPDATE sneak_rooms SET host_id = ? WHERE id = ? AND COALESCE(host_id, '') = ?").bind(host, roomId, held ?? '').run();
     return host;
 }
 
@@ -269,7 +270,9 @@ export async function enterRoom(db, { userId, code, day, game, missKey = null, j
         if (joinLimitKey && (await overAddressLimit(db, joinLimitKey, day, SNEAK.roomsPerMember))) {
             throw new DuelError(429, 'too_many_rooms');
         }
-        await db.prepare('INSERT INTO sneak_members (room_id, user_id) VALUES (?, ?)').bind(room.id, userId).run();
+        // Taken where the count stands: asks that arrive together do not let a ninth in.
+        const { meta } = await db.prepare('INSERT INTO sneak_members (room_id, user_id) SELECT ?, ? WHERE (SELECT COUNT(*) FROM sneak_members WHERE room_id = ?) < ?').bind(room.id, userId, room.id, SNEAK.maxPlayers).run();
+        if (Number(meta?.changes) !== 1) throw new DuelError(409, 'room_full');
     }
     await seen(db, room.id, userId);
     return room;
@@ -324,5 +327,7 @@ export async function handRoom(db, room, { userId, target }) {
         if (host === userId) throw new DuelError(409, 'already_host');
         if (host && (await isHere(db, room.id, host))) throw new DuelError(409, 'host_here');
     }
-    await db.prepare('UPDATE sneak_rooms SET host_id = ? WHERE id = ?').bind(named ?? userId, room.id).run();
+    // Handed on only from the hand that held it when it was read: two who reach for an empty room at once — one has it.
+    const { meta } = await db.prepare("UPDATE sneak_rooms SET host_id = ? WHERE id = ? AND COALESCE(host_id, '') = ?").bind(named ?? userId, room.id, host ?? '').run();
+    if (Number(meta?.changes) !== 1) throw new DuelError(409, 'host_here');
 }

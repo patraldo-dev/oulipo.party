@@ -13,7 +13,9 @@ const PATIENCE = 45000;
  * writing is under way waits, reading `isDone` now and then, and returns what
  * it finds; if nothing appears in all that time, it takes the writing over.
  * A lock that cannot be taken is no lock: the caller writes anyway, as before
- * there were any.
+ * there were any. A writer lets go of its own lock and of nobody else's: one
+ * that was taken over, and finished all the same, leaves standing the lock of
+ * whoever took it — or a third caller would write over the second.
  * @template T
  * @param {Db} db
  * @param {string} name
@@ -21,13 +23,15 @@ const PATIENCE = 45000;
  * @returns {Promise<T>}
  */
 export async function oneWrites(db, name, { isDone, write, patienceMs = PATIENCE, firstWaitMs = 700 }) {
-    if (await take(db, name)) {
+    const mine = await take(db, name);
+    if (mine.token) {
         try {
             return await write();
         } finally {
-            await release(db, name);
+            await release(db, name, mine.token);
         }
     }
+    if (!mine.held) return write();
     const until = Date.now() + patienceMs;
     let wait = firstWaitMs;
     while (Date.now() < until) {
@@ -37,35 +41,40 @@ export async function oneWrites(db, name, { isDone, write, patienceMs = PATIENCE
         if (done) return done;
     }
     // Whoever took it has not finished in all that time: most likely they gave up, or were cut off.
-    if (await takeOver(db, name, await tokenOf(db, name))) {
+    const taken = await takeOver(db, name, await tokenOf(db, name));
+    if (taken.token) {
         try {
             return await write();
         } finally {
-            await release(db, name);
+            await release(db, name, taken.token);
         }
     }
     const late = await isDone();
     return late ?? write();
 }
 
-/** @param {Db} db @param {string} name @returns {Promise<boolean>} */
+/** What came of trying to take the lock: `token` proves it is this caller's, or is null; `held` says another writer holds it. @typedef {{ token: string | null, held: boolean }} Attempt */
+
+/** @param {Db} db @param {string} name @returns {Promise<Attempt>} */
 async function take(db, name) {
+    const token = crypto.randomUUID();
     try {
-        const { meta } = await db.prepare('INSERT OR IGNORE INTO day_locks (name, token) VALUES (?, ?)').bind(name, crypto.randomUUID()).run();
-        return Number(meta?.changes) === 1;
+        const { meta } = await db.prepare('INSERT OR IGNORE INTO day_locks (name, token) VALUES (?, ?)').bind(name, token).run();
+        return Number(meta?.changes) === 1 ? { token, held: false } : { token: null, held: true };
     } catch {
-        return true;
+        return { token: null, held: false };
     }
 }
 
-/** Take the lock over from the writer named by `token`. @param {Db} db @param {string} name @param {string | null} token */
+/** Take the lock over from the writer named by `token`. @param {Db} db @param {string} name @param {string | null} token @returns {Promise<Attempt>} */
 async function takeOver(db, name, token) {
     if (token === null) return take(db, name);
+    const mine = crypto.randomUUID();
     try {
-        const { meta } = await db.prepare('UPDATE day_locks SET token = ? WHERE name = ? AND token = ?').bind(crypto.randomUUID(), name, token).run();
-        return Number(meta?.changes) === 1;
+        const { meta } = await db.prepare('UPDATE day_locks SET token = ? WHERE name = ? AND token = ?').bind(mine, name, token).run();
+        return Number(meta?.changes) === 1 ? { token: mine, held: false } : { token: null, held: true };
     } catch {
-        return true;
+        return { token: null, held: false };
     }
 }
 
@@ -79,10 +88,11 @@ async function tokenOf(db, name) {
     }
 }
 
-/** @param {Db} db @param {string} name */
-async function release(db, name) {
+/** Let the lock go: this caller's, and nobody else's. @param {Db} db @param {string} name @param {string | null} token */
+async function release(db, name, token) {
+    if (!token) return;
     try {
-        await db.prepare('DELETE FROM day_locks WHERE name = ?').bind(name).run();
+        await db.prepare('DELETE FROM day_locks WHERE name = ? AND token = ?').bind(name, token).run();
     } catch {
         // Nothing to do: the lock is only a courtesy.
     }

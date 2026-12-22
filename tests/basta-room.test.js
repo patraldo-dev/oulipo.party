@@ -323,14 +323,16 @@ describe('the sheets of a round', () => {
         const [ana] = scene(String(round.letter));
         // Before the clock starts there is nothing to close.
         await refuses(close(db, 'ana', code, round.id, ana), 409, 'round_not_started');
-        begun(db, code);
+        // Twenty seconds into the clock.
+        setClock(db, code, 20000, 40000);
 
         const view = await close(db, 'ana', code, round.id, { ...ana, thing: `  ${round.letter}x!  ` }, 999);
         assert.equal(view.status, 'playing');
         assert.equal(view.round?.mine?.closed, true);
         assert.equal(view.round?.mine?.answers.name, ana.name);
         assert.equal(view.round?.mine?.answers.thing, `${round.letter}x`, 'what is typed is kept as the rules read it');
-        assert.equal(view.round?.mine?.seconds, 60, 'no longer than the clock');
+        const seconds = Number(view.round?.mine?.seconds);
+        assert.ok(seconds >= 20 && seconds <= 21, `the round's own clock says how long the sheet took, twenty seconds in (got ${seconds})`);
         assert.deepEqual(view.round?.players.map((one) => [one.name, one.closed]), [
             ['ANA', true],
             ['BO', false],
@@ -350,10 +352,49 @@ describe('the sheets of a round', () => {
         await refuses(close(db, 'ana', code, 'no-such-round', scene('A')[0]), 404, 'no_round');
         begun(db, code);
         const [ana] = scene(String(round.letter));
-        // Five seconds after the clock it is still taken; eleven is too late.
+        // Five seconds after the clock it is still taken — and never counted as longer than the clock, whatever the page says; eleven is too late.
         setClock(db, code, 65000, -5000);
-        assert.equal((await close(db, 'bo', code, round.id, scene(String(round.letter))[1])).round?.mine?.closed, true);
+        const late = await close(db, 'bo', code, round.id, scene(String(round.letter))[1], 1);
+        assert.equal(late.round?.mine?.closed, true);
+        assert.equal(late.round?.mine?.seconds, 60, 'no longer than the clock');
         setClock(db, code, 71000, -11000);
+        await refuses(close(db, 'ana', code, round.id, ana), 409, 'round_closed');
+    });
+
+    it('takes no sheet once the round is being read', async () => {
+        const { db, code } = await room(['ana', 'bo']);
+        const round = await roundBegun(db, code);
+        const [ana] = scene(round.letter);
+        const sheet = () => db.rows('SELECT answers, closed_at FROM basta_room_sheets WHERE round_id = ? AND user_id = ?', round.id, 'ana')[0];
+
+        // The round goes on to its reading between the looking and the writing: nothing lands, and nobody is told amiss.
+        const prepare = db.prepare.bind(db);
+        db.prepare = (query) => {
+            const statement = prepare(query);
+            if (!String(query).includes('UPDATE basta_room_sheets SET answers = ?')) return statement;
+            return {
+                bind: (...args) => {
+                    const bound = statement.bind(...args);
+                    return {
+                        ...bound,
+                        run: async () => {
+                            db.db.prepare("UPDATE basta_room_rounds SET status = 'judging' WHERE id = ?").run(round.id);
+                            return bound.run();
+                        }
+                    };
+                }
+            };
+        };
+        try {
+            const view = await close(db, 'ana', code, round.id, ana);
+            assert.equal(view.round?.mine?.closed, false);
+        } finally {
+            db.prepare = prepare;
+        }
+        assert.equal(sheet().answers, null);
+        assert.equal(sheet().closed_at, null);
+
+        // And refused outright, once the round is being read.
         await refuses(close(db, 'ana', code, round.id, ana), 409, 'round_closed');
     });
 });

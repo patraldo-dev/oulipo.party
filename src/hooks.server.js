@@ -94,6 +94,12 @@ export async function handle({ event, resolve }) {
     const response = await resolve(event, {
         transformPageChunk: ({ html }) => html.replace('<html lang="en">', `<html lang="${event.locals.locale}">`)
     });
+    // What every answer carries: a browser takes a file for what it says it is, tells no other
+    // site more than the site's name of where a member came from, and lets nobody set the site
+    // in a frame of their own. Static files carry the same from the `_headers` of the root.
+    response.headers.set('X-Content-Type-Options', 'nosniff');
+    response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    response.headers.set('X-Frame-Options', 'DENY');
     // A staging clone of the sign-in pages, crawlable under another name, is
     // exactly the shape a phishing classifier flags: staging is for the
     // people who test the site, never for a search index. (Static assets

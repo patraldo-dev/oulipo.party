@@ -818,10 +818,12 @@ export async function closeSheet(db, ai, { userId, code, roundId, answers, secon
 
     const one = namedVariant(String(round.variant));
     const sheet = Object.fromEntries((one ? linesOf(one) : []).map(({ id }) => [id, cleanAnswer(/** @type {Record<string, unknown>} */ (answers)?.[id])]));
-    const taken = Math.max(1, Math.min(Number(round.seconds), Math.round(Number(seconds) || 0)));
+    // How long the sheet took is the server's to say: from when the round started to now. What the page sends for it is not taken.
+    const taken = Math.max(1, Math.min(Number(round.seconds), Math.round((Date.now() - startsAt(round)) / 1000)));
+    // And only while the round is open: once it is being read, a sheet that comes late changes nothing.
     await db
-        .prepare("UPDATE basta_room_sheets SET answers = ?, seconds = ?, closed_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND closed_at IS NULL")
-        .bind(JSON.stringify(sheet), taken, mine.id)
+        .prepare("UPDATE basta_room_sheets SET answers = ?, seconds = ?, closed_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND closed_at IS NULL AND EXISTS (SELECT 1 FROM basta_room_rounds WHERE id = ? AND status = 'open')")
+        .bind(JSON.stringify(sheet), taken, mine.id, round.id)
         .run();
     return viewOf(db, room, userId, day, round);
 }

@@ -52,8 +52,9 @@ export function justArrived(now = performance.now()) {
  * A result has come onto the page: its tiles (`dl.tiles`) turn in, one by
  * one. When the page was open already and is in view, it is heard: three
  * notes for a result, and for a first place — said by the page with
- * `data-win="true"` on the result — the gold, the shower and four. A result
- * without tiles (a table, a list of words) may carry `data-win` alone.
+ * `data-win="true"` on the result — the gold, the shower and four. A medal
+ * that is no first place — `data-win="medal"` — is a chord, and no shower.
+ * A result without tiles (a table, a list of words) may carry `data-win` alone.
  * @param {Element} el what came
  * @param {number} [now]
  */
@@ -64,6 +65,7 @@ export function resultCame(el, now = performance.now()) {
     const win = el.getAttribute('data-win');
     if ((!tiles && win === null) || justArrived(now) || typeof document === 'undefined' || document.hidden) return;
     if (win === 'true') celebrate(el.querySelector('.tile.score'));
+    else if (win === 'medal') ring('medal');
     else ring('resolve');
 }
 

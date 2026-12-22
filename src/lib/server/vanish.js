@@ -91,21 +91,18 @@ export async function vanishStatus(db, userId, day, locale) {
  * @param {string} ipHash
  * @param {string} day
  */
-async function takeAnonymousSlot(db, ipHash, day) {
-    const row = await db
-        .prepare('SELECT hits FROM vanish_guest_limits WHERE ip_hash = ? AND limit_date = ?')
-        .bind(ipHash, day)
-        .first();
-    if (Number(row?.hits ?? 0) >= VANISH.anonDailyIpLimit) {
-        throw new DuelError(429, 'vanish_limit');
-    }
-    await db
+export async function takeAnonymousSlot(db, ipHash, day) {
+    // The count is made where it stands: asks that arrive together each take a slot before any is judged, and the address keeps no more than its day's share.
+    const { results } = await db
         .prepare(
             'INSERT INTO vanish_guest_limits (ip_hash, limit_date, hits) VALUES (?, ?, 1) ' +
-                'ON CONFLICT(ip_hash, limit_date) DO UPDATE SET hits = hits + 1'
+                'ON CONFLICT(ip_hash, limit_date) DO UPDATE SET hits = hits + 1 RETURNING hits'
         )
         .bind(ipHash, day)
-        .run();
+        .all();
+    if (Number(results?.[0]?.hits ?? 0) > VANISH.anonDailyIpLimit) {
+        throw new DuelError(429, 'vanish_limit');
+    }
 }
 
 /** The two tables a step is kept in: the day's, and the passes played again. @typedef {'vanish_entries' | 'vanish_replays'} StepsTable */

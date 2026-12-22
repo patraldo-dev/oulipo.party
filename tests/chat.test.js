@@ -1,7 +1,7 @@
 // The chat of a room (src/lib/oulipo/chat-rules.js, src/lib/server/chat.js):
 // plain text only; read and written by whoever is in the room and nobody
 // else; a pace on writing; gone when the room has been quiet a quarter of an
-// hour, and each night whatever is left.
+// hour, and each night whatever the rooms gone quiet left.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -155,13 +155,25 @@ describe('the chat of a room', () => {
         await refuses(sayInRoom(db, { userId: GUEST_B, code: basta.code, text: '¿Puedo?', now: NOW }), 403, 'not_a_member');
     });
 
-    it('each night, whatever is left goes', async () => {
+    it('each night, whatever the rooms gone quiet left goes', async () => {
         const { db, code } = await room();
         await sayInRoom(db, { userId: GUEST_A, code, text: 'Uno', now: NOW });
         await sayInRoom(db, { userId: GUEST_B, code, text: 'Dos', now: NOW });
-        assert.equal(await clearChats(db), 2);
+        await chatSince(db, { userId: GUEST_A, code, now: NOW });
+        assert.equal(await clearChats(db, NOW + CHAT.quietMinutes * MINUTE + 1), 2);
         assert.equal(db.rows('SELECT COUNT(*) AS n FROM room_chat')[0].n, 0);
         assert.equal(db.rows('SELECT COUNT(*) AS n FROM room_chat_rooms')[0].n, 0);
+    });
+
+    it('a room still saying things at night keeps its chat, whole', async () => {
+        const { db, code } = await room();
+        const evening = NOW + 2 * 60 * MINUTE;
+        await sayInRoom(db, { userId: GUEST_A, code, text: 'Uno', now: evening - 20 * MINUTE });
+        await sayInRoom(db, { userId: GUEST_B, code, text: 'Dos', now: evening - 10 * MINUTE });
+        await chatSince(db, { userId: GUEST_A, code, now: evening });
+        assert.equal(await clearChats(db, evening + MINUTE), 0);
+        assert.equal(db.rows('SELECT COUNT(*) AS n FROM room_chat')[0].n, 2);
+        assert.equal(db.rows('SELECT COUNT(*) AS n FROM room_chat_rooms')[0].n, 1);
     });
 
     it('is asked for as the pages ask', async () => {
@@ -171,7 +183,7 @@ describe('the chat of a room', () => {
             route({
                 locals: { db, user: { id: who } },
                 cookies: { get: () => undefined },
-                request: new Request(`http://127.0.0.1:8788${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+                request: new Request(`http://127.0.0.1:8788${path}`, { method: 'POST', headers: { origin: 'http://127.0.0.1:8788', 'content-type': 'application/json' }, body: JSON.stringify(body) }),
                 url: new URL(`http://127.0.0.1:8788${path}`)
             });
         const said = await ask(sayRoute, '/api/room/chat', { code, text: 'Por la ruta', after: 0 });
@@ -186,5 +198,36 @@ describe('the chat of a room', () => {
         assert.equal(nothing.status, 400);
         const outsider = await ask(sinceRoute, '/api/room/chat/since', { code, after: 0 }, 'stranger');
         assert.equal(outsider.status, 403);
+    });
+});
+
+describe('a room gone quiet, and two asks in one breath', () => {
+    it('loses what was said before the quiet, and keeps a word that landed as the quiet was read', async () => {
+        const { db, code } = await room();
+        await sayInRoom(db, { userId: GUEST_A, code, text: 'Antes del silencio', now: NOW - 20 * MINUTE });
+        const game = String(db.rows('SELECT game FROM sneak_rooms WHERE code = ?', code)[0].game);
+        // Said just now, between the reading of the quiet and its taking.
+        await db
+            .prepare('INSERT INTO room_chat (game, room_code, user_id, text, created_at) VALUES (?, ?, ?, ?, ?)')
+            .bind(game, code, GUEST_B, 'Dicha al leer el silencio', new Date(NOW).toISOString())
+            .run();
+        const seen = await chatSince(db, { userId: 'member', code, now: NOW });
+        assert.deepEqual(
+            seen.messages.map((one) => one.text),
+            ['Dicha al leer el silencio']
+        );
+    });
+
+    it('keeps its pace where the line is written: two asks in one breath make one line', async () => {
+        const { db, code } = await room();
+        const first = sayInRoom(db, { userId: GUEST_A, code, text: 'Una', now: NOW });
+        const second = sayInRoom(db, { userId: GUEST_A, code, text: 'Y otra', now: NOW }).catch((error) => error);
+        const [one, two] = await Promise.all([first, second]);
+        assert.deepEqual(
+            one.messages.map((line) => line.text),
+            ['Una']
+        );
+        assert.ok(two instanceof DuelError && two.status === 429 && two.code === 'chat_fast', 'the second is told to wait');
+        assert.equal(db.rows('SELECT COUNT(*) AS n FROM room_chat')[0].n, 1);
     });
 });

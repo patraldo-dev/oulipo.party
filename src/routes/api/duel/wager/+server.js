@@ -46,7 +46,7 @@ export async function POST({ locals, cookies, request, url }) {
         if (openWagers.length >= SIDE_BET.maxOpen) throw new DuelError(429, 'bet_limit');
         const before = await readPurse(db, userId);
         if (amount > before) throw new DuelError(400, 'purse_short', `${before}`);
-        const purse = await placeWager(db, {
+        const placed = await placeWager(db, {
             roundId: String(open.id),
             userId,
             locale,
@@ -57,7 +57,9 @@ export async function POST({ locals, cookies, request, url }) {
             stake: amount,
             odds: side === 'uses' ? SIDE_BET.usesPays : SIDE_BET.absentPays
         });
-        return json({ purse, wagers: await readOpenWagers(db, String(open.id)) });
+        // What could not be taken is said as the checks above would have said it: asks that arrived together may have spent the purse or the round's count first.
+        if (!placed.ok) throw new DuelError(placed.error === 'bet_limit' ? 429 : 400, placed.error, placed.error === 'purse_short' ? String(await readPurse(db, userId)) : undefined);
+        return json({ purse: placed.purse, wagers: await readOpenWagers(db, String(open.id)) });
     } catch (error) {
         return fail(error, 'duel wager');
     }

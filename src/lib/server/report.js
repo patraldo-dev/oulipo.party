@@ -138,11 +138,12 @@ export async function takeReport(db, env, { player, body, day, now = Date.now() 
 
     // The day's counts, each under a name of its own, so that no two can be matched up.
     const today = day ?? duelDay();
-    const byPlayer = await overAddressLimit(db, await dailyIpHash(userId, today, 'report-player'), today, REPORT.perPlayer);
+    // Each count is taken in its turn, and the one before it is heard first: a player — or an
+    // address — already past its own limit spends nothing of the site's.
+    if (await overAddressLimit(db, await dailyIpHash(userId, today, 'report-player'), today, REPORT.perPlayer)) throw new DuelError(429, 'too_many_reports');
     const address = player.addressKey ? await player.addressKey(today, 'report-address') : null;
-    const byAddress = address ? await overAddressLimit(db, address, today, REPORT.perAddress) : false;
-    const bySite = await overAddressLimit(db, 'report-site', today, REPORT.perDay);
-    if (byPlayer || byAddress || bySite) throw new DuelError(429, 'too_many_reports');
+    if (address && (await overAddressLimit(db, address, today, REPORT.perAddress))) throw new DuelError(429, 'too_many_reports');
+    if (await overAddressLimit(db, 'report-site', today, REPORT.perDay)) throw new DuelError(429, 'too_many_reports');
 
     report.reporter.name = guestLabel(userId, 'es') || (await memberName(db, userId));
     const site = String(env.BETTER_AUTH_URL ?? '').replace(/\/+$/, '');

@@ -6,14 +6,16 @@ import { json } from '@sveltejs/kit';
 import { clientIp, dailyIpHash, ensureGuestId } from '#lib/server/guest.js';
 
 /**
- * Reject cross-site POSTs so third-party pages cannot spend AI calls through
- * an anonymous visitor's browser. Returns a 403 Response when refused, or null.
+ * Refuse a request that did not come from the site's own pages, so that a
+ * page of another site cannot spend AI calls, or speak, in a visitor's name.
+ * A browser names the site on every request that changes something; one that
+ * names nothing, or another place, is refused. Returns a 403 Response when
+ * refused, or null.
  * @param {Request} request
  * @param {URL} url
  */
 export function rejectCrossOrigin(request, url) {
-    const origin = request.headers.get('origin');
-    if (origin && origin !== url.origin) {
+    if (request.headers.get('origin') !== url.origin) {
         return json({ error: 'forbidden' }, { status: 403 });
     }
     return null;

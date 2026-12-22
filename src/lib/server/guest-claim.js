@@ -268,4 +268,28 @@ export async function claimAnonymousWork(db, guestId, memberId) {
     await claimAnonymousSneak(db, guestId, memberId);
     await claimAnonymousBasta(db, guestId, memberId);
     await claimAnonymousBastaReplays(db, guestId, memberId);
+    await claimAnonymousClock(db, guestId, memberId);
+}
+
+/**
+ * A guest's clocks go with their play to the member; where the member has
+ * one open for the same round already, the guest's is closed. The guest's
+ * page is no longer in the voice of any room: its row goes, as a page that
+ * left. Nothing here may keep a member from being signed in.
+ * @param {Db} db @param {string} guestId @param {string} memberId
+ */
+async function claimAnonymousClock(db, guestId, memberId) {
+    try {
+        await db
+            .prepare(
+                `UPDATE writing_clocks SET done_at = ? WHERE user_id = ? AND done_at IS NULL
+                  AND EXISTS (SELECT 1 FROM writing_clocks AS mine WHERE mine.user_id = ? AND mine.done_at IS NULL AND mine.game = writing_clocks.game AND mine.round_key = writing_clocks.round_key)`
+            )
+            .bind(Date.now(), guestId, memberId)
+            .run();
+        await db.prepare('UPDATE writing_clocks SET user_id = ? WHERE user_id = ?').bind(memberId, guestId).run();
+        await db.prepare('DELETE FROM room_voice WHERE user_id = ?').bind(guestId).run();
+    } catch (error) {
+        console.warn('[guest claim] the clocks were not moved:', error instanceof Error ? error.message : error);
+    }
 }

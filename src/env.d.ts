@@ -14,6 +14,8 @@ declare global {
 			DISCORD_SHARE_WEBHOOK?: string;
 			/** The mail address reports are sent to: the person's own, written nowhere else. "Report" is offered only where it is set. */
 			REPORT_TO?: string;
+			/** A second lock on the night's warming, optional: when it is set, only the Worker's own clock may call it, carrying this. Without it the clock's call is still told from the world's. */
+			WARM_SECRET?: string;
 			/** The voice of the rooms, carried by Cloudflare's Realtime SFU: offered only where its app and its secret are both set. */
 			REALTIME_SFU_APP_ID?: string;
 			REALTIME_SFU_BEARER_TOKEN?: string;

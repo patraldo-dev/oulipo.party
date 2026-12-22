@@ -20,6 +20,7 @@
     import RoomVoice from '#lib/components/RoomVoice.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import RoomMembers from '#lib/components/RoomMembers.svelte';
+    import RuletaTiles from '#lib/components/RuletaTiles.svelte';
     import RuletaWheel from '#lib/components/RuletaWheel.svelte';
     import { KINDS, SLICES, allowedLetters, isParam, isSlice, kindOf, parametersOf, sliceOf } from '#lib/oulipo/ruleta-rules.js';
     import { ROOM, bonusOf, valueOf } from '#lib/oulipo/ruleta-room-rules.js';
@@ -27,6 +28,7 @@
     import { SPIN_MS, angleOf, angleTo, colourOf, turnTo } from '#lib/oulipo/ruleta-wheel.js';
     import { post } from '#lib/api.js';
     import { toast } from '#lib/toasts.js';
+    import { note, ticking } from '#lib/sound.js';
 
     /** @typedef {import('#lib/oulipo/types.js').RuletaRoomView} RuletaRoomView */
     /** @typedef {NonNullable<RuletaRoomView['round']>} Round */
@@ -109,6 +111,13 @@
     let still = $state(false);
     /** The wheel is turning. */
     let spinning = $state(false);
+    /** What stops the ticks of the wheel, while it turns. @type {(() => void) | null} */
+    let stopTicks = null;
+    /** The last move the page has spoken for, as the round, the length of the trail and the move's own mark. */
+    let markShown = '';
+    /** A move's points on their way from the cards to the table: where they start, and how far they go, in the screen's own measure. @type {{ id: number, points: number, x: number, y: number, dx: number, dy: number }[]} */
+    let flights = $state([]);
+    let flightNo = 0;
     let busy = $state(/** @type {Busy} */ (''));
     /** The last message shown: an i18n key, the points it names, and whether it is good news. */
     let notice = $state('');
@@ -155,8 +164,10 @@
     /** The parameters the kind chosen may be named with. */
     const params = $derived(parametersOf(kind, roomLang));
     const paramReady = $derived(isParam(kind, param, roomLang) && !tried.has(`${kind}:${String(param).toLowerCase()}`));
-    /** The longest word of the phrase on the page: the tiles are sized to it. */
+    /** The longest word of the phrase on the page: the cards are sized to it. */
     const longest = $derived(Math.max(1, ...(round?.words ?? []).map((one) => one.length)));
+    /** The letter the last move brought to light, whose cards turn one after another; '' when it was none. */
+    const fresh = $derived(round?.trail?.at(-1)?.type === 'letter' ? String(round.trail.at(-1)?.letter ?? '') : '');
     /** The round is under way, and nothing is being asked of the server, and the wheel is at rest. */
     const quiet = $derived(underWay && !busy && !spinning);
     const maySpin = $derived(quiet && myTurn && waiting === '');
@@ -205,6 +216,8 @@
     let prime = true;
     /** True from the touch that closes a round by hand until the room is taken after it. */
     let closedByMe = false;
+    /** The round ended while the page was open: its result comes with its cards turning, as a result found on loading does not. */
+    let came = $state(false);
 
     /** Stand the wheel where the room has it, without turning to it. @param {string} slice */
     function standWheel(slice) {
@@ -230,6 +243,7 @@
             roundShown = id;
             notice = '';
             phrase = '';
+            came = false;
             pickKind(KINDS[0].id);
         }
         view = /** @type {RuletaRoomView} */ (payload);
@@ -248,12 +262,58 @@
         const byMyHand = closedByMe;
         closedByMe = false;
         if (id && id !== before.id && status === 'playing' && !first) toast(fill($t('ruleta.room_opened_toast'), { no: payload?.round?.no }));
+        if (id && id === before.id && status !== before.phase && before.phase === 'playing' && !first) came = true;
         if (id && id === before.id && status !== before.phase && before.phase === 'playing' && !first && !byMyHand) toast($t('ruleta.room_ended_toast'));
         // That it is my turn is said, whoever passed it to me.
         const holder = String(payload?.round?.turn?.userId ?? '');
         if (status === 'playing' && payload?.round?.turn?.mine && holder !== before.turn && !first) toast($t('ruleta.room_your_turn_toast'));
         turnShown = holder;
+        spokeFor(/** @type {RuletaRoomView} */ (payload), first);
         return /** @type {RuletaRoomView} */ (payload);
+    }
+
+    /**
+     * What a move that came while the page was open says and shows: a letter
+     * found by anyone at the table turns its cards with a note each, and its
+     * points fly from the cards to the player's row in the table. A page
+     * merely drawn says nothing for what stands on it.
+     * @param {RuletaRoomView} room The room as it now stands
+     * @param {boolean} first True until the room has been taken for the first time
+     */
+    function spokeFor(room, first) {
+        const trail = room.round?.trail ?? [];
+        const last = trail.at(-1);
+        const mark = `${room.round?.id ?? ''}:${trail.length}:${last ? [last.type, last.by, last.letter, last.slice, last.points, last.why, last.phrase].join(':') : ''}`;
+        const before = markShown;
+        markShown = mark;
+        if (first || !last || mark === before || room.status !== 'playing') return;
+        if (last.type !== 'letter' || !last.found) return;
+        // A note for each card as it turns over: the cards turn one after another, a tenth of a second apart.
+        const places = (room.round?.words ?? []).join('').toLowerCase().split(String(last.letter).toLowerCase()).length - 1;
+        for (let at = 0; at < Math.min(Math.max(places, 1), 10); at++) window.setTimeout(() => note(at), 320 + at * 110);
+        if (Number(last.points) > 0) fly(room, last);
+    }
+
+    /**
+     * Send a move's points from the cards to the player's row in the table,
+     * as a chip that goes there and fades; nothing of it for a player who
+     * asked for no movement, nor for a page nobody is looking at.
+     * @param {RuletaRoomView} room
+     * @param {Move} last
+     */
+    function fly(room, last) {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden) return;
+        const userId = String(last.mine ? (room.members.find((one) => one.mine)?.userId ?? '') : (room.round?.scores.find((one) => one.name === last.by)?.userId ?? ''));
+        void tick().then(() => {
+            const from = document.querySelector('.ruleta-room-stage .ruleta-words')?.getBoundingClientRect();
+            const to = document.querySelector(`.room-tables .board li[data-user="${userId}"] .pts`)?.getBoundingClientRect();
+            if (!from || !to) return;
+            const x = from.left + from.width / 2;
+            const y = from.top + from.height / 2;
+            const id = ++flightNo;
+            flights = [...flights, { id, points: Number(last.points), x, y, dx: to.left + to.width / 2 - x, dy: to.top + to.height / 2 - y }];
+            window.setTimeout(() => (flights = flights.filter((one) => one.id !== id)), 900);
+        });
     }
 
     /** The room has said this player is no longer in it. */
@@ -363,15 +423,23 @@
         const given = String(payload?.round?.slice ?? '');
         if (ok && payload?.code && isSlice(given) && payload.round.turn?.mine) {
             take(payload);
+            // The wheel speaks while it turns, unless the player asked for no movement.
+            const turning = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : SPIN_MS + 150;
+            stopTicks?.();
+            stopTicks = turning ? ticking(turning) : null;
             // Never a shorter way back: at least two whole turns ahead of where the wheel stands.
             wheelTurns = turnTo(wheelTurns, angleTo(given));
             window.setTimeout(
                 () => {
+                    stopTicks?.();
+                    stopTicks = null;
                     spinning = false;
                     landed = given;
                     askAgain();
+                    // The keys take the focus from here: whoever turned the wheel may go on by keyboard.
+                    void tick().then(focusAKey);
                 },
-                window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : SPIN_MS + 150
+                turning
             );
             return;
         }
@@ -562,8 +630,6 @@
         }
     }
 
-    /** A character of a word that is no letter: an apostrophe or a hyphen, shown as it stands — and never a letter still hidden, which is a line. @param {string} ch */
-    const isMark = (ch) => ch !== '_' && !/\p{L}/u.test(ch);
     /** A word of the acrostic as it is shown: OULIPO keeps its capitals; the others are ordinary words. @param {string} word */
     const shownWord = (word) => (word.toUpperCase() === 'OULIPO' ? 'OULIPO' : word.toLowerCase());
     /** The parameter of a secret as it is read: the letter, or the word. @param {string} which @param {string} value */
@@ -590,10 +656,23 @@
         return fill($t(`ruleta.room_end_${one.why}`), { name: one.by, n: bonusOf(one.why) });
     }
 
-    /** A letter typed on a keyboard asks for it, as a touch on its key would. @param {KeyboardEvent} event */
+    /** Put the focus on the first letter the slice lets be asked for, or, under the hint, on the hint's own button: from the wheel, the round goes on by keyboard. */
+    function focusAKey() {
+        /** @type {HTMLElement | null} */ (document.querySelector('.ruleta-room-stage .ruleta-key:not(:disabled), .ruleta-room-stage .ruleta-side button.btn-primary:not(:disabled)'))?.focus({ preventScroll: true });
+    }
+
+    /** A letter typed on a keyboard asks for it, as a touch on its key would; Enter turns the wheel when it may be turned, from wherever the focus is not a touch of its own. @param {KeyboardEvent} event */
     function typedKey(event) {
-        if (event.metaKey || event.ctrlKey || event.altKey || event.key.length !== 1) return;
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
         const target = event.target;
+        if (event.key === 'Enter') {
+            // A button, a link or a field keeps its Enter.
+            if (event.defaultPrevented || !maySpin || (target instanceof HTMLElement && target.closest('button, a, input, textarea, select, [contenteditable]'))) return;
+            event.preventDefault();
+            void spin();
+            return;
+        }
+        if (event.key.length !== 1) return;
         if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable]')) return;
         const one = event.key.toLowerCase();
         if (/^[a-z]$/.test(one) && keyState(one) === 'free' && myTurn && waiting && waiting !== 'hint' && quiet) {
@@ -628,6 +707,7 @@
         const ticking = window.setInterval(() => (tock = Date.now()), 1000);
         return () => {
             stopPolling();
+            stopTicks?.();
             window.clearInterval(ticking);
             document.removeEventListener('visibilitychange', onVisibility);
             window.removeEventListener('keydown', typedKey);
@@ -763,16 +843,7 @@
                     <p class="notice" class:news={noticeIsNews} aria-live="assertive">{noticeText(notice)}</p>
                 {/if}
 
-                <p class="ruleta-words" style="--ruleta-longest: {longest}" aria-label={$t('ruleta.phrase_label')}>
-                    {#each round.words as word, wi (wi)}
-                        <span class="ruleta-word" aria-hidden="true">
-                            {#each [...word] as ch, ci (ci)}
-                                {@const mark = isMark(ch)}
-                                <i class="ruleta-tile" class:mark class:open={mark || ch !== '_'}>{mark || ch !== '_' ? ch.toUpperCase() : ''}</i>
-                            {/each}
-                        </span>
-                    {/each}
-                </p>
+                <RuletaTiles words={round.words} {longest} label={$t('ruleta.phrase_label')} {fresh} />
 
                 <div class="ruleta-top">
                     <!-- The wheel both pages turn (RuletaWheel.svelte): the server draws the slice. -->
@@ -887,7 +958,7 @@
                         <h3 class="part">{$t('ruleta.room_scores')}</h3>
                         <ol class="board by-room">
                             {#each round.scores as one, i (one.userId)}
-                                <li class:mine={one.mine}>
+                                <li class:mine={one.mine} data-user={one.userId}>
                                     <span class="rank">{i + 1}</span>
                                     <span class="name">
                                         {one.name}
@@ -908,6 +979,10 @@
                     </div>
                 </div>
 
+                {#each flights as one (one.id)}
+                    <span class="ruleta-fly" style="left: {one.x}px; top: {one.y}px; --dx: {one.dx}px; --dy: {one.dy}px" aria-hidden="true">+{one.points}</span>
+                {/each}
+
                 {#if view.canClose}
                     <div class="paper-foot">
                         <div class="paper-stats">
@@ -921,7 +996,8 @@
         {#if round?.phase === 'done'}
             <!-- ── The round as it came out: who took it and how, the secret, the phrase, the points, what happened ── -->
             {@const how = round.end?.how ?? 'closed'}
-            <section class="glass-surface card ruleta-done" aria-label={$t(`ruleta.room_end_title_${how}`)}>
+            <!-- The result says it came, and whether this player took it by the secret: the layout sounds it, and a round taken so brings the shower (announce.js). -->
+            <section class="glass-surface card ruleta-done" class:came={came} aria-label={$t(`ruleta.room_end_title_${how}`)} data-win={came && round.end?.mine && how === 'rule' ? 'true' : 'false'}>
                 <h2><span>{$t(`ruleta.room_end_title_${how}`)}</span></h2>
                 <p class="ruleta-outcome">{resultLine}</p>
 
@@ -936,16 +1012,7 @@
                 {/if}
 
                 <p class="ruleta-label ruleta-phrase-title">{$t('ruleta.phrase_was')}</p>
-                <p class="ruleta-words whole" style="--ruleta-longest: {longest}">
-                    {#each round.words as word, wi (wi)}
-                        <span class="ruleta-word">
-                            {#each [...word] as ch, ci (ci)}
-                                {@const mark = isMark(ch)}
-                                <i class="ruleta-tile" class:mark class:open={true}>{mark ? ch : ch.toUpperCase()}</i>
-                            {/each}
-                        </span>
-                    {/each}
-                </p>
+                <RuletaTiles words={round.words} {longest} whole deal={came} />
 
                 <h3 class="part">{$t('ruleta.room_scores')}</h3>
                 <ol class="board by-room">
@@ -964,14 +1031,34 @@
                 <p class="ruleta-label">{fill($t('ruleta.room_trail_title'), {})}</p>
                 <ol class="room-trail whole">
                     {#each trail as one, ti (ti)}
-                        <li class:mine={one.mine}>{trailText(one)}</li>
+                        <li class:mine={one.mine} style="--at: {ti}">{trailText(one)}</li>
                     {/each}
                 </ol>
+
+                <!-- The next round, on another phrase, with the room as it stands: a rematch. -->
+                <div class="row actions ruleta-again">
+                    <button class="btn-primary big" type="button" onclick={openRound} disabled={!view.canOpen || busy !== ''}>
+                        {busy === 'open' ? '…' : $t('ruleta.room_revancha')}
+                    </button>
+                </div>
+                {#if view.nextWhy}
+                    <p class="note">{fill($t(view.nextWhy === 'alone' ? 'sneak.next_alone' : 'sneak.next_limit'), { limit: ROOM.roundsPerDay })}</p>
+                {:else}
+                    <p class="note">{$t('ruleta.room_revancha_note')}</p>
+                {/if}
+                {#if busy === 'open'}
+                    <!-- Gulliver writes the phrase when none is waiting for the room. -->
+                    <p class="paper-waiting" aria-live="polite">
+                        <span class="dot" aria-hidden="true"></span>
+                        <span>{$t('ruleta.writing')}</span>
+                    </p>
+                {/if}
             </section>
         {/if}
 
         {#if phase === 'idle' || phase === 'done'}
-            <!-- ── The next round, on another phrase, opened by anyone ── -->
+            <!-- ── Before the day's first round, the round that opens the day, by anyone; once a round has been played, the next is the result's rematch ── -->
+            {#if phase === 'idle'}
             <section class="glass-surface card" id="next">
                 <p class="lead">{$t(round ? 'ruleta.room_pick_next' : 'ruleta.room_pick_first')}</p>
                 <p class="note">{$t(round ? 'ruleta.room_pick_note' : 'ruleta.room_pick_note_first')}</p>
@@ -991,6 +1078,7 @@
                     </p>
                 {/if}
             </section>
+            {/if}
 
             {#if view.tally.length}
                 <section class="glass-surface card board-card">
@@ -1132,5 +1220,35 @@
     /* A centred card that holds the rules keeps them left-aligned inside. */
     .howto.left {
         text-align: left;
+    }
+    /* A move's points on their way from the cards to the table: a chip that goes and fades. */
+    .ruleta-fly {
+        position: fixed;
+        z-index: 5;
+        transform: translate(-50%, -50%);
+        font-family: var(--font-heading);
+        font-size: 1.2rem;
+        font-weight: 800;
+        color: var(--ruleta);
+        pointer-events: none;
+        animation: ruleta-fly 0.9s ease-in forwards;
+    }
+    @keyframes ruleta-fly {
+        from {
+            transform: translate(-50%, -50%) scale(1.2);
+            opacity: 1;
+        }
+        70% {
+            opacity: 1;
+        }
+        to {
+            transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0.85);
+            opacity: 0;
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .ruleta-fly {
+            display: none;
+        }
     }
 </style>

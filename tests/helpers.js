@@ -177,3 +177,37 @@ export const SCENES = {
         rewrite: `Elle regardait l'eau depuis la tour. La nuit est venue, et la petite lumière brûlait pour personne. Elle a écouté et entendu une voix qu'elle connaissait.`
     }
 };
+
+/**
+ * Make something happen between a function's looking and its writing — the
+ * moment of two asks that arrive together. `writing` names the statement by
+ * a part of its SQL; `meanwhile` runs just before it is written. What is
+ * given back puts the double as it was.
+ * @param {SqliteD1} db
+ * @param {string} writing
+ * @param {() => void | Promise<void>} meanwhile
+ * @returns {() => void}
+ */
+export function beforeTheWrite(db, writing, meanwhile) {
+    const prepare = db.prepare.bind(db);
+    /** @param {string} query */
+    db.prepare = (query) => {
+        const statement = prepare(query);
+        if (!query.includes(writing)) return statement;
+        return {
+            bind: (...args) => {
+                const bound = statement.bind(...args);
+                return {
+                    ...bound,
+                    run: async () => {
+                        await meanwhile();
+                        return bound.run();
+                    }
+                };
+            }
+        };
+    };
+    return () => {
+        db.prepare = prepare;
+    };
+}

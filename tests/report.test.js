@@ -239,6 +239,8 @@ describe('a report is taken', () => {
         }
         await refuses(takeReport(db, env, { player: guest(GUEST_C), body: { kind: 'other', note: 'Y otra' }, day: DAY, now: NOW }), 429, 'too_many_reports');
         assert.equal(sent.length, REPORT.perPlayer);
+        // A player past their own limit spends nothing of the site's.
+        assert.equal(Number(db.rows('SELECT hits FROM smuggle_guest_limits WHERE ip_hash = ? AND limit_date = ?', 'report-site', DAY)[0]?.hits ?? 0), REPORT.perPlayer);
         // The next day, the same player may again.
         assert.deepEqual(await takeReport(db, env, { player: guest(GUEST_C), body: { kind: 'other', note: 'Ayer no pude' }, day: '2026-11-21', now: NOW }), { ok: true, kind: 'other' });
 

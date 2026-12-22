@@ -44,6 +44,7 @@ import {
 import { closeClock, closeRoundClocks, clockMarks, clockOf } from './clock.js';
 import { lightRoomClock, putOutRoomClock, roomClockView } from './room-clock.js';
 import { dropVoice } from './rooms.js';
+import { oneWrites } from './once.js';
 
 /** The game's day, as every function here counts it unless given one. */
 const today = () => duelDay();
@@ -253,32 +254,39 @@ async function ensureRoomDraft(db, ai, round) {
     if (existing) return existing;
 
     const locale = /** @type {Lang} */ (round.locale);
-    let prompt;
-    try {
-        prompt = await ensurePrompt(db, ai, locale, round.duel_date);
-    } catch (error) {
-        if (error instanceof PromptError) {
-            console.error('[siege] prompt failed:', reason(error));
-            throw new DuelError(503, 'prompt_failed', error.code);
+    // Whoever asks first writes the piece; anyone who arrives meanwhile waits for that writing
+    // instead of ordering another (once.js). The unique index would settle a collision all the same.
+    return oneWrites(db, `siege:draft:${round.id}`, {
+        isDone: () => draftOf(db, round.id),
+        write: async () => {
+        let prompt;
+        try {
+            prompt = await ensurePrompt(db, ai, locale, round.duel_date);
+        } catch (error) {
+            if (error instanceof PromptError) {
+                console.error('[siege] prompt failed:', reason(error));
+                throw new DuelError(503, 'prompt_failed', error.code);
+            }
+            throw error;
         }
-        throw error;
-    }
-    const content = await generateDraft(ai, locale, prompt.prompt_text);
-    const id = crypto.randomUUID();
-    try {
-        await db
-            .prepare('INSERT INTO siege_drafts (id, round_id, prompt_id, prompt_text, content, model) VALUES (?, ?, ?, ?, ?, ?)')
-            .bind(id, round.id, prompt.id, prompt.prompt_text, content, SAPPHO_MODEL)
-            .run();
-        await db.prepare('UPDATE siege_rounds SET draft_id = ?, updated_at = datetime(\'now\') WHERE id = ?').bind(id, round.id).run();
-        return { id, round_id: round.id, prompt_id: prompt.id, prompt_text: prompt.prompt_text, content, model: SAPPHO_MODEL };
-    } catch (error) {
-        // Two players asked at once: the piece that won the race is the round's.
-        if (!isUniqueError(error)) throw error;
-        const winner = await draftOf(db, round.id);
-        if (!winner) throw error;
-        return winner;
-    }
+        const content = await generateDraft(ai, locale, prompt.prompt_text);
+        const id = crypto.randomUUID();
+        try {
+            await db
+                .prepare('INSERT INTO siege_drafts (id, round_id, prompt_id, prompt_text, content, model) VALUES (?, ?, ?, ?, ?, ?)')
+                .bind(id, round.id, prompt.id, prompt.prompt_text, content, SAPPHO_MODEL)
+                .run();
+            await db.prepare('UPDATE siege_rounds SET draft_id = ?, updated_at = datetime(\'now\') WHERE id = ?').bind(id, round.id).run();
+            return { id, round_id: round.id, prompt_id: prompt.id, prompt_text: prompt.prompt_text, content, model: SAPPHO_MODEL };
+        } catch (error) {
+            // Two players asked at once: the piece that won the race is the round's.
+            if (!isUniqueError(error)) throw error;
+            const winner = await draftOf(db, round.id);
+            if (!winner) throw error;
+            return winner;
+        }
+        }
+    });
 }
 
 // ── Resolving a round ──────────────────────────────────────────────────
@@ -593,7 +601,9 @@ export async function joinRoom(db, { userId, code, day = today(), missKey = null
         if (joinLimitKey && (await overAddressLimit(db, joinLimitKey, day, SIEGE.roomsPerMember))) {
             throw new DuelError(429, 'too_many_rooms');
         }
-        await db.prepare('INSERT INTO siege_members (room_id, user_id) VALUES (?, ?)').bind(room.id, userId).run();
+        // Taken where the count stands: asks that arrive together do not let a ninth in.
+        const { meta } = await db.prepare('INSERT INTO siege_members (room_id, user_id) SELECT ?, ? WHERE (SELECT COUNT(*) FROM siege_members WHERE room_id = ?) < ?').bind(room.id, userId, room.id, SIEGE.maxPlayers).run();
+        if (Number(meta?.changes) !== 1) throw new DuelError(409, 'room_full');
     }
     const round = await openToday(db, room, userId, day);
     return viewOf(db, room, userId, day, round);

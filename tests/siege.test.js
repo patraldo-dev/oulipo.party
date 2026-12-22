@@ -357,3 +357,15 @@ test('a silent engine never uses up a pass, and leaves no claim behind', async (
     const fine = fakeAi([SCENES.en.rewrite]);
     assert.equal((await rewriteSiege(db, fine, { userId: 'ana', code, day: DAY })).result?.rewrite.status, 'clean');
 });
+
+test('the hidden piece of a room is written once: two who ask for it together make one call of Gulliver', async () => {
+    const db = new SqliteD1();
+    for (const id of ['ana', 'bo']) addUser(db, id, { name: id.toUpperCase() });
+    addPrompt(db, DAY, 'en', PROMPT);
+    const started = await createRoom(db, { userId: 'ana', locale: 'en', day: DAY });
+    await joinRoom(db, { userId: 'bo', code: started.code, day: DAY });
+    const ai = fakeAi([DRAFT]);
+    await Promise.all(['ana', 'bo'].map((userId) => prepareSiege(db, ai, { userId, code: started.code, day: DAY })));
+    assert.equal(ai.calls.length, 1, 'one piece written');
+    assert.equal(db.rows('SELECT COUNT(*) AS n FROM siege_drafts')[0].n, 1);
+});

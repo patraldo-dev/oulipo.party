@@ -85,6 +85,13 @@ const opened = async (db, userId = 'ana', { kind = WITHOUT.kind, param = WITHOUT
 };
 /** A slice set by hand, to play a turn under it. @param {ReturnType<typeof SqliteD1>} db @param {string} id @param {string} slice */
 const setSlice = (db, id, slice) => db.prepare('UPDATE ruleta_rounds SET slice = ? WHERE id = ?').bind(slice, id).run();
+/** Every turn of a player's round spent on a letter asked for under the free slice — the turns of RULETA: the last chance stands. @param {ReturnType<typeof SqliteD1>} db @param {{ id: string }} round @param {string} userId */
+const spentAll = async (db, round, userId) => {
+    for (const letter of [...'abcdefgh'].slice(0, RULETA.turns)) {
+        setSlice(db, round.id, 'free');
+        await askRuleta(db, { userId, locale: 'en', day: DAY, replay: 1, letter });
+    }
+};
 /** A player's round as the page has it now. @param {ReturnType<typeof SqliteD1>} db @param {string} userId @param {number} [replay] */
 const roundNow = async (db, userId, replay = 1) => /** @type {import('../src/lib/oulipo/types.js').RuletaRoundView | null} */ ((await readRuletaRounds(db, userId, DAY, 'en')).find((one) => one.replay === replay) ?? null);
 /** The first letter a slice lets be asked for that is in a phrase, or absent from it. @param {string} slice @param {string} phrase @param {boolean} in */
@@ -547,6 +554,46 @@ describe('a round', () => {
         assert.ok([...seen].every(isSlice));
     });
 
+    it('never a slice with no letter of the phrase left to find, nor the hint twice: the slice the wheel stops on always holds a letter', async () => {
+        const db = new SqliteD1();
+        // A phrase with no letter of OULIPO in it, and no vowel but E.
+        const round = await opened(db, 'ana', { phrase: 'she sent her men there' });
+        /** @type {Set<string>} */
+        const seen = new Set();
+        for (let at = 0; at < 600; at++) {
+            setSlice(db, round.id, '');
+            const spun = await spinRuleta(db, { userId: 'ana', locale: 'en', day: DAY, replay: 1 });
+            assert.ok(spun.slice !== 'oulipo' && spun.slice !== 'noe', `the wheel gave ${spun.slice}, and the phrase has no letter of it`);
+            seen.add(spun.slice);
+        }
+        assert.ok(seen.size >= 5, `the wheel still turns: ${[...seen].join(', ')}`);
+
+        // The hint, once taken, does not come again: it would say what was said.
+        setSlice(db, round.id, 'hint');
+        await askRuleta(db, { userId: 'ana', locale: 'en', day: DAY, replay: 1 });
+        for (let at = 0; at < 600; at++) {
+            setSlice(db, round.id, '');
+            assert.notEqual((await spinRuleta(db, { userId: 'ana', locale: 'en', day: DAY, replay: 1 })).slice, 'hint', 'the hint was taken already');
+        }
+        assert.equal((await roundNow(db, 'ana'))?.turns, 1, 'a spin spends nothing');
+    });
+
+    it('two asks on one turn, arriving together, keep one move: the other is told the round changed under it', async () => {
+        const db = new SqliteD1();
+        const round = await opened(db, 'ana', { phrase: 'she sent her men there again' });
+        setSlice(db, round.id, 'free');
+        const both = await Promise.allSettled([
+            askRuleta(db, { letter: 'e', userId: 'ana', locale: 'en', day: DAY, replay: 1 }),
+            askRuleta(db, { letter: 'a', userId: 'ana', locale: 'en', day: DAY, replay: 1 })
+        ]);
+        assert.equal(both.filter((one) => one.status === 'fulfilled').length, 1, 'one move was kept');
+        const error = /** @type {PromiseRejectedResult} */ (both.find((one) => one.status === 'rejected'))?.reason;
+        assert.ok(refused('turn_conflict', 409)(/** @type {{ code: string, status: number }} */ (error)), String(error));
+        const now = await roundNow(db, 'ana');
+        assert.equal(now?.turns, 1, 'one turn spent');
+        assert.equal(now?.slice, '', 'and the slice played');
+    });
+
     it('a letter is asked for under the slice, and every place of it comes to light; one asked for again is refused', async () => {
         const db = new SqliteD1();
         const round = await opened(db);
@@ -674,6 +721,131 @@ describe('a round', () => {
         assert.equal(over?.left, 0);
         assert.deepEqual(over?.secret?.kind, 'without');
         await assert.rejects(guessRuleta(db, { userId: 'ana', locale: 'en', day: DAY, replay: 1, kind: 'without', param: 'e' }), refused('round_over', 409));
+    });
+
+    it('the last chance: a letter that spends the last turn leaves the round open for one naming more, and the wheel is done', async () => {
+        const db = new SqliteD1();
+        const round = await opened(db);
+        for (let at = 0; at < RULETA.turns - 1; at++) await guessRuleta(db, { userId: 'ana', locale: 'en', day: DAY, replay: 1, kind: 'carries', param: 'a' });
+        assert.equal((await roundNow(db, 'ana'))?.left, 1);
+        setSlice(db, round.id, 'free');
+        const absent = letterToAsk('free', WITHOUT.phrase, false);
+        const after = await askRuleta(db, { userId: 'ana', locale: 'en', day: DAY, replay: 1, letter: absent });
+        assert.equal(after.turns, RULETA.turns);
+        assert.equal(after.left, 0);
+        assert.equal(after.over, false, 'the turns are spent and the round stands: the letter came, and there is a naming to make of it');
+        assert.equal(after.won, false);
+        assert.equal(after.medal, 0);
+        assert.equal(after.secret, null, 'and the secret is still the secret');
+        assert.deepEqual(after.words, masked(WITHOUT.phrase, [absent]));
+        assert.ok(after.trail.every((one) => one.last === undefined), 'a mark of the turns before is not of the last chance');
+        await assert.rejects(spinRuleta(db, { userId: 'ana', locale: 'en', day: DAY, replay: 1 }), refused('no_turns_left', 409), 'the wheel is done');
+        await assert.rejects(prepareRuletaReplay(db, { userId: 'ana', locale: 'en', day: DAY }), refused('first_round_first', 409), "the day's round is not over");
+
+        const named = await guessRuleta(db, { userId: 'ana', locale: 'en', day: DAY, replay: 1, kind: 'without', param: 'e' });
+        assert.equal(named.verdict, 'right');
+        assert.equal(named.round.over, true);
+        assert.equal(named.round.won, true);
+        assert.equal(named.round.medal, 2, 'the secret named on the last chance is the silver');
+        assert.equal(named.round.how, 'rule');
+        assert.equal(named.round.turns, RULETA.turns, 'no turn was spent');
+        assert.equal(named.round.endedLeft, 0);
+        assert.deepEqual(named.round.trail.at(-1), { type: 'guess', right: true, weaker: false, kind: 'without', param: 'e', last: true });
+        assert.deepEqual(named.round.secret, { kind: WITHOUT.kind, param: WITHOUT.param, phrase: WITHOUT.phrase });
+        await assert.rejects(guessRuleta(db, { userId: 'ana', locale: 'en', day: DAY, replay: 1, kind: 'without', param: 'e' }), refused('round_over', 409), 'the last chance was one naming');
+    });
+
+    it('the hint that spends the last turn leaves the last chance too', async () => {
+        const db = new SqliteD1();
+        const round = await opened(db);
+        for (let at = 0; at < RULETA.turns - 1; at++) await guessRuleta(db, { userId: 'ana', locale: 'en', day: DAY, replay: 1, kind: 'carries', param: 'a' });
+        setSlice(db, round.id, 'hint');
+        const after = await askRuleta(db, { userId: 'ana', locale: 'en', day: DAY, replay: 1 });
+        assert.equal(after.turns, RULETA.turns);
+        assert.equal(after.over, false);
+        assert.equal(after.hint, 'ruleta.hint_without');
+        assert.equal(after.secret, null);
+        const named = await guessRuleta(db, { userId: 'ana', locale: 'en', day: DAY, replay: 1, kind: 'carries', param: 'a' });
+        assert.equal(named.verdict, 'wrong');
+        assert.equal(named.round.over, true, 'a wrong naming on the last chance is the end');
+        assert.equal(named.round.won, false);
+        assert.equal(named.round.medal, 0);
+        assert.equal(named.round.turns, RULETA.turns);
+        assert.deepEqual(named.round.trail.at(-1), { type: 'guess', right: false, weaker: false, kind: 'carries', param: 'a', last: true });
+    });
+
+    it('on the last chance the phrase said is the bronze and the end, and a wrong saying ends the round with nothing', async () => {
+        const db = new SqliteD1();
+        const round = await opened(db);
+        await spentAll(db, round, 'ana');
+        assert.equal((await roundNow(db, 'ana'))?.over, false);
+        const said = await guessRuleta(db, { userId: 'ana', locale: 'en', day: DAY, replay: 1, phrase: WITHOUT.phrase });
+        assert.equal(said.verdict, 'right');
+        assert.equal(said.round.over, true);
+        assert.equal(said.round.won, true);
+        assert.equal(said.round.medal, 1);
+        assert.equal(said.round.how, 'phrase');
+        assert.equal(said.round.turns, RULETA.turns);
+        assert.deepEqual(said.round.trail.at(-1), { type: 'guess', right: true, phrase: true, last: true });
+
+        await opened(db, 'bo');
+        await spentAll(db, /** @type {{ id: string }} */ (await readRoundRow(db, 'bo', DAY, 'en', 1)), 'bo');
+        const wrong = await guessRuleta(db, { userId: 'bo', locale: 'en', day: DAY, replay: 1, phrase: 'a soft wind blows through a dark garden' });
+        assert.equal(wrong.verdict, 'wrong');
+        assert.equal(wrong.round.over, true);
+        assert.equal(wrong.round.won, false);
+        assert.equal(wrong.round.medal, 0);
+        assert.equal(wrong.round.how, '');
+        assert.equal(wrong.round.turns, RULETA.turns);
+        assert.deepEqual(wrong.round.trail.at(-1), { type: 'guess', right: false, phrase: true, last: true });
+        assert.deepEqual(wrong.round.secret, { kind: WITHOUT.kind, param: WITHOUT.param, phrase: WITHOUT.phrase }, 'the secret is told at the end');
+    });
+
+    it('the last chance may be given up: the round is over, the secret is told, and nothing is won — or the bronze kept when the phrase was said', async () => {
+        const db = new SqliteD1();
+        const round = await opened(db);
+        await spentAll(db, round, 'ana');
+        const givenUp = await finishRuletaRound(db, { userId: 'ana', locale: 'en', day: DAY, replay: 1 });
+        assert.equal(givenUp.over, true);
+        assert.equal(givenUp.won, false);
+        assert.equal(givenUp.medal, 0);
+        assert.equal(givenUp.how, '');
+        assert.equal(givenUp.turns, RULETA.turns);
+        assert.equal(givenUp.endedLeft, 0);
+        assert.deepEqual(givenUp.secret, { kind: WITHOUT.kind, param: WITHOUT.param, phrase: WITHOUT.phrase });
+        assert.deepEqual(givenUp.words, words(WITHOUT.phrase), 'the phrase whole at the end');
+        await assert.rejects(finishRuletaRound(db, { userId: 'ana', locale: 'en', day: DAY, replay: 1 }), refused('round_over', 409));
+        assert.deepEqual(await prepareRuletaReplay(db, { userId: 'ana', locale: 'en', day: DAY }), { replay: 2 }, 'another round comes now');
+
+        // Said with turns to spare, the last turn spent on a letter: the round stands for the naming, and may be left with the bronze.
+        await opened(db, 'bo');
+        const bo = /** @type {{ id: string }} */ (await readRoundRow(db, 'bo', DAY, 'en', 1));
+        await guessRuleta(db, { userId: 'bo', locale: 'en', day: DAY, replay: 1, phrase: WITHOUT.phrase });
+        for (const letter of [...'abc']) {
+            setSlice(db, bo.id, 'free');
+            await askRuleta(db, { userId: 'bo', locale: 'en', day: DAY, replay: 1, letter });
+        }
+        setSlice(db, bo.id, 'double');
+        const present = [...'abcdefghijklmnopqrstuvwxyz'].find((one) => letterIn(WITHOUT.phrase, one) && !'abc fghi'.includes(one)) ?? '';
+        assert.ok(present, 'a letter of the phrase that was not asked for');
+        await askRuleta(db, { userId: 'bo', locale: 'en', day: DAY, replay: 1, letter: present });
+        const stands = await roundNow(db, 'bo');
+        assert.equal(stands?.over, false, 'four turns spent: the round goes on');
+        for (const letter of [...'fghi']) {
+            setSlice(db, bo.id, 'free');
+            await askRuleta(db, { userId: 'bo', locale: 'en', day: DAY, replay: 1, letter });
+        }
+        const last = await roundNow(db, 'bo');
+        assert.equal(last?.turns, RULETA.turns, 'a letter under double or nothing that is in the phrase costs no turn');
+        assert.equal(last?.left, 0);
+        assert.equal(last?.over, false);
+        assert.equal(last?.phraseSaid, true);
+        const kept = await finishRuletaRound(db, { userId: 'bo', locale: 'en', day: DAY, replay: 1 });
+        assert.equal(kept.over, true);
+        assert.equal(kept.won, true);
+        assert.equal(kept.medal, 1);
+        assert.equal(kept.how, 'phrase');
+        assert.equal(kept.endedLeft, 0);
     });
 
     it('the phrase said: the bronze at once, the round goes on while it has turns, the secret may still be named, and the wheel is done', async () => {

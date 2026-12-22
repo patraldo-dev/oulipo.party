@@ -247,6 +247,13 @@ async function bringGulliver(db, ai, room, round, assets = undefined) {
         for (const [at, line] of his.entries()) await db.prepare('INSERT INTO miroir_room_lines (round_id, user_id, place, text) VALUES (?, ?, ?, ?)').bind(id, GULLIVER, at + 1, line).run();
     } catch (error) {
         console.error('[miroir room] Gulliver brought no lines:', reason(error));
+        // What he brought in part is put back, that the next ask brings his lines whole.
+        try {
+            await db.prepare("UPDATE miroir_rounds SET gulliver = '[]' WHERE id = ? AND phase = 'writing'").bind(id).run();
+            await db.prepare('DELETE FROM miroir_room_lines WHERE round_id = ? AND user_id = ?').bind(id, GULLIVER).run();
+        } catch {
+            // Nothing to do: the round is read as it stands.
+        }
     }
 }
 
@@ -546,8 +553,10 @@ export async function lockLines(db, { userId, code, roundId, lines, day = today(
     const given = Array.isArray(lines) ? lines.map((one) => String(one ?? '').replace(/\s+/g, ' ').trim()) : [];
     if (given.length !== ROOM.linesEach || given.some((line) => !line)) throw new DuelError(400, 'bad_lines');
     const terms = termsOf(round);
-    const table = await wordTableFor(langOf(room), assets);
-    const unknownOf = table ? (/** @type {string} */ text) => unknownWords(table, text) : null;
+    // Only ●●● No letter reads the dictionary: the other two mirrors never ask it of the Worker's assets.
+    const locale = langOf(room);
+    const table = String(round.mirror) === 'lipogram' ? await wordTableFor(locale, assets) : null;
+    const unknownOf = table ? (/** @type {string} */ text) => unknownWords(table, text, { lang: locale }) : null;
     const seenLetters = new Set();
     for (const [at, line] of given.entries()) {
         const verdict = checkLine(line, String(round.mirror), terms, unknownOf);
@@ -557,7 +566,19 @@ export async function lockLines(db, { userId, code, roundId, lines, day = today(
         if (seenLetters.has(key)) throw new DuelError(400, 'line_refused', `${at + 1}:again`);
         seenLetters.add(key);
     }
-    for (const [at, line] of given.entries()) await db.prepare('INSERT INTO miroir_room_lines (round_id, user_id, place, text) VALUES (?, ?, ?, ?)').bind(round.id, userId, at + 1, line).run();
+    // Asked twice at once: the first writing stands where it is written, and the second is told it was sent.
+    const { meta } = await db
+        .prepare('INSERT INTO miroir_room_lines (round_id, user_id, place, text) SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM miroir_room_lines WHERE round_id = ? AND user_id = ?)')
+        .bind(round.id, userId, 1, given[0], round.id, userId)
+        .run();
+    if (Number(meta?.changes) !== 1) throw new DuelError(409, 'already_sent');
+    try {
+        for (const [at, line] of given.slice(1).entries()) await db.prepare('INSERT INTO miroir_room_lines (round_id, user_id, place, text) VALUES (?, ?, ?, ?)').bind(round.id, userId, at + 2, line).run();
+    } catch (error) {
+        // A writing that did not come whole is unwritten: its writer is not left held to half of it.
+        await db.prepare('DELETE FROM miroir_room_lines WHERE round_id = ? AND user_id = ?').bind(round.id, userId).run();
+        throw error;
+    }
     round = await carry(db, round, roomId);
     return viewOf(db, room, userId, day, round);
 }
@@ -580,7 +601,15 @@ export async function sendPoem(db, { userId, code, roundId, order, day = today()
 
     const places = Array.isArray(order) ? order.map(Number) : [];
     if (!checkRoomPoem(places, poolOf(round).length)) throw new DuelError(400, 'bad_order');
-    await db.prepare('INSERT INTO miroir_room_poems (id, round_id, user_id, places) VALUES (?, ?, ?, ?)').bind(crypto.randomUUID(), round.id, userId, JSON.stringify(places)).run();
+    // Written only while the lines are being gathered, and once by each: two asks that arrive together make one poem.
+    const { meta } = await db
+        .prepare("INSERT INTO miroir_room_poems (id, round_id, user_id, places) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM miroir_rounds WHERE id = ? AND phase = 'assembling') ON CONFLICT (round_id, user_id) DO NOTHING")
+        .bind(crypto.randomUUID(), round.id, userId, JSON.stringify(places), round.id)
+        .run();
+    if (Number(meta?.changes) !== 1) {
+        const now = await roundById(db, String(round.id));
+        throw new DuelError(409, !now || phaseOf(now) !== 'assembling' ? 'round_closed' : 'already_sent');
+    }
     round = await carry(db, round, roomId);
     return viewOf(db, room, userId, day, round);
 }
@@ -612,10 +641,14 @@ export async function sendVote(db, { userId, code, roundId, poem, line, day = to
         if (!one || !poolOf(round).includes(lineId)) throw new DuelError(400, 'bad_vote');
         if (String(one.user_id) === userId) throw new DuelError(400, 'own_vote');
     }
-    await db
-        .prepare('INSERT INTO miroir_room_votes (round_id, user_id, poem_id, line_id) VALUES (?, ?, ?, ?) ON CONFLICT (round_id, user_id) DO UPDATE SET poem_id = excluded.poem_id, line_id = excluded.line_id')
-        .bind(round.id, userId, poemId, lineId)
+    // Written only while the voting lasts: a vote that arrives after the round went on changes nothing.
+    const { meta } = await db
+        .prepare(
+            "INSERT INTO miroir_room_votes (round_id, user_id, poem_id, line_id) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM miroir_rounds WHERE id = ? AND phase = 'voting') ON CONFLICT (round_id, user_id) DO UPDATE SET poem_id = excluded.poem_id, line_id = excluded.line_id"
+        )
+        .bind(round.id, userId, poemId, lineId, round.id)
         .run();
+    if (Number(meta?.changes) !== 1) throw new DuelError(409, 'round_closed');
     round = await carry(db, round, roomId);
     return viewOf(db, room, userId, day, round);
 }

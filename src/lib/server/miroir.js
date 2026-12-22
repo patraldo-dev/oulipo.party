@@ -167,8 +167,9 @@ export async function ensureMiroirPool(db, ai, day, locale, mirror, assets = und
         isDone: () => readMiroirPool(db, day, locale, mirror),
         ...(mirror === 'lipogram' ? { patienceMs: 200000 } : {}),
         write: async () => {
-            const table = await wordTableFor(locale, assets);
-            const unknownOf = table ? (/** @type {string} */ text) => unknownWords(table, text) : null;
+            // Only ●●● No letter reads the dictionary: the other two mirrors never ask it of the Worker's assets.
+            const table = mirror === 'lipogram' ? await wordTableFor(locale, assets) : null;
+            const unknownOf = table ? (/** @type {string} */ text) => unknownWords(table, text, { lang: locale }) : null;
             const written = await writeLines(ai, locale, mirror, terms, miroirSubject(day, locale, mirror), unknownOf);
             const verdict = validatePool(written.lines, mirror, terms, unknownOf);
             if (!verdict.ok) throw new DuelError(503, 'pool_failed', `${verdict.reason}: ${written.lines.length} lines that hold the rule`);

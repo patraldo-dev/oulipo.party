@@ -75,9 +75,21 @@ const BLAND = {
 
 const FAMILY_POLICY = Object.freeze({ verbs: /** @type {const} */ ('families') });
 
-/** Strip diacritics and lowercase. @param {string} word */
+/**
+ * Strip diacritics, spell the ligatures of print as every keyboard spells
+ * them (cœur is coeur), make the apostrophes straight, and lowercase. The
+ * eñe is not kept apart: año and ano read the same here, as they have.
+ * @param {string} word
+ */
 export function stripAccents(word) {
-    return word.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    return word
+        .normalize('NFC')
+        .toLowerCase()
+        .replace(/œ/g, 'oe')
+        .replace(/æ/g, 'ae')
+        .replace(/[’ʼ]/g, "'")
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '');
 }
 
 /**
@@ -97,7 +109,9 @@ export function smuggleKeys(form, lang, familyKey) {
 
     let fk = familyKey;
     if (!fk) {
-        const tok = tokenize(raw, lang, FAMILY_POLICY)[0];
+        // The word of the form, not an elision before it: l'amour goes by amour, never by l —
+        // which every l' of a text would answer.
+        const tok = tokenize(raw, lang, FAMILY_POLICY).find((one) => one.form.replace(/[^\p{L}]/gu, '').length >= 2);
         if (tok) fk = tok.key;
     }
     if (fk) out.add(stripAccents(fk));
@@ -343,7 +357,8 @@ export function checkSubmission(story, words, lang) {
     const wordCount = countWords(story);
     const matches = matchSmuggleWords(story, words, lang);
     const missing = matches.filter((m) => !m.found).map((m) => m.word);
-    const fits = wordCount >= SMUGGLE.minWords && wordCount <= SMUGGLE.maxWords;
+    // And no longer than the server keeps, so that a page's ready is the server's.
+    const fits = wordCount >= SMUGGLE.minWords && wordCount <= SMUGGLE.maxWords && story.trim().length <= SMUGGLE.maxChars;
     return {
         wordCount,
         matches,

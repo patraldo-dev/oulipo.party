@@ -20,7 +20,7 @@ import { createRoom as startSneak, dropClock as putOutSneakClock, guessSneak, jo
 import { POST as stopRoute } from '../src/routes/api/sneak/clock/stop/+server.js';
 import { lightRoomClock, putOutRoomClock } from '../src/lib/server/room-clock.js';
 import { POST as guessRoute } from '../src/routes/api/sneak/guess/+server.js';
-import { SqliteD1, SCENES, addPrompt, addUser, fakeAi } from './helpers.js';
+import { SqliteD1, SCENES, addPrompt, addUser, beforeTheWrite, fakeAi } from './helpers.js';
 
 // Days safely in the past, so that nothing here depends on the real calendar.
 const DAY = '2026-11-20';
@@ -768,6 +768,41 @@ describe('the clock of a room', () => {
         assert.equal(db.rows('SELECT score FROM sneak_entries WHERE round_id = ? AND user_id = ?', roundId, 'ana')[0].score, row?.score, 'and so it is kept');
     });
 
+    it('Sneakle: a piece locked by another page of its player between the reading and the stopping is not locked twice', async () => {
+        const { db, code, roundId, words } = await sneakTable(['ana', 'bo', 'cleo']);
+        await lightRoomClock(db, 'sneak_rounds', roundId, { userId: 'bo', minutes: 2, now: Date.now() - COUNT - 30_000 });
+        // Another page of Ana locks her piece while this one is about to.
+        const putBack = beforeTheWrite(db, 'bonus = ?', () => {
+            db.db.prepare("UPDATE sneak_entries SET locked_at = datetime('now'), present = 1 WHERE round_id = ? AND user_id = 'ana'").run(roundId);
+        });
+        try {
+            await refuses(stopClock(db, { userId: 'ana', code, day: DAY, story: pieceFor(words.ana) }), 409, 'already_locked');
+        } finally {
+            putBack();
+        }
+        assert.equal(db.rows('SELECT clock_stopped_by FROM sneak_rounds WHERE id = ?', roundId)[0].clock_stopped_by, 'ana', 'the clock of the room was stopped all the same');
+        const own = db.rows('SELECT bonus FROM sneak_entries WHERE round_id = ? AND user_id = ?', roundId, 'ana')[0];
+        assert.equal(Number(own.bonus), 0, 'the bonus of a stop goes with its locking, not with a piece another page locked');
+    });
+
+    it('Sneakle: a clock lit again between the reading and the putting out is not put out', async () => {
+        const { db, code, roundId } = await sneakTable(['ana', 'bo', 'cleo']);
+        await lightRoomClock(db, 'sneak_rounds', roundId, { userId: 'bo', minutes: 2, now: Date.now() });
+        const again = { startsAt: Date.now() + COUNT, endsAt: Date.now() + COUNT + 5 * MINUTE };
+        // The first was put out and another lit, by another hand, while Bo's ask was on its way to the writing.
+        const putBack = beforeTheWrite(db, 'clock_minutes = NULL', () => {
+            db.db
+                .prepare("UPDATE sneak_rounds SET clock_minutes = 5, clock_starts_at = ?, clock_ends_at = ?, clock_by = 'cleo' WHERE id = ?")
+                .run(new Date(again.startsAt).toISOString(), new Date(again.endsAt).toISOString(), roundId);
+        });
+        try {
+            await putOutRoomClock(db, 'sneak_rounds', roundId, { userId: 'bo', mayAlso: null, now: Date.now() });
+        } finally {
+            putBack();
+        }
+        assert.deepEqual(await kept(db, 'sneak', roundId), { minutes: 5, startsAt: again.startsAt, endsAt: again.endsAt, by: 'cleo', stoppedBy: null });
+    });
+
     it('the score carries a player’s bonus, and a piece taken from the round earns nobody anything', () => {
         const scored = scoreSneak({
             entries: [
@@ -797,7 +832,7 @@ describe('the clock of a room', () => {
             stopRoute({
                 locals: { db, user: { id: 'ana' } },
                 cookies: { get: () => undefined },
-                request: new Request('http://127.0.0.1:8788/api/sneak/clock/stop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+                request: new Request('http://127.0.0.1:8788/api/sneak/clock/stop', { method: 'POST', headers: { origin: 'http://127.0.0.1:8788', 'content-type': 'application/json' }, body: JSON.stringify(body) }),
                 url: new URL('http://127.0.0.1:8788/api/sneak/clock/stop')
             });
         const sent = await ask({ code, story: pieceFor(words.ana) });
@@ -912,7 +947,7 @@ describe('the clock of a room', () => {
             guessRoute({
                 locals: { db, user: { id: 'ana' } },
                 cookies: { get: () => undefined },
-                request: new Request('http://127.0.0.1:8788/api/sneak/guess', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+                request: new Request('http://127.0.0.1:8788/api/sneak/guess', { method: 'POST', headers: { origin: 'http://127.0.0.1:8788', 'content-type': 'application/json' }, body: JSON.stringify(body) }),
                 url: new URL('http://127.0.0.1:8788/api/sneak/guess')
             });
         const room = await sneakTable(['ana', 'bo']);

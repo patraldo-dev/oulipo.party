@@ -15,7 +15,7 @@
 /** @typedef {import('./types.js').Row} Row */
 
 import { lettersOf } from './miroir-rules.js';
-import { allowedLetters, letterAllowed, masked, phraseWords, saidPhrase, sliceAt } from './ruleta-rules.js';
+import { letterAllowed, masked, phraseWords, saidPhrase, sliceAt, slicePlayable } from './ruleta-rules.js';
 
 export const ROOM = Object.freeze({
     /** The players with the room open that a round needs to open. (The room holds SNEAK.maxPlayers.) */
@@ -66,19 +66,20 @@ export const isComplete = (phrase, asked) => masked(phrase, asked).every((word) 
 
 /**
  * The slice the wheel gives for a byte, when it can be played: never one
- * whose every letter was asked for already, nor the hint to one who took it —
- * either could not be played, and the turn would stand still. Empty when the
- * byte's slice is spent, and the wheel is asked again.
+ * whose every letter was asked for already, nor the hint to one who took it,
+ * nor one with no letter of the phrase left to find — none of them could be
+ * played for anything, and the turn would stand still. Empty when the byte's
+ * slice is spent, and the wheel is asked again.
  * @param {number} byte
  * @param {string[]} asked
  * @param {string} locale
+ * @param {string} phrase
  * @param {boolean} [hinted]
  * @returns {string}
  */
-export function sliceFor(byte, asked, locale, hinted = false) {
+export function sliceFor(byte, asked, locale, phrase, hinted = false) {
     const drawn = sliceAt(byte).id;
-    if (drawn === 'hint') return hinted ? '' : 'hint';
-    return allowedLetters(drawn, locale).some((one) => !asked.includes(one)) ? drawn : '';
+    return slicePlayable(drawn, asked, locale, phrase, hinted) ? drawn : '';
 }
 
 /** May this letter be asked for now: one the slice allows and nobody has asked for. @param {string} slice @param {string} letter @param {string} locale @param {string[]} asked */

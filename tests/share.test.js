@@ -505,6 +505,24 @@ describe('posting a result', () => {
         assert.equal(db.rows('SELECT COUNT(*) AS n FROM discord_shares WHERE user_id = ?', 'bo')[0].n, 0);
     });
 
+    it('lets an address send no more than it may, however many of its asks arrive together', async () => {
+        const db = new SqliteD1();
+        addUser(db, 'ana');
+        addUser(db, 'bo');
+        await smuggled(db);
+        await smuggled(db, 'bo');
+        db.prepare('INSERT INTO smuggle_guest_limits (ip_hash, limit_date, hits) VALUES (?, ?, ?)').bind('one-address', DAY, SHARE.perAddress - 1).run();
+        const standIn = discord();
+        const answers = await Promise.all(['ana', 'bo'].map((userId) => share(db, { userId, addressKey: 'one-address', game: 'smuggle' }, { fetch: standIn.post })));
+        assert.deepEqual(
+            answers.map((one) => one.ok).sort(),
+            [false, true],
+            'the address had one card to give'
+        );
+        assert.deepEqual(answers.find((one) => !one.ok), { ok: false, error: 'limit', status: 429 });
+        assert.equal(standIn.posted.length, 1);
+    });
+
     it('gives the channel no more than a day’s worth, from everywhere', async () => {
         const db = new SqliteD1();
         addUser(db, 'ana');

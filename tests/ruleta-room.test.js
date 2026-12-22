@@ -19,7 +19,7 @@ import { ruletaDay } from '../src/lib/server/ruleta.js';
 import { POST as guessRoute } from '../src/routes/api/ruleta/room/guess/+server.js';
 import { claimAnonymousWork } from '../src/lib/server/guest-claim.js';
 import { DuelError } from '../src/lib/server/oulipo-duel.js';
-import { SqliteD1, addUser, fakeAi } from './helpers.js';
+import { SqliteD1, addUser, beforeTheWrite, fakeAi } from './helpers.js';
 
 const DAY = '2026-12-21';
 const TOMORROW = '2026-12-22';
@@ -145,13 +145,27 @@ describe('ruleta-room-rules: the same wheel, worth points', () => {
 
     it('never gives a slice whose every letter was asked for, nor the hint to one who took it', () => {
         const every = [...'abcdefghijklmnopqrstuvwxyz'];
-        assert.equal(sliceFor(0, [], 'en'), 'vowel', 'the first byte is the first slice');
-        assert.equal(sliceFor(0, every, 'en'), '', 'a slice with no letter left is spent');
-        assert.equal(sliceFor(0, every.filter((one) => one !== 'a'), 'en'), 'vowel');
-        assert.equal(sliceFor(7, [], 'en'), 'hint');
-        assert.equal(sliceFor(7, [], 'en', true), '', 'the hint is not given twice to one player');
-        assert.equal(sliceFor(5, every, 'en'), '', 'and so is free when every letter was asked for');
-        assert.equal(sliceFor(5, every.slice(0, 25), 'en'), 'free', 'free asks any letter, and a letter is always left while the phrase is hidden');
+        const phrase = FROGS.phrase;
+        assert.equal(sliceFor(0, [], 'en', phrase), 'vowel', 'the first byte is the first slice');
+        assert.equal(sliceFor(0, every, 'en', phrase), '', 'a slice with no letter left is spent');
+        assert.equal(sliceFor(7, [], 'en', phrase), 'hint');
+        assert.equal(sliceFor(7, [], 'en', phrase, true), '', 'the hint is not given twice to one player');
+        assert.equal(sliceFor(5, every, 'en', phrase), '', 'and so is free when every letter was asked for');
+        assert.equal(sliceFor(5, every.slice(0, 25), 'en', 'a lazy dog rests'), 'free', 'free asks any letter, and the one left is in the phrase');
+        assert.equal(sliceFor(5, every.slice(0, 25), 'en', 'a red cat sat near a fresh warm cake'), '', 'and tells nothing when the one letter left is not in the phrase');
+    });
+
+    it('never a slice with no letter of the phrase left to find: the one the wheel stops on always holds a letter', () => {
+        // No letter of OULIPO in it, and no vowel but E.
+        const plain = 'she sent her men there';
+        assert.equal(sliceFor(3, [], 'en', plain), '', 'De OULIPO would ask for a letter the phrase has not');
+        assert.equal(sliceFor(4, [], 'en', plain), '', 'and Sin la E a vowel the phrase has not');
+        assert.equal(sliceFor(4, [], 'en', 'a red cat sat near a fresh warm cake'), 'noe', 'a phrase with an A has a vowel for Sin la E');
+        assert.equal(sliceFor(3, [], 'en', 'kind purple frogs'), 'oulipo', 'the I, the P, the U, the L and the O are there to find');
+        assert.equal(sliceFor(3, [...'kinp'], 'en', 'kind purple frogs'), 'oulipo', 'and still, with the U, the L and the O unasked');
+        assert.equal(sliceFor(3, [...'kinpulo'], 'en', 'kind purple frogs'), '', 'every letter of OULIPO in the phrase was asked for');
+        assert.equal(sliceFor(2, [...'dfg'], 'en', 'kind purple frogs'), 'common', 'the K, the D, the P, the F and the G are not among the five of always');
+        assert.equal(sliceFor(2, [...'dfgkp'], 'en', 'kind purple frogs'), '', 'and none of them is left unasked');
     });
 
     it('counts the points of a round from its moves: letters add, a letter in vain under double or nothing takes all back, and an ending gives its bonus', () => {
@@ -345,6 +359,30 @@ describe('a room of Ruleta', () => {
         assert.equal(spent.nextWhy, 'limit');
         assert.equal(spent.canOpen, false);
     });
+
+    it('whoever opens a round waits for its phrase without asking after the room: a slow writing does not have them gone, and the first turn is theirs', async () => {
+        const written = kept('tautogram', 2);
+        const day = dayDrawing({ kind: written.kind, param: written.param });
+        const { db, code } = await room(['ana', 'bo'], { phrases: [], day });
+        // Gulliver is slow, and ana's page waits on him: by his answer it has been quiet longer than a page gone.
+        const slow = {
+            calls: [],
+            /** @param {string} model @param {unknown} input */
+            run: async (model, input) => {
+                gone(db, 'ana');
+                return fakeAi([JSON.stringify({ phrase: written.phrase })]).run(model, input);
+            }
+        };
+        const opened = await open(db, 'ana', code, slow, day);
+        assert.equal(opened.round?.no, 1);
+        assert.equal(opened.round?.turn?.mine, true, 'the first turn stays with whoever opened the round');
+        assert.equal(opened.round?.turnNo, 1);
+        // And the other's page, asking a moment later, finds it so.
+        const other = await state(db, 'bo', code, day);
+        assert.equal(other.round?.turn?.name, 'ANA');
+        assert.equal(other.round?.turnNo, 1);
+        assert.equal(db.rows("SELECT COUNT(*) AS n FROM ruleta_room_moves WHERE type = 'pass'")[0].n, 0, 'no turn was passed');
+    });
 });
 
 // ── The turn ────────────────────────────────────────────────────────────
@@ -458,7 +496,7 @@ describe('the turn: the wheel, a letter, the clock', () => {
         assert.equal(other.round.secret, null);
         assert.deepEqual(other.round.trail.map((one) => [one.type, one.by, one.mine]), [['hint', 'ANA', false]]);
         // The wheel never gives the hint again to one who took it: the byte of the hint gives nothing.
-        assert.equal(sliceFor(7, [], 'en', true), '');
+        assert.equal(sliceFor(7, [], 'en', FROGS.phrase, true), '');
     });
 
     it('passes by itself when its minute is spent, or its player is gone, and stands still while nobody is at the table', async () => {
@@ -756,7 +794,7 @@ describe('the ways to the room', () => {
             return guessRoute({
                 locals: { db, user: { id: who } },
                 cookies: { get: () => undefined },
-                request: new Request(`http://127.0.0.1:8788${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+                request: new Request(`http://127.0.0.1:8788${path}`, { method: 'POST', headers: { origin: 'http://127.0.0.1:8788', 'content-type': 'application/json' }, body: JSON.stringify(body) }),
                 url: new URL(`http://127.0.0.1:8788${path}`)
             });
         };
@@ -775,5 +813,26 @@ describe('the ways to the room', () => {
         assert.equal(rightBody.round.phase, 'done');
         assert.equal(rightBody.round.end.how, 'rule');
         assert.equal(rightBody.round.end.mine, true);
+    });
+});
+
+// ── Two asks that arrive together ───────────────────────────────────────
+
+describe('a round of another day, asked after by two pages at once', () => {
+    it('is closed once: the page that closed it says so, and not the other', async () => {
+        const { db, code } = await room();
+        await open(db, 'ana', code);
+        const roundId = roundIdOf(db, code);
+        // Another page closed the round between this page's reading and its writing.
+        const putBack = beforeTheWrite(db, "SET phase = 'done', how = 'closed'", () => {
+            db.db.prepare("UPDATE ruleta_room_rounds SET phase = 'done', how = 'closed', slice = '', ended_at = datetime('now') WHERE id = ?").run(roundId);
+        });
+        try {
+            const morning = await state(db, 'bo', code, TOMORROW);
+            assert.equal(morning.status, 'done');
+        } finally {
+            putBack();
+        }
+        assert.equal(movesOf(db, code).filter((one) => one.type === 'end' && one.why === 'closed').length, 0, 'not said again by the page that did not close it');
     });
 });

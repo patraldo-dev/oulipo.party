@@ -1065,6 +1065,8 @@ export interface RuletaMark {
     /** The kind of the secret that was named, and its parameter, as they were named. */
     kind?: string;
     param?: string;
+    /** The naming was the last chance: the turns were spent, it cost no turn, and the round ended on it. */
+    last?: boolean;
 }
 
 /** A round of Ruleta as a page may have it: the phrase with its letters hidden while the round is open, and whole with its secret once it is over. */

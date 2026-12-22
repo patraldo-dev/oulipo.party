@@ -15,7 +15,7 @@ import { closePhase, createRoom, joinRoom, kickPlayer, leaveRoom, listRooms, loc
 import { claimAnonymousWork } from '../src/lib/server/guest-claim.js';
 import { createRoom as startSneakRoom } from '../src/lib/server/sneak.js';
 import { DuelError } from '../src/lib/server/oulipo-duel.js';
-import { SqliteD1, addUser, fakeAi } from './helpers.js';
+import { SqliteD1, addUser, beforeTheWrite, fakeAi } from './helpers.js';
 
 const DAY = '2026-12-19';
 const YESTERDAY = '2026-12-18';
@@ -789,5 +789,48 @@ describe('the ways in', () => {
         assert.ok(unique('miroir_room_lines').includes('miroir_room_lines_writer'));
         assert.ok(unique('miroir_room_poems').includes('miroir_room_poems_poet'));
         assert.ok(unique('miroir_room_votes').includes('miroir_room_votes_voter'));
+    });
+});
+
+// ── Two asks that arrive together ───────────────────────────────────────
+
+describe('what is written while its phase lasts', () => {
+    it('makes one poem of two asks that arrive together, and tells the second it is sent already', async () => {
+        const { db, code } = await room();
+        const { round } = await open(db, 'ana', code);
+        await written(db, code, { round }, ['ana', 'bo']);
+        // Ana's other page sent its poem between this page's reading and its writing.
+        const putBack = beforeTheWrite(db, "phase = 'assembling') ON CONFLICT (round_id, user_id) DO NOTHING", () => {
+            db.db.prepare("INSERT INTO miroir_room_poems (id, round_id, user_id, places) VALUES ('ana-poem', ?, 'ana', '[0, 1, 2, 3, 4, 5]')").run(round.id);
+        });
+        try {
+            await refuses(poem(db, 'ana', code, round.id, [0, 1, 2, 3, 4, 5]), 409, 'already_sent');
+        } finally {
+            putBack();
+        }
+        assert.equal(db.rows("SELECT COUNT(*) AS n FROM miroir_room_poems WHERE user_id = 'ana'")[0].n, 1);
+    });
+
+    it('takes no vote that lands after the voting closed', async () => {
+        const { db, code } = await room(['ana', 'bo', 'cleo']);
+        const { round } = await open(db, 'ana', code);
+        await written(db, code, { round }, ['ana', 'bo', 'cleo']);
+        await poem(db, 'ana', code, round.id, [0, 1, 2, 3, 4, 5]);
+        await poem(db, 'bo', code, round.id, [1, 2, 3, 4, 5, 6]);
+        await poem(db, 'cleo', code, round.id, [2, 3, 4, 5, 6, 7]);
+        const view = await state(db, 'ana', code);
+        assert.equal(view.status, 'voting');
+        const gullivers = view.round.poems.find((one) => one.by === 'Gulliver');
+        const bosLine = view.round.pool.find((one) => one.by === 'BO');
+        // Whoever runs the room closed the voting between Ana's reading and her vote's writing.
+        const putBack = beforeTheWrite(db, 'INSERT INTO miroir_room_votes', () => {
+            db.db.prepare("UPDATE miroir_rounds SET phase = 'done' WHERE id = ?").run(round.id);
+        });
+        try {
+            await refuses(vote(db, 'ana', code, round.id, gullivers.id, bosLine.id), 409, 'round_closed');
+        } finally {
+            putBack();
+        }
+        assert.equal(db.rows('SELECT COUNT(*) AS n FROM miroir_room_votes')[0].n, 0, 'nothing was written');
     });
 });

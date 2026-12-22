@@ -464,10 +464,6 @@ export async function resultCard(db, { userId, name = '', locale, game, kind = '
 const cardsOfTheDay = async (db, day) =>
     Number((await db.prepare('SELECT COUNT(*) AS n FROM discord_shares WHERE day = ?').bind(day).first())?.n ?? 0);
 
-/** Cards an address has given the channel on a day. @param {Db} db @param {string} key @param {string} day */
-const cardsOfAddress = async (db, key, day) =>
-    Number((await db.prepare('SELECT hits FROM smuggle_guest_limits WHERE ip_hash = ? AND limit_date = ?').bind(key, day).first())?.hits ?? 0);
-
 /**
  * One player shares one result — or a signed-in member posts one piece: it is
  * set down as shared, the day's limits are kept, and the card is posted. When
@@ -496,24 +492,30 @@ export async function shareResult(db, input, { webhook, quiet = { until: 0 }, fe
     }
     const unsay = () => db.prepare('DELETE FROM discord_shares WHERE user_id = ? AND game = ? AND round_key = ?').bind(input.userId, card.game, card.roundKey).run();
 
-    if ((await cardsOfTheDay(db, card.day)) > SHARE.perDay || (input.addressKey && (await cardsOfAddress(db, input.addressKey, card.day)) >= SHARE.perAddress)) {
+    // The address's count is made where it stands, before anything is sent: asks that arrive
+    // together send no more than the address may. A card that is not sent gives its count back.
+    const counted = input.addressKey ? await overAddressLimit(db, input.addressKey, card.day, SHARE.perAddress) : false;
+    const giveBack = () => (input.addressKey ? db.prepare('UPDATE smuggle_guest_limits SET hits = MAX(0, hits - 1) WHERE ip_hash = ? AND limit_date = ?').bind(input.addressKey, card.day).run() : Promise.resolve());
+    if ((await cardsOfTheDay(db, card.day)) > SHARE.perDay || counted) {
         await unsay();
+        await giveBack();
         return { ok: false, error: 'limit', status: 429 };
     }
     if (quiet.until > now) {
         await unsay();
+        await giveBack();
         return { ok: false, error: 'unavailable', status: 503 };
     }
 
     const sent = await postCard(card, { webhook, fetch });
     if (!sent.ok) {
         await unsay();
+        await giveBack();
         if (sent.gone) {
             quiet.until = now + SHARE.quietMs;
             console.error('[share] Discord would not take a card with this webhook: nothing more will be sent to it for ten minutes.');
         }
         return { ok: false, error: sent.gone ? 'unavailable' : 'busy', status: 503 };
     }
-    if (input.addressKey) await overAddressLimit(db, input.addressKey, card.day, SHARE.perAddress);
     return { ok: true, card };
 }

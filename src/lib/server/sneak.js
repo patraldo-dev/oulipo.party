@@ -299,10 +299,14 @@ async function dealFor(db, ai, round, userId) {
     if (pool.length < SNEAK.wordsPerPlayer) throw new DuelError(503, 'draft_failed', 'too few words to deal');
     const hands = dealWords(pool, SNEAK.maxPlayers, String(round.id));
 
-    // The first hand nobody in the room holds yet.
-    const { results } = await db.prepare('SELECT words FROM sneak_entries WHERE round_id = ? AND words IS NOT NULL').bind(round.id).all();
-    const taken = new Set((results ?? []).map((row) => JSON.stringify(parseJson(row.words, []))));
-    const hand = hands.find((one) => !taken.has(JSON.stringify(one))) ?? hands[0];
+    // The hand of the player's place at the table: two who ask at once hold two hands, never one.
+    // Where that hand is held already, the first hand nobody holds.
+    const { results } = await db.prepare('SELECT user_id, words FROM sneak_entries WHERE round_id = ? ORDER BY rowid').bind(round.id).all();
+    const seats = results ?? [];
+    const at = seats.findIndex((row) => String(row.user_id) === userId);
+    const taken = new Set(seats.filter((row) => String(row.user_id) !== userId && row.words).map((row) => JSON.stringify(parseJson(row.words, []))));
+    const seatHand = at >= 0 && at < hands.length && !taken.has(JSON.stringify(hands[at])) ? hands[at] : undefined;
+    const hand = seatHand ?? hands.find((one) => !taken.has(JSON.stringify(one))) ?? hands[0];
 
     await db
         .prepare("UPDATE sneak_entries SET words = ?, updated_at = datetime('now') WHERE round_id = ? AND user_id = ? AND words IS NULL")
@@ -397,9 +401,11 @@ async function isStuck(db, round) {
  * @param {Db} db @param {Row} round
  */
 async function settleIfReady(db, round) {
-    if (round.status === 'writing') {
+    // The round as it stands now: the caller read it a moment ago, and it may have gone on since.
+    const standing = (await roundById(db, String(round.id))) ?? round;
+    if (standing.status === 'writing') {
         // Whoever locked nothing is not waited for once the clock the room lit has run out.
-        await leaveOutAtZero(db, round);
+        await leaveOutAtZero(db, standing);
         if ((await lockedIn(db, round.id)) < SNEAK.minPlayers) return;
         if ((await waitingWriters(db, round.id)) > 0) {
             await leaveOutNoShows(db, round.id, 'writing');
@@ -410,12 +416,12 @@ async function settleIfReady(db, round) {
             .bind(round.id)
             .run();
     }
-    if (round.status === 'writing' || round.status === 'guessing') {
-        if (round.status === 'guessing') {
+    if (standing.status === 'writing' || standing.status === 'guessing') {
+        if (standing.status === 'guessing') {
             // A piece brought to Gulliver is ruled before the round can end; and a piece he took from the round counts as read by everybody.
             if (await rulingPending(db, String(round.id))) return;
             const taken = await takenFrom(db, String(round.id));
-            if (taken.size > 0) await finishReadersOf(db, round, taken);
+            if (taken.size > 0) await finishReadersOf(db, standing, taken);
         }
         if ((await waitingReaders(db, round.id)) > 0) {
             await leaveOutNoShows(db, round.id, 'guessing');
@@ -1096,7 +1102,7 @@ export async function stopClock(db, { userId, code, day = today(), story }) {
 
     await stopRoomClock(db, 'sneak_rounds', String(round.id), { userId, now });
     const marks = clockMarks(clock, now);
-    await db
+    const kept = await db
         .prepare(
             `UPDATE sneak_entries SET story = ?, word_count = ?, locked_at = datetime('now'), present = 1, updated_at = datetime('now'),
                     timed_minutes = ?, clock_seconds = ?, bonus = ?
@@ -1104,6 +1110,8 @@ export async function stopClock(db, { userId, code, day = today(), story }) {
         )
         .bind(clean, wc, marks.timedMinutes, marks.clockSeconds, SNEAK.stopBonus, round.id, userId)
         .run();
+    // Locked already by another page of this player, between the reading and now: the clock was stopped all the same.
+    if (Number(kept.meta?.changes) !== 1) throw new DuelError(409, 'already_locked');
     await settleIfReady(db, round);
     return viewOf(db, room, userId, day);
 }
@@ -1199,10 +1207,16 @@ export async function challengeSneak(db, ai, { userId, code, day = today(), targ
     if (await beforeHim()) throw new DuelError(409, (await takenFrom(db, String(round.id))).has(whose) ? 'piece_taken' : 'already_ruled');
 
     try {
-        await db
-            .prepare("INSERT INTO sneak_challenges (round_id, challenger, target, verdict, why, created_at) VALUES (?, ?, ?, 'pending', '', datetime('now'))")
-            .bind(round.id, userId, whose)
+        // Set down only where no challenge of the piece stands: two readers who bring one piece at
+        // once make one call of Gulliver, and the other is told the piece is before him.
+        const { meta } = await db
+            .prepare("INSERT INTO sneak_challenges (round_id, challenger, target, verdict, why, created_at) SELECT ?, ?, ?, 'pending', '', datetime('now') WHERE NOT EXISTS (SELECT 1 FROM sneak_challenges WHERE round_id = ? AND target = ?)")
+            .bind(round.id, userId, whose, round.id, whose)
             .run();
+        if (Number(meta?.changes) !== 1) {
+            if ((await count(db, 'SELECT COUNT(*) AS n FROM sneak_challenges WHERE round_id = ? AND challenger = ?', round.id, userId)) > 0) throw new DuelError(409, 'already_challenged');
+            throw new DuelError(409, (await takenFrom(db, String(round.id))).has(whose) ? 'piece_taken' : 'already_ruled');
+        }
     } catch (error) {
         if (isUniqueError(error)) throw new DuelError(409, 'already_challenged');
         throw error;

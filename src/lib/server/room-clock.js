@@ -73,9 +73,14 @@ export async function putOutRoomClock(db, rounds, roundId, { userId, mayAlso, no
     if (!clock) return;
     if (now >= clock.startsAt - ROOM_CLOCK.lastSeconds * 1000) throw new DuelError(409, 'clock_room_started');
     if (clock.by !== userId && mayAlso !== userId) throw new DuelError(403, 'clock_room_not_yours');
+    // Put out only where it stands as it was read — lit by the same hand, from the same moment,
+    // and not yet in its last seconds. Where another clock stands now, it is not this one to put out.
     await db
-        .prepare(`UPDATE ${rounds} SET clock_minutes = NULL, clock_starts_at = NULL, clock_ends_at = NULL, clock_by = NULL, updated_at = datetime('now') WHERE id = ?`)
-        .bind(roundId)
+        .prepare(
+            `UPDATE ${rounds} SET clock_minutes = NULL, clock_starts_at = NULL, clock_ends_at = NULL, clock_by = NULL, updated_at = datetime('now')
+              WHERE id = ? AND clock_by = ? AND clock_starts_at = ? AND clock_ends_at > ?`
+        )
+        .bind(roundId, clock.by, row?.clock_starts_at ?? new Date(clock.startsAt).toISOString(), new Date(now + ROOM_CLOCK.lastSeconds * 1000).toISOString())
         .run();
 }
 

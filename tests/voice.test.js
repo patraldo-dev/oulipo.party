@@ -524,14 +524,31 @@ describe('the servers of the voice', () => {
 });
 
 describe('the night', () => {
-    it('takes whatever the rooms\' voices held', async () => {
+    it('empties the voice of the rooms gone quiet', async () => {
         const { db, code } = await room();
         const sfu = standIn();
         try {
             await joinVoice(db, ON, { userId: GUEST_A, code, sdp: 'v=0 offer', mid: '0', now: NOW });
             await joinVoice(db, ON, { userId: GUEST_B, code, sdp: 'v=0 offer', mid: '0', now: NOW + SECOND });
-            assert.equal(await clearVoice(db), 2);
+            assert.equal(await clearVoice(db, NOW + VOICE.awayMs + 2 * SECOND), 2);
             assert.equal(db.rows('SELECT COUNT(*) AS n FROM room_voice')[0].n, 0);
+        } finally {
+            sfu.restore();
+        }
+    });
+
+    it('leaves a call going on at night where it is', async () => {
+        const { db, code } = await room();
+        const sfu = standIn();
+        try {
+            await joinVoice(db, ON, { userId: GUEST_A, code, sdp: 'v=0 offer', mid: '0', now: NOW });
+            await joinVoice(db, ON, { userId: GUEST_B, code, sdp: 'v=0 offer', mid: '0', now: NOW + SECOND });
+            // A's page keeps asking after the voice; B's has stopped.
+            await voiceWho(db, ON, { userId: GUEST_A, code, now: NOW + 30 * SECOND });
+            assert.equal(await clearVoice(db, NOW + 70 * SECOND), 1);
+            const left = db.rows('SELECT user_id FROM room_voice');
+            assert.equal(left.length, 1);
+            assert.equal(String(left[0].user_id), GUEST_A);
         } finally {
             sfu.restore();
         }

@@ -181,7 +181,9 @@ export function checkSnowball(text, form, table = null, { writing = false } = {}
         if (holds > 0) {
             n++;
             const one = known === 'single' && words.length === 1;
-            const unknown = one && table !== null && !wordKnown(table, words[0].word);
+            // The word as it reads, without the marks that hug it: «chat», (año), chat.
+            const bare = words[0].word.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
+            const unknown = one && table !== null && !wordKnown(table, bare);
             const ok = holds === n && (known !== 'single' || (one && !unknown));
             const from = start + piece.indexOf(trimmed);
             lines.push({ n, words: words.length, letters, ok, unknown, start: from, end: from + trimmed.length });

@@ -12,6 +12,7 @@ import { claimAnonymousWork } from '../src/lib/server/guest-claim.js';
 import { guestLabel } from '../src/lib/server/guest.js';
 import { DuelError } from '../src/lib/server/oulipo-duel.js';
 import {
+    challengeSneak,
     createRoom,
     getSneakBoard,
     guessSneak,
@@ -28,7 +29,7 @@ import {
     sneakStatus,
     stateOf
 } from '../src/lib/server/sneak.js';
-import { SqliteD1, addUser, fakeAi } from './helpers.js';
+import { SqliteD1, addUser, beforeTheWrite, fakeAi } from './helpers.js';
 
 // Days safely in the past, so that nothing here depends on the real clock.
 const DAY = '2026-11-20';
@@ -1004,4 +1005,108 @@ test('a locked piece of a player no longer in the room is waited for no longer, 
         view.members.map((one) => one.name),
         ['ANA', 'BO']
     );
+});
+
+// ── Two asks that arrive together ───────────────────────────────────────
+
+test('two who ask for their words at once hold two hands, never one, and each keeps their own', async () => {
+    const { db, code } = await room();
+    const [mine, yours] = await Promise.all([prepare(db, code, 'ana'), prepare(db, code, 'bo')]);
+    assert.equal(mine.words.length, 5);
+    assert.notDeepEqual(mine.words, yours.words, 'a hand by the player’s place at the table');
+    assert.equal((await prepare(db, code, 'cleo')).words.length, 5);
+    const held = db.rows('SELECT words FROM sneak_entries WHERE words IS NOT NULL');
+    assert.equal(held.length, 3);
+    assert.equal(new Set(held.map((row) => row.words)).size, 3, 'three hands, all unlike');
+    // Asked again, each has the words they were dealt.
+    assert.deepEqual((await prepare(db, code, 'ana')).words, mine.words);
+    assert.deepEqual((await prepare(db, code, 'bo')).words, yours.words);
+});
+
+test('a piece goes before Gulliver once: another reader who brings it at the same moment is told it is before him', async () => {
+    const { db, code } = await room();
+    const hands = await dealt(db, code, ['ana', 'bo', 'cleo']);
+    for (const id of ['ana', 'bo', 'cleo']) await lock(db, id, code, hands[id]);
+    assert.equal((await look(db, 'ana', code)).status, 'guessing');
+    const roundId = String(db.rows("SELECT id FROM sneak_rounds WHERE status = 'guessing'")[0].id);
+    // Bo's challenge of Cleo's piece lands between Ana's reading and her writing.
+    const putBack = beforeTheWrite(db, 'INSERT INTO sneak_challenges', () => {
+        db.db.prepare("INSERT INTO sneak_challenges (round_id, challenger, target, verdict, why, created_at) VALUES (?, 'bo', 'cleo', 'pending', '', datetime('now'))").run(roundId);
+    });
+    const ai = fakeAi([]);
+    try {
+        await refuses(challengeSneak(db, ai, { userId: 'ana', code, day: DAY, target: 'cleo' }), 409, 'already_ruled');
+    } finally {
+        putBack();
+    }
+    assert.equal(ai.calls.length, 0, 'one piece before Gulliver makes one call');
+    assert.deepEqual(
+        db.rows('SELECT challenger FROM sneak_challenges').map((row) => row.challenger),
+        ['bo']
+    );
+});
+
+test('the eighth place is taken where the count stands: two who come in at once do not make nine', async () => {
+    const { db, code } = await room(['ana', 'bo', 'cleo', 'dani', 'eli', 'fay', 'gus']);
+    await addUser(db, 'hal');
+    await addUser(db, 'ida');
+    const roomId = String(db.rows('SELECT id FROM sneak_rooms WHERE code = ?', code)[0].id);
+    // Ida's place was taken between Hal's reading of the count and his coming in.
+    const putBack = beforeTheWrite(db, 'INSERT INTO sneak_members', () => {
+        db.db.prepare('INSERT INTO sneak_members (room_id, user_id) VALUES (?, ?)').run(roomId, 'ida');
+    });
+    try {
+        await refuses(joinRoom(db, { userId: 'hal', code, day: DAY }), 409, 'room_full');
+    } finally {
+        putBack();
+    }
+    assert.equal(await memberCount(db, code), SNEAK.maxPlayers);
+});
+
+test('the room is taken from whoever is gone only by the first who reaches for it', async () => {
+    const { db, code } = await room(['ana', 'bo', 'cleo']);
+    await hand(db, 'ana', code, 'bo');
+    goneSince(db, 'bo', 125);
+    const roomId = String(db.rows('SELECT id FROM sneak_rooms WHERE code = ?', code)[0].id);
+    // Cleo took the room between Ana's reading and her taking it.
+    const putBack = beforeTheWrite(db, 'UPDATE sneak_rooms SET host_id', () => {
+        db.db.prepare("UPDATE sneak_rooms SET host_id = 'cleo' WHERE id = ?").run(roomId);
+    });
+    try {
+        await refuses(hand(db, 'ana', code, null), 409, 'host_here');
+    } finally {
+        putBack();
+    }
+    assert.equal(String(db.rows('SELECT host_id FROM sneak_rooms WHERE id = ?', roomId)[0].host_id), 'cleo');
+});
+
+test('a guest’s clocks go with their play to the account, and their page leaves the voice of the rooms', async () => {
+    const db = new SqliteD1();
+    await addDay(db);
+    const started = await createRoom(db, { userId: GUEST_A, locale: 'en', day: DAY });
+    const now = Date.now();
+    const clock = (id, who, game, key, minutes) =>
+        db
+            .prepare('INSERT INTO writing_clocks (id, user_id, game, round_key, minutes, starts_at, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            .bind(id, who, game, key, minutes, now - 1000, now + 300_000)
+            .run();
+    await clock('guest-smuggle', GUEST_A, 'smuggle', `${DAY}:en`, 5);
+    await clock('guest-duel', GUEST_A, 'duel', `${DAY}:en:2`, 5);
+    await clock('member-smuggle', 'member', 'smuggle', `${DAY}:en`, 3);
+    await db.prepare('INSERT INTO room_voice (game, room_code, user_id, seen_at) VALUES (?, ?, ?, ?)').bind('sneak', started.code, GUEST_A, new Date(now).toISOString()).run();
+    await addUser(db, 'member', { name: 'Mara' });
+
+    await claimAnonymousWork(db, GUEST_A, 'member');
+
+    const clocks = db.rows('SELECT id, user_id, done_at FROM writing_clocks ORDER BY id');
+    // The round the member has a clock open on keeps theirs, and the guest's for it is closed; the rest go with the play.
+    assert.deepEqual(
+        clocks.map((row) => [row.id, row.user_id, row.done_at !== null]),
+        [
+            ['guest-duel', 'member', false],
+            ['guest-smuggle', 'member', true],
+            ['member-smuggle', 'member', false]
+        ]
+    );
+    assert.equal(db.rows('SELECT COUNT(*) AS n FROM room_voice')[0].n, 0, 'the guest’s page is in the voice of no room now');
 });

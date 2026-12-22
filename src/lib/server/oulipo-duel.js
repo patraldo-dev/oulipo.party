@@ -911,12 +911,12 @@ export async function rewriteDuel(db, ai, { userId, day, roundId = null, pause =
             const hitKeys = new Set(ropes.filter((rope) => rope.hit).map((rope) => rope.key));
             const freed = new Set(next.violations.filter((key) => hitKeys.has(key)));
             const bonus = freed.size * SIDE_BET.jailbreakPays;
-            await db
+            const { meta } = await db
                 .prepare('UPDATE oulipo_duel_rounds SET hostage_bonus = ? WHERE id = ? AND hostage_bonus IS NULL')
                 .bind(bonus, String(row.id))
                 .run();
-            // The dividend is the day's duel's: a duel played again does not score.
-            if (bonus > 0 && Number(fresh.duel_no ?? 1) === 1) await addPurse(db, userId, bonus);
+            // The dividend is the day's duel's — a duel played again does not score — and is paid by the one writing that set it: a pass that settled this round a moment before has paid it.
+            if (Number(meta?.changes) === 1 && bonus > 0 && Number(fresh.duel_no ?? 1) === 1) await addPurse(db, userId, bonus);
         }
     }
     return again();

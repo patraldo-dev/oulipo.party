@@ -240,13 +240,14 @@ export async function leaveVoice(db, env, { userId, code, hear = false, now = Da
 }
 
 /**
- * Each night the voice of every room is empty, whatever was left by pages
- * that never said goodbye: the rooms have been quiet for hours. Says how
- * many were still counted there.
- * @param {Db} db
+ * Each night the voice of the rooms gone quiet is empty, whatever was left
+ * by pages that never said goodbye: the rooms have been quiet for hours. A
+ * call going on at night is left where it is, its pages still asking after
+ * it. Says how many were still counted there.
+ * @param {Db} db @param {number} now
  * @returns {Promise<number>}
  */
-export async function clearVoice(db) {
-    const gone = await db.prepare('DELETE FROM room_voice').bind().run();
+export async function clearVoice(db, now = Date.now()) {
+    const gone = await db.prepare('DELETE FROM room_voice WHERE seen_at < ?').bind(new Date(now - VOICE.awayMs).toISOString()).run();
     return Number(gone?.meta?.changes ?? 0);
 }

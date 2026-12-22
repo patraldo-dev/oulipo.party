@@ -52,7 +52,10 @@ async function verifyPassword(hash, password) {
         expected.length * 8
     );
     const derived = new Uint8Array(bits);
-    return derived.length === expected.length && derived.every((byte, i) => byte === expected[i]);
+    // Read whole whatever they are: the time this takes does not tell how much of the hash was right.
+    let apart = derived.length ^ expected.length;
+    for (let at = 0; at < Math.max(derived.length, expected.length); at++) apart |= (derived[at] ?? 0) ^ (expected[at] ?? 0);
+    return apart === 0;
 }
 
 /**
@@ -109,6 +112,9 @@ export function socialProviders(env) {
 const atSignUp = (request) =>
     Boolean(request && new URL(request.url).pathname.endsWith('/sign-up/email'));
 
+/** Whether the site is being served from the machine it is written on. @param {string} baseURL */
+const ON_A_DEVELOPERS_MACHINE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\/?$/;
+
 /**
  * A Better Auth instance for one request, and the one thing about it that
  * has to outlive an answer: whether the last password-reset mail left.
@@ -149,7 +155,7 @@ function buildAuth(env) {
             sendResetPassword: async ({ user, token }, request) => {
                 try {
                     if (!emailConfigured(env)) throw new Error('No email service is configured');
-                    const link = `${baseURL}/reset-password?token=${token}`;
+                    const link = `${baseURL}/reset-password?token=${encodeURIComponent(token)}`;
                     await sendEmail(env, { to: user.email, ...resetMail(languageOf(request), link) });
                     resetSent = { sent: true };
                 } catch (error) {
@@ -211,7 +217,10 @@ function buildAuth(env) {
                 }
             }
         },
-        trustedOrigins: [baseURL, 'https://*.chef-tech.workers.dev', 'http://localhost:5173'],
+        // Only the site's own origin is trusted — and, on a developer's machine, the page Vite
+        // serves. A name the Worker answers at under workers.dev is not the site: a request that
+        // says it came from there is not one to accept in a member's name.
+        trustedOrigins: [baseURL, ...(ON_A_DEVELOPERS_MACHINE.test(baseURL) ? ['http://localhost:5173'] : [])],
         plugins: [username({ minUsernameLength: 3, maxUsernameLength: 30 })]
     });
     return { auth, resetSent: () => resetSent };

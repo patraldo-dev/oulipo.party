@@ -419,14 +419,21 @@ export function cleanAnswer(value) {
  * @returns {string}
  */
 export function wordKey(word) {
-    const base = cleanAnswer(word)
+    const lower = cleanAnswer(word)
         .normalize('NFC')
-        .toLowerCase()
+        .toLowerCase();
+    // The tilde is a letter of its own — año is not ano, as the rule of the first letter already knows —
+    // and the ligatures of print are two letters: cœur is coeur. The eñe is set aside while the accents go.
+    const kept = lower.replace(/ñ/g, '\u0001').replace(/œ/g, 'oe').replace(/æ/g, 'ae');
+    // A word whose last letter is stressed keeps its s: parís is no plural of pari.
+    const stressed = /[áéíóúàèìòùâêîôûäëïöü]s$/u.test(kept);
+    const base = kept
         .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\p{M}/gu, '')
         .replace(/['’\- ]+/g, ' ')
+        .replace(/\u0001/g, 'ñ')
         .trim();
-    return base.length > 4 && base.endsWith('s') ? base.slice(0, -1) : base;
+    return base.length > 4 && base.endsWith('s') && !stressed ? base.slice(0, -1) : base;
 }
 
 /**

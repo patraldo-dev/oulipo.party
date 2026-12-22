@@ -197,21 +197,18 @@ export async function readSmuggleEntry(db, userId, day, locale) {
  * @param {string} ipHash
  * @param {string} day
  */
-async function takeAnonymousSlot(db, ipHash, day) {
-    const row = await db
-        .prepare('SELECT hits FROM smuggle_guest_limits WHERE ip_hash = ? AND limit_date = ?')
-        .bind(ipHash, day)
-        .first();
-    if (Number(row?.hits ?? 0) >= SMUGGLE.anonDailyIpLimit) {
-        throw new DuelError(429, 'detective_failed');
-    }
-    await db
+export async function takeAnonymousSlot(db, ipHash, day) {
+    // The count is made where it stands: asks that arrive together each take a slot before any is judged, and the address keeps no more than its day's share.
+    const { results } = await db
         .prepare(
             'INSERT INTO smuggle_guest_limits (ip_hash, limit_date, hits) VALUES (?, ?, 1) ' +
-                'ON CONFLICT(ip_hash, limit_date) DO UPDATE SET hits = hits + 1'
+                'ON CONFLICT(ip_hash, limit_date) DO UPDATE SET hits = hits + 1 RETURNING hits'
         )
         .bind(ipHash, day)
-        .run();
+        .all();
+    if (Number(results?.[0]?.hits ?? 0) > SMUGGLE.anonDailyIpLimit) {
+        throw new DuelError(429, 'detective_failed');
+    }
 }
 
 /**
@@ -484,41 +481,52 @@ export async function prepareReplay(db, ai, { userId, locale, day, anonymousIpHa
         throw new DuelError(429, 'again_limit');
     }
 
-    const { promptText, gulliverPiece } = await writeSmugglePage(ai, locale);
-    // The number of the page in its day: the day's is the first, the first played again the second.
-    const replay = written + 2;
-    const words = pickFiveWords(gulliverPiece, promptText, locale, `${day}:${locale}:${userId}:${replay}`);
-    if (words.length < SMUGGLE.wordCount) {
-        throw new DuelError(503, 'draft_failed', 'too few distinctive words in draft');
-    }
+    // Whoever asks first writes the page; another ask of the same player that arrives meanwhile
+    // waits for that writing instead of ordering another (once.js). The unique index would settle a
+    // collision all the same.
+    return oneWrites(db, `smuggle:again:${day}:${locale}:${userId}`, {
+        isDone: async () => {
+            const open = await readOpenReplay(db, userId, day, locale);
+            return open ? replayPageView(open) : null;
+        },
+        write: async () => {
+        const { promptText, gulliverPiece } = await writeSmugglePage(ai, locale);
+        // The number of the page in its day: the day's is the first, the first played again the second.
+        const replay = written + 2;
+        const words = pickFiveWords(gulliverPiece, promptText, locale, `${day}:${locale}:${userId}:${replay}`);
+        if (words.length < SMUGGLE.wordCount) {
+            throw new DuelError(503, 'draft_failed', 'too few distinctive words in draft');
+        }
 
-    /** @type {Row} */
-    const row = {
-        id: crypto.randomUUID(),
-        user_id: userId,
-        locale,
-        smuggle_date: day,
-        replay,
-        prompt_text: promptText,
-        gulliver_piece: gulliverPiece,
-        words: JSON.stringify(words),
-        model: SAPPHO_MODEL
-    };
-    try {
-        await db
-            .prepare(
-                'INSERT INTO smuggle_replays (id, user_id, locale, smuggle_date, replay, prompt_text, gulliver_piece, words, model) ' +
-                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-            )
-            .bind(row.id, row.user_id, row.locale, row.smuggle_date, row.replay, row.prompt_text, row.gulliver_piece, row.words, row.model)
-            .run();
-    } catch (error) {
-        // Two requests at once: the page that won the race is the one open.
-        const winner = await readOpenReplay(db, userId, day, locale);
-        if (winner) return replayPageView(winner);
-        throw error;
-    }
-    return replayPageView(row);
+        /** @type {Row} */
+        const row = {
+            id: crypto.randomUUID(),
+            user_id: userId,
+            locale,
+            smuggle_date: day,
+            replay,
+            prompt_text: promptText,
+            gulliver_piece: gulliverPiece,
+            words: JSON.stringify(words),
+            model: SAPPHO_MODEL
+        };
+        try {
+            await db
+                .prepare(
+                    'INSERT INTO smuggle_replays (id, user_id, locale, smuggle_date, replay, prompt_text, gulliver_piece, words, model) ' +
+                        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                )
+                .bind(row.id, row.user_id, row.locale, row.smuggle_date, row.replay, row.prompt_text, row.gulliver_piece, row.words, row.model)
+                .run();
+        } catch (error) {
+            // Two requests at once: the page that won the race is the one open.
+            const winner = await readOpenReplay(db, userId, day, locale);
+            if (winner) return replayPageView(winner);
+            throw error;
+        }
+        return replayPageView(row);
+        }
+    });
 }
 
 /**

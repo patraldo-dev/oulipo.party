@@ -7,6 +7,7 @@
      them to the same rule again. Nothing leaves the browser until the player
      sends them. -->
 <script>
+    import { untrack } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
     import { MIROIR, checkLine, lettersOf } from '#lib/oulipo/miroir-rules.js';
     import { ROOM } from '#lib/oulipo/miroir-room-rules.js';
@@ -33,16 +34,32 @@
     let lines = $state(Array.from({ length: ROOM.linesEach }, (_, at) => String(kept[at] ?? '')));
     /** The language's words, for the letter left out: null until they come, and then nothing is refused over a word. */
     let table = $state(/** @type {import('#lib/words.js').WordTable | null} */ (null));
+    /** How long the page holds the lines for the language's words (the French table is 4.6 MB): past it they are judged by the code alone, as the server then judges them with its own table. */
+    const WORDS_WAIT_MS = 8000;
+    /** Whether the words are still on their way for ●●● No letter: until they come — or are known not to come, or the page has waited long enough — the lines are not ready. */
+    let waiting = $state(false);
 
-    // Only ●●● No letter reads the dictionary, and it is read once.
+    // Only ●●● No letter reads the dictionary, and it is read once. The mirror and the language
+    // are read untracked: they are the round's (the page makes this component anew for each round),
+    // while the page takes the room again every few seconds — read tracked, they would begin the
+    // wait anew on each reading, and it would never end.
     $effect(() => {
-        if (mirror !== 'lipogram') return;
+        if (untrack(() => mirror) !== 'lipogram') return;
+        const words = untrack(() => lang);
         let live = true;
-        void loadWordTable(lang).then((loaded) => {
-            if (live) table = loaded;
+        waiting = true;
+        const held = setTimeout(() => {
+            if (live) waiting = false;
+        }, WORDS_WAIT_MS);
+        void loadWordTable(words).then((loaded) => {
+            if (!live) return;
+            clearTimeout(held);
+            table = loaded;
+            waiting = false;
         });
         return () => {
             live = false;
+            clearTimeout(held);
         };
     });
 
@@ -62,7 +79,7 @@
 
     /** Each line as the mirror sees it now: whether it holds, and what is said under it. */
     const verdicts = $derived.by(() => {
-        const unknownOf = table ? (/** @type {string} */ text) => unknownWords(table, text) : null;
+        const unknownOf = table ? (/** @type {string} */ text) => unknownWords(table, text, { lang }) : null;
         /** The lines read as letters, each with the place it was first written in. @type {Map<string, number>} */
         const seen = new Map();
         return lines.map((raw, at) => {
@@ -77,7 +94,8 @@
         });
     });
 
-    const ready = $derived(verdicts.every((one) => one.ok));
+    // The server reads the words before it says a line holds; so does the page, before it says all three are ready.
+    const ready = $derived(!waiting && verdicts.every((one) => one.ok));
 
     /** @param {number} at @param {Event} event */
     function write(at, event) {
@@ -117,6 +135,9 @@
             </p>
         </div>
     {/each}
+    {#if waiting}
+        <p class="words-loading" aria-live="polite">{$t('miroir.room_words_loading')}</p>
+    {/if}
 </div>
 
 <style>
@@ -183,5 +204,11 @@
     }
     .one.quiet .said {
         opacity: 0.7;
+    }
+    .words-loading {
+        margin: 0;
+        font-size: 0.84rem;
+        color: var(--text-muted);
+        font-weight: 600;
     }
 </style>

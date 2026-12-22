@@ -694,4 +694,21 @@ describe('pages played again', () => {
         assert.equal(db.rows('SELECT COUNT(*) AS n FROM smuggle_replays')[0].n, 2, 'the account’s two');
         assert.equal((await readOpenReplay(db, 'member', DAY, 'en'))?.replay, 3, 'and the one open is the account’s');
     });
+
+    it('asks Gulliver for a page once, however many asks arrive together', async () => {
+        const db = new SqliteD1();
+        await addUser(db, 'u1');
+        await played(db);
+        const ai = fakeAi([OTHER_PROMPT, EN_DRAFT]);
+        const [mine, yours] = await Promise.all([1, 2].map(() => prepareReplay(db, ai, { userId: 'u1', locale: 'en', day: DAY })));
+        // What one ask alone asks of Gulliver.
+        const alone = new SqliteD1();
+        await addUser(alone, 'u2');
+        await played(alone, 'u2');
+        const oneAsk = fakeAi([OTHER_PROMPT, EN_DRAFT]);
+        await prepareReplay(alone, oneAsk, { userId: 'u2', locale: 'en', day: DAY });
+        assert.equal(ai.calls.length, oneAsk.calls.length, 'one page written, not two');
+        assert.deepEqual({ ...mine }, { ...yours }, 'and both pages are given it');
+        assert.equal(db.rows('SELECT COUNT(*) AS n FROM smuggle_replays')[0].n, 1);
+    });
 });
