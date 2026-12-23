@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # scripts/subset-hand.sh
-# Cuts La Belle Aurore down to the letters of the games' names, for the name
-# the front page writes by hand (InkHand.svelte): about 4 KB instead of 59,
-# served from the site itself rather than asked of a third party.
+# Cuts La Belle Aurore down to the letters of the front page's name in the
+# three languages, for the name it writes by hand (InkHand.svelte): about 4 KB
+# instead of 59, served from the site itself rather than asked of a third
+# party.
 #
 # Run it again only when a name changes or another word is to be written in
 # this hand: add its letters to TEXT first. Needs fontTools with brotli
@@ -13,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-TEXT="SmuggleSneakleVanishDuelSiege"
+TEXT="SmuggleContrabandoContrebande"
 SOURCE=https://raw.githubusercontent.com/google/fonts/main/ofl/labelleaurore
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

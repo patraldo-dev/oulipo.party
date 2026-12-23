@@ -16,7 +16,7 @@
     import { onMount } from 'svelte';
     import { page } from '$app/state';
     import { fill, t } from '#lib/i18n/index.js';
-    import GameCards from '#lib/components/GameCards.svelte';
+    import GameBar from '#lib/components/GameBar.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import MiroirRoomDoor from '#lib/components/MiroirRoomDoor.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
@@ -129,11 +129,6 @@
     const storageKey = $derived(`oulipo.party:miroir:${lang}:${initial.today}:${mirror}${onDay ? '' : `:again:${replay}`}`);
     /** What the stage is called: the mirror's name in the day's poem, and its number in one made again. */
     const heading = $derived(onDay ? fill($t('miroir.day_heading'), { mirror: mirrorName(mirror) }) : fill($t('miroir.again_heading'), { n: replay, mirror: mirrorName(mirror) }));
-
-    /** Card status line for Miroir itself in the row: the mirrors whose day's poem is sent, of the three. */
-    const miroirLine = $derived(
-        entries.length >= mirrors.length ? $t('hub.miroir_done') : entries.length > 0 ? fill($t('hub.miroir_progress'), { n: entries.length, total: mirrors.length }) : ''
-    );
 
     /** Human-readable date for the quiet paper eyebrow, and for the line to copy. @param {string} iso */
     function formatDay(iso) {
@@ -414,7 +409,7 @@
 </svelte:head>
 
 <div class="game-page miroir-page">
-    <GameCards active="miroir" status={{ miroir: miroirLine }} />
+    <GameBar game="miroir" />
 
     <header class="head miroir-head">
         <GameIcon icon="miroir" size={64} />

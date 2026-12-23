@@ -18,7 +18,7 @@
     import { onMount, tick } from 'svelte';
     import { goto } from '$app/navigation';
     import { fill, t } from '#lib/i18n/index.js';
-    import GameCards from '#lib/components/GameCards.svelte';
+    import GameBar from '#lib/components/GameBar.svelte';
     import RoomChat from '#lib/components/RoomChat.svelte';
     import RoomVoice from '#lib/components/RoomVoice.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
@@ -610,7 +610,7 @@
 </svelte:head>
 
 <div class="game-page miroir-page">
-    <GameCards active="miroir" />
+    <GameBar game="miroir" />
 
     <!-- Whoever is in the room has its chat at hand. -->
     {#if view}

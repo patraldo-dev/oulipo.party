@@ -799,7 +799,7 @@ describe('miroir: the card of a result', () => {
         const card = await resultCard(db, { ...ask, locale: 'en', say: speaker('en') });
         assert.ok(card);
         assert.equal(card.author, 'Ana');
-        assert.equal(card.title, 'Miroir');
+        assert.equal(card.title, 'Mirror', 'the title of the game is the language’s own');
         assert.equal(card.roundKey, `${DAY}:en`);
         assert.equal(card.url, 'https://oulipo.party/miroir');
         assert.equal(card.image, 'https://oulipo.party/og/miroir-en.png');
@@ -813,6 +813,7 @@ describe('miroir: the card of a result', () => {
         await submitMiroir(db, { userId: 'ana', locale: 'fr', day: DAY, mirror: 'count', order: [0, 1, 2, 3, 4, 5] });
         await keepMiroir(db, { userId: 'ana', locale: 'fr', day: DAY, mirror: 'count', choice: 'mine' });
         const french = await resultCard(db, { ...ask, locale: 'fr', say: speaker('fr') });
+        assert.equal(french?.title, 'Miroir');
         assert.deepEqual(french?.description.split('\n'), ['● Six mots · 1·2·3·4·5·6 · je garde le mien']);
     });
 });

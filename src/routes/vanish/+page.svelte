@@ -15,7 +15,7 @@
 <script>
     import { onMount, tick } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
-    import GameCards from '#lib/components/GameCards.svelte';
+    import GameBar from '#lib/components/GameBar.svelte';
     import ClockMark from '#lib/components/ClockMark.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
@@ -141,16 +141,6 @@
     const dayCleared = $derived(dayEntries.filter((e) => e.cleared));
     /** The day's pass is done for: its three steps cleared, or one that was not. Another may be asked for then. */
     const dayOver = $derived(dayMissed !== null || dayCleared.length >= VANISH.steps);
-    /** Card status line for Vanish itself in the row. */
-    const vanishLine = $derived(
-        dayMissed
-            ? fill($t('hub.vanish_missed'), { step: dayMissed.step })
-            : dayCleared.length >= VANISH.steps
-              ? $t('hub.vanish_done')
-              : dayCleared.length > 0
-                ? fill($t('hub.vanish_progress'), { n: dayCleared.length, total: VANISH.steps })
-                : ''
-    );
 
     /** @param {string} key */
     function noticeText(key) {
@@ -475,7 +465,7 @@
 </svelte:head>
 
 <div class="game-page vanish-page">
-    <GameCards active="vanish" status={{ vanish: vanishLine }} />
+    <GameBar game="vanish" />
 
     <header class="head vanish-head">
         <GameIcon icon="vanish" size={64} />

@@ -13,6 +13,10 @@
 // picture set in another hand.
 //
 // It reads only: nothing is typed, played or posted.
+//
+// On staging the site stands behind Cloudflare Access: the two headers of a
+// service token are read from OU_ACCESS_ID and OU_ACCESS_SECRET, and are sent
+// to staging.oulipo.party alone.
 import { createRequire } from 'node:module';
 import { mkdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -26,9 +30,10 @@ const BASE = (process.env.BASE ?? 'http://127.0.0.1:8788').replace(/\/$/, '');
 const OUT = join(here, '..', 'static', 'og');
 const WIDTH = 1200;
 const HEIGHT = 630;
-/** [the game's name as the files have it, its page, whether its name is written by hand and so waited for] */
+/** [the name as the files have it, its page, whether its name is written by hand and so waited for] */
 const GAMES = [
-    ['smuggle', '/', true],
+    ['home', '/', false],
+    ['smuggle', '/smuggle', true],
     ['sneakle', '/sneakle', false],
     ['vanish', '/vanish', false],
     ['duel', '/duel', false],
@@ -39,15 +44,17 @@ const GAMES = [
     ['ruleta', '/ruleta', false]
 ];
 const LANGUAGES = ['en', 'es', 'fr'];
-/** What a picture leaves out: the day's date everywhere; on the front page everything under the opening line, which the frame would cut. */
-const LEFT_OUT = '.paper-date { display: none; }';
+/** What a picture leaves out: the day's date everywhere (and, on the page of games, the greeting, which the hour would date too); on Smuggle's page everything under the opening line, which the frame would cut. */
+const LEFT_OUT = '.paper-date, .card-news.quiet, .hub-head h1 { display: none; }';
 const LEFT_OUT_UNDER_THE_LINE = '.smuggle-bar, .paper-sheet, .paper-foot { display: none; }';
+/** The way through Cloudflare Access, for staging alone: nothing is sent anywhere else. */
+const ACCESS = BASE === 'https://staging.oulipo.party' && process.env.OU_ACCESS_ID && process.env.OU_ACCESS_SECRET ? { 'CF-Access-Client-Id': process.env.OU_ACCESS_ID, 'CF-Access-Client-Secret': process.env.OU_ACCESS_SECRET } : {};
 
 mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ headless: true });
 try {
     for (const language of LANGUAGES) {
-        const ctx = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, locale: 'en-US', colorScheme: 'light', deviceScaleFactor: 1 });
+        const ctx = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, locale: 'en-US', colorScheme: 'light', deviceScaleFactor: 1, extraHTTPHeaders: ACCESS });
         for (const [name, path, written] of GAMES) {
             const page = await ctx.newPage();
             const errors = [];

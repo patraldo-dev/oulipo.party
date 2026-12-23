@@ -7,7 +7,7 @@
     import { goto } from '$app/navigation';
     import { page } from '$app/state';
     import { fill, t } from '#lib/i18n/index.js';
-    import GameCards from '#lib/components/GameCards.svelte';
+    import GameBar from '#lib/components/GameBar.svelte';
     import ClockMark from '#lib/components/ClockMark.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import { SNEAK, isCode, normalizeCode } from '#lib/oulipo/sneak-rules.js';
@@ -119,7 +119,7 @@
 </svelte:head>
 
 <div class="game-page">
-    <GameCards active="sneak" />
+    <GameBar game="sneak" />
 
     <header class="head">
         <GameIcon icon="sneak" size={96} />

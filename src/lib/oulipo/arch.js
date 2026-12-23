@@ -1,13 +1,13 @@
 // src/lib/oulipo/arch.js
-// The arch of ink on the front page: the path the ink takes from the last
-// stroke of the game's written name up into that game's card. Pure geometry,
-// so that the page only measures and draws, and the shape can be tried on its
-// own.
+// The arch of ink on Smuggle's page: the path the ink takes from the last
+// stroke of the game's written name up into that game's mark, in the line at
+// the top of the page. Pure geometry, so that the page only measures and
+// draws, and the shape can be tried on its own.
 //
-// The name is written just under the row of cards, so the climb is short. When
+// The name is written just under that line, so the climb is short. When
 // the name's end lies well to one side of where the ink lands, the arch is two
 // strokes: up out of the letter toward the open side, then along under the
-// cards and, in a quarter turn, up into the card from below. A name whose end
+// line and, in a quarter turn, up into the mark from below. A name whose end
 // lies almost under the landing has no room for that, and a straight line
 // reads as a rule rather than a stroke: there the ink bows outward instead,
 // opening toward the mark's side of the landing, and rises into the card in
@@ -40,9 +40,9 @@ function climb(value, from, to) {
  * }} place
  *   `mark` is the end of the last stroke of the written name, just inside its
  *   right edge at the height of its small letters; `card` is the page's own
- *   game's card; both are counted from the
- *   top left corner of the stage, and the card is the box it is drawn in (the
- *   page's own card is a little larger than the others). `room` is how much of
+ *   game's mark, in the line at the top of the page; both are counted from
+ *   the top left corner of the stage, and the card is the box it is drawn in.
+ *   `room` is how much of
  *   the window lies free to each side of the mark, short of a 24 px margin.
  * @returns {{ d: string, lands: [number, number], bow: number }}
  *   `bow` is how much of the shape is the bow rather than the arch, 0 to 1.

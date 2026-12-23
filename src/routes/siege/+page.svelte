@@ -6,7 +6,7 @@
     import { goto } from '$app/navigation';
     import { page } from '$app/state';
     import { fill, t } from '#lib/i18n/index.js';
-    import GameCards from '#lib/components/GameCards.svelte';
+    import GameBar from '#lib/components/GameBar.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import { SIEGE, isCode, normalizeCode } from '#lib/oulipo/siege-rules.js';
     import { post } from '#lib/api.js';
@@ -117,7 +117,7 @@
 </svelte:head>
 
 <div class="game-page">
-    <GameCards active="siege" />
+    <GameBar game="siege" />
 
     <header class="head">
         <GameIcon icon="siege" size={96} />

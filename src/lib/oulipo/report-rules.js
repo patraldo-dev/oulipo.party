@@ -28,8 +28,8 @@ export function isReportKind(value) {
     return Object.values(KINDS).includes(/** @type {any} */ (value));
 }
 
-/** The games that have rooms, as the database keeps them and as they are named. */
-export const ROOM_GAMES = Object.freeze({ sneak: 'Sneakle', basta: 'Basta', siege: 'Siege', miroir: 'Miroir', ruleta: 'Ruleta' });
+/** The games that have rooms: as the database keeps them, and as the report's mail names them — in Spanish, the language of the user who reads it (the titles are each language's since 2026-12-22). */
+export const ROOM_GAMES = Object.freeze({ sneak: 'Tramposo', basta: 'Basta', siege: 'Asedio', miroir: 'Espejo', ruleta: 'Ruleta' });
 /** @typedef {keyof typeof ROOM_GAMES} RoomGame */
 
 /**

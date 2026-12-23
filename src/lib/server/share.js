@@ -54,7 +54,7 @@ export const SHARE_KINDS = Object.freeze(['result', 'piece']);
  * (static/og/).
  */
 const GAME = Object.freeze({
-    smuggle: { stripe: 0xb5e0d5, page: '/', picture: 'smuggle' },
+    smuggle: { stripe: 0xb5e0d5, page: '/smuggle', picture: 'smuggle' },
     vanish: { stripe: 0xf7da21, page: '/vanish', picture: 'vanish' },
     duel: { stripe: 0x9ec2ff, page: '/duel', picture: 'duel' },
     basta: { stripe: 0xb0661a, page: '/basta', picture: 'basta' },

@@ -114,8 +114,8 @@ describe('the mail of a report', () => {
             { to: OWNER, site: 'https://oulipo.party' }
         );
         assert.equal(mail.to, OWNER);
-        assert.equal(mail.subject, 'Reporte · Sneakle ABCDE · mensaje');
-        for (const words of ['QUÉ: un mensaje del chat', 'DÓNDE: Sneakle ABCDE · https://oulipo.party/sneakle/ABCDE', '«Nos vemos a las ocho»', 'De: Mara (mara)', 'QUIÉN REPORTA: Invitado ABCD (anon:', 'invitado', 'DESDE: /sneakle/ABCDE', '(Ciudad de México)', ' UTC']) {
+        assert.equal(mail.subject, 'Reporte · Tramposo ABCDE · mensaje');
+        for (const words of ['QUÉ: un mensaje del chat', 'DÓNDE: Tramposo ABCDE · https://oulipo.party/sneakle/ABCDE', '«Nos vemos a las ocho»', 'De: Mara (mara)', 'QUIÉN REPORTA: Invitado ABCD (anon:', 'invitado', 'DESDE: /sneakle/ABCDE', '(Ciudad de México)', ' UTC']) {
             assert.ok(mail.text.includes(words), words);
         }
         assert.ok(!mail.text.includes('NOTA:'), 'a report without a note does not speak of one');
@@ -171,7 +171,7 @@ describe('a report is taken', () => {
         });
         assert.equal(sent.length, 1);
         assert.equal(sent[0].to, OWNER);
-        assert.equal(sent[0].subject, `Reporte · Sneakle ${code} · mensaje`);
+        assert.equal(sent[0].subject, `Reporte · Tramposo ${code} · mensaje`);
         assert.ok(sent[0].text.includes('«Nos vemos a las ocho»'));
         assert.ok(sent[0].text.includes(`https://oulipo.party/sneakle/${code}`));
         assert.match(String(sent[0].text), /De: Invitado [A-Z2-9]{4} \(/);
@@ -319,7 +319,7 @@ describe('in every room that has a chat', () => {
         const { env, sent } = worker();
         await sayInRoom(db, { userId: GUEST_A, code: siege.code, text: 'Ready?', now: NOW });
         await takeReport(db, env, { player: guest(GUEST_B), body: { kind: 'player', code: siege.code, userId: GUEST_A, page: `/siege/${siege.code}` }, day: DAY, now: NOW });
-        assert.equal(sent[0].subject, `Reporte · Siege ${siege.code} · jugador`);
+        assert.equal(sent[0].subject, `Reporte · Asedio ${siege.code} · jugador`);
         assert.ok(sent[0].text.includes(`https://oulipo.party/siege/${siege.code}`));
         await takeReport(db, env, { player: guest(GUEST_A), body: { kind: 'player', code: basta.code, userId: 'nadie' }, day: DAY, now: NOW });
         assert.equal(sent[1].subject, `Reporte · Basta ${basta.code} · jugador`);

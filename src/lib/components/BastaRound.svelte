@@ -28,7 +28,7 @@
     import { onMount, tick } from 'svelte';
     import { page } from '$app/state';
     import { fill, t } from '#lib/i18n/index.js';
-    import GameCards from '#lib/components/GameCards.svelte';
+    import GameBar from '#lib/components/GameBar.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import BastaSheet from '#lib/components/BastaSheet.svelte';
     import BastaVariants from '#lib/components/BastaVariants.svelte';
@@ -37,7 +37,7 @@
     import { post } from '#lib/api.js';
     import { ring } from '#lib/sound.js';
     import { sheetOpened } from '#lib/announce.js';
-    import { BASTA, LIVE_VARIANTS, fullSheet, keyOf, linesOf, namedVariant } from '#lib/oulipo/basta-rules.js';
+    import { BASTA, fullSheet, keyOf, linesOf, namedVariant } from '#lib/oulipo/basta-rules.js';
 
     /** @typedef {import('#lib/oulipo/types.js').BastaEntryView} BastaEntryView */
     /** @typedef {import('#lib/oulipo/types.js').BastaBoardRow} BastaBoardRow */
@@ -142,12 +142,6 @@
     let noticeIsNews = $state(false);
     /** The sheet with its letter and its clock, to bring to the top of the screen when a round starts. @type {HTMLElement | undefined} */
     let stageEl = $state();
-
-    /** Line for Basta's own card in the row: how many of the variants were closed today, once one is. */
-    const bastaLine = $derived.by(() => {
-        const count = LIVE_VARIANTS.filter((one) => played[one.id]).length;
-        return count > 0 ? fill($t('hub.basta_done'), { played: count, total: LIVE_VARIANTS.length }) : '';
-    });
 
     /** The page's title: the game's name, and before it the variant's where there is one. */
     const title = $derived(classic ? $t('hub.basta_title') : `${$t(variant.name)} · ${$t('hub.basta_title')}`);
@@ -368,7 +362,7 @@
 </svelte:head>
 
 <div class="game-page basta-page">
-    <GameCards active="basta" status={{ basta: bastaLine }} />
+    <GameBar game="basta" />
 
     <header class="head basta-head">
         <GameIcon icon="basta" size={64} />

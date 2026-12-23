@@ -8,7 +8,7 @@
      the day's phrase stays on /ruleta. -->
 <script>
     import { fill, t } from '#lib/i18n/index.js';
-    import GameCards from '#lib/components/GameCards.svelte';
+    import GameBar from '#lib/components/GameBar.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import RuletaRoomDoor from '#lib/components/RuletaRoomDoor.svelte';
     import { ROOM } from '#lib/oulipo/ruleta-room-rules.js';
@@ -77,7 +77,7 @@
 </svelte:head>
 
 <div class="game-page ruleta-page">
-    <GameCards active="ruleta" />
+    <GameBar game="ruleta" />
 
     <header class="head ruleta-head">
         <GameIcon icon="ruleta" size={96} />

@@ -52,6 +52,6 @@
         {/each}
     </nav>
     <!-- The wall is placed where it rests while the page is being read, before
-         anything is painted, as the row of cards is (GameCards.svelte). -->
+         anything is painted (Carousel.svelte says how). -->
     {@html `<script>(${restTrack.toString()})(document.currentScript.parentElement, '.basta-variant.active');</script><noscript><style>.carousel-track:not(.placed) { visibility: visible; }</style></noscript>`}
 </Carousel>

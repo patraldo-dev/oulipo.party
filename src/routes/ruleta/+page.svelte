@@ -18,7 +18,7 @@
     import { onMount, tick } from 'svelte';
     import { page } from '$app/state';
     import { fill, t } from '#lib/i18n/index.js';
-    import GameCards from '#lib/components/GameCards.svelte';
+    import GameBar from '#lib/components/GameBar.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import RuletaRoomDoor from '#lib/components/RuletaRoomDoor.svelte';
     import RuletaTiles from '#lib/components/RuletaTiles.svelte';
@@ -152,8 +152,6 @@
     const longest = $derived(Math.max(1, ...(round?.words ?? []).map((one) => one.length)));
     /** The letters asked for, and whether each is in the phrase. */
     const askedOf = $derived(new Map((round?.asked ?? []).map((one) => [one.letter, one.found])));
-    /** Card status line for Ruleta itself in the row: the medal of the day's round, once it is over. */
-    const ruletaLine = $derived(dayRound?.over ? $t(`hub.ruleta_${MEDALS[dayRound.medal].id}`) : '');
     /** The round is open, and nothing is being asked of the server, and the wheel is at rest. */
     const quiet = $derived.by(() => Boolean(round && !round.over) && !busy && !spinning);
     /** The turns are spent and the round stands open: one last chance to say the phrase or to name the secret, and the wheel is done. */
@@ -552,7 +550,7 @@
 </svelte:head>
 
 <div class="game-page ruleta-page">
-    <GameCards active="ruleta" status={{ ruleta: ruletaLine }} />
+    <GameBar game="ruleta" />
 
     <header class="head ruleta-head">
         <GameIcon icon="ruleta" size={64} />

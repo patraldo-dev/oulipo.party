@@ -8,7 +8,7 @@
      the day's poems stay on /miroir. -->
 <script>
     import { fill, t } from '#lib/i18n/index.js';
-    import GameCards from '#lib/components/GameCards.svelte';
+    import GameBar from '#lib/components/GameBar.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import MiroirRoomDoor from '#lib/components/MiroirRoomDoor.svelte';
     import { ROOM } from '#lib/oulipo/miroir-room-rules.js';
@@ -78,7 +78,7 @@
 </svelte:head>
 
 <div class="game-page miroir-page">
-    <GameCards active="miroir" />
+    <GameBar game="miroir" />
 
     <header class="head miroir-head">
         <GameIcon icon="miroir" size={96} />

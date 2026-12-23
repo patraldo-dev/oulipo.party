@@ -14,6 +14,8 @@
      * `text` is the name. `tag` is the element it is written in: the page's
      * heading, or a plain line where the page has another heading. `write`
      * false shows it already written. `onwritten` is told when the pen lifts.
+     * `duration` is the whole writing: a hundred and fifty milliseconds a
+     * letter, the word's length in any language, unless it is given.
      * @type {{
      *   text: string,
      *   tag?: 'h1' | 'p',
@@ -23,7 +25,7 @@
      *   onwritten?: () => void
      * }}
      */
-    let { text, tag = 'h1', delay = 150, duration = 1050, write = true, onwritten } = $props();
+    let { text, tag = 'h1', delay = 150, duration = 150 * text.length, write = true, onwritten } = $props();
 
     let go = $state(false);
     let written = $state(false);

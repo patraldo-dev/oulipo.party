@@ -74,10 +74,7 @@ describe('carousel: the strips in the page', () => {
     const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
     it('each strip carries the placing as a script of its own, right after itself, for its own thing', () => {
-        for (const [path, own] of [
-            ['src/lib/components/GameCards.svelte', "'.quiet-game.active'"],
-            ['src/lib/components/BastaVariants.svelte', "'.basta-variant.active'"]
-        ]) {
+        for (const [path, own] of [['src/lib/components/BastaVariants.svelte', "'.basta-variant.active'"]]) {
             const text = read(path);
             assert.equal(text.split('restTrack.toString()').length, 2, `${path}: the placing is written into the page once`);
             assert.ok(text.includes('(document.currentScript.parentElement,'), `${path}: the script is carried by the strip it places`);
@@ -92,7 +89,7 @@ describe('carousel: the strips in the page', () => {
         assert.ok(!/style\.setProperty|--lead|style\.padding/.test(source), 'it gives the strip no room of its own');
     });
 
-    it('the row and the wall keep no room of the old kind, and the carousel has its two arrows', () => {
+    it('the wall keeps no room of the old kind, and the carousel has its two arrows', () => {
         const css = read('src/app.css');
         assert.ok(!css.includes('.other-row.carries'), 'the row no longer widens to centre a card');
         assert.ok(!css.includes('var(--lead, 0px)'), 'nothing is laid before the first card and after the last');

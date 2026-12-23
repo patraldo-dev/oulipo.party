@@ -8,7 +8,7 @@
     import { onMount } from 'svelte';
     import { goto } from '$app/navigation';
     import { fill, t } from '#lib/i18n/index.js';
-    import GameCards from '#lib/components/GameCards.svelte';
+    import GameBar from '#lib/components/GameBar.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import RoomMembers from '#lib/components/RoomMembers.svelte';
     import ReadablePiece from '#lib/components/ReadablePiece.svelte';
@@ -687,7 +687,7 @@
             {#if ruling.why}<span class="said">“{ruling.why}”</span>{/if}
         </p>
     {/snippet}
-    <GameCards active="sneak" />
+    <GameBar game="sneak" />
 
     <!-- Whoever is in the room has its chat at hand. -->
     {#if view}

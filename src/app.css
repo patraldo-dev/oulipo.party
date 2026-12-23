@@ -1478,7 +1478,7 @@ html[data-theme='dark'] .game-page {
    ══════════════════════════════════════════════════════════════════════ */
 
 /* Positioned, so the arch of ink can be drawn over it. It opens, like a game's
-   own page, on the row of cards. */
+   own page, on its line. */
 .front-stage {
   position: relative;
   max-width: 720px;
@@ -1495,7 +1495,7 @@ html[data-theme='dark'] .game-page {
   outline: 2px dashed var(--accent);
   outline-offset: 12px;
 }
-/* The name stands where it does on the writing stage: under the row of cards. */
+/* The name stands where it does on the writing stage: under the line at the top of the page. */
 .paper-loading {
   padding: 0 0 3rem;
 }
@@ -2196,35 +2196,24 @@ html[data-theme='dark'] .smuggle-standing b.ahead {
   color: var(--text-muted);
 }
 
-/* ── The games, across the top of every page (GameCards.svelte) ────────
-   The cards stand in one order on every page. The page's own game stays
-   where it stands, a little larger than the others, breathing a soft light of
-   its colour. Too many to show at once, they are a carousel (below): the row
-   rests at its start, with the page's own game seen whole, and never with a
-   blank before its first card or after its last. */
-
-.other-games {
-  margin: 0 0 2.25rem;
-  padding-bottom: 1.1rem;
-  border-bottom: 1px solid var(--border);
-}
-/* On a game's own page the row needs less air under it. */
-.game-page .other-games {
-  margin-bottom: 1.75rem;
-}
-/* On the front page the game's name is written by hand just under the row:
-   the same air as on a phone, so that the opening line stays high on the page. */
-.front-stage .other-games {
-  margin-bottom: 1.5rem;
-}
-/* The front page's column is narrower, for reading; its row stands as wide as
-   on a game's own page, so the first card keeps its left margin from page to
-   page. */
+/* ── The line at the top of a game's page (GameBar.svelte) ──────────────
+   Where a row of small cards stood until 2026-12-23: the games are cards on
+   their own page (/) and in a menu now. The line's own look is its
+   component's; here only how it stands in a page. The front page's column is
+   narrower, for reading; its line stands as wide as on a game's own page, so
+   that the way back to the games keeps its left margin from page to page. */
 @media (min-width: 561px) {
-  .front-stage .other-games {
+  .front-stage .game-bar {
     margin-inline: -2rem;
   }
 }
+/* A game's page opens on its line, a slim thing: less air above it than
+   above a title, so that the game stays high on the page. */
+.game-page:has(> .game-bar:first-child),
+.front-stage:has(> .game-bar:first-child) {
+  padding-top: 1.25rem;
+}
+
 /* ── The carousel (Carousel.svelte) ──────────────────────────────────────
    A strip too long to show at once. The track is the window the strip moves
    in: padded by 0.75rem, with a matching negative margin, so that an enlarged
@@ -2320,173 +2309,8 @@ html[data-theme='dark'] .smuggle-standing b.ahead {
   outline-offset: 2px;
 }
 
-/* One column per game, each as wide as a card can be read in (a name and its
-   Beta mark on one line): the row is as long as its cards, and the carousel's
-   track moves along it. A card cannot widen the column it stands in, so the row
-   says each column's breadth, and gives more to the two names that ask for it
-   (the phone lays its cards out another way). */
-.other-row {
-  display: grid;
-  grid-template-columns: var(--columns, 8.25rem);
-  align-items: center;
-  gap: 0.7rem;
-  width: max-content;
-}
-.quiet-game {
-  --tint: var(--duel);
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 0.42rem;
-  min-width: 0;
-  padding: 0.6rem 0.54rem;
-  border-radius: 14px;
-  border: 1px solid rgba(76, 125, 214, 0.24);
-  background: var(--sky-soft);
-  color: inherit;
-  text-decoration: none;
-  transition:
-    border-color 0.15s,
-    background 0.15s,
-    transform 0.15s;
-}
-.quiet-game.siege {
-  --tint: var(--siege);
-  background: var(--coral-soft);
-  border-color: rgba(199, 79, 71, 0.24);
-}
-.quiet-game.sneak {
-  --tint: var(--sneak);
-  background: rgba(203, 178, 232, 0.2);
-  border-color: rgba(123, 87, 168, 0.24);
-}
-.quiet-game.smuggle {
-  --tint: var(--smuggle);
-  background: var(--mint-soft);
-  border-color: rgba(61, 131, 105, 0.3);
-}
-.quiet-game.vanish {
-  --tint: var(--vanish);
-  background: var(--bee-soft);
-  border-color: rgba(179, 143, 0, 0.32);
-}
-/* Basta is still being worked on, so its card keeps the quiet ground of the
-   Beta games and takes its own colour only in its light. */
-.quiet-game.basta {
-  --tint: var(--basta);
-}
-/* Snowball came last, and is marked so too: its light is the dusty rose of its balls. */
-.quiet-game.snowball {
-  --tint: var(--snowball);
-}
-/* Miroir came after it: its light is the steel blue of its glass. */
-.quiet-game.miroir {
-  --tint: var(--miroir);
-}
-/* Ruleta came last: its light is the sage green of the wheel. */
-.quiet-game.ruleta {
-  --tint: var(--ruleta);
-}
-html[data-theme='dark'] .quiet-game.smuggle {
-  border-color: rgba(137, 203, 185, 0.3);
-}
-html[data-theme='dark'] .quiet-game.sneak {
-  border-color: rgba(203, 178, 232, 0.26);
-}
-html[data-theme='dark'] .quiet-game.vanish {
-  border-color: rgba(245, 216, 66, 0.3);
-}
-/* Still being worked on: quieter than the others, and marked so, but it opens all the same. */
-.quiet-game.beta {
-  background: var(--surface-raised);
-  border-color: var(--border);
-}
-.quiet-game.beta:hover,
-.quiet-game.beta:focus-visible {
-  background: color-mix(in srgb, var(--tint) 12%, var(--surface));
-}
-.quiet-game:hover,
-.quiet-game:focus-visible {
-  border-color: var(--tint);
-  transform: translateY(-1px);
-}
-.quiet-game:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 2px;
-}
-.quiet-meta {
-  display: grid;
-  gap: 0.1rem;
-  min-width: 0;
-}
-.quiet-meta strong {
-  display: flex;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 0.24rem;
-  font-family: var(--font-heading);
-  font-size: 0.88rem;
-  font-weight: 800;
-  color: var(--text);
-}
-/* The mark of a game still being worked on. */
-.tag-beta {
-  flex: none;
-  font-style: normal;
-  font-size: 0.54rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  line-height: 1;
-  padding: 0.16rem 0.3rem;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-muted);
-}
-/* Five cards share the row, so a second line wraps rather than being cut short;
-   every card keeps room for two, so the names sit on one line across the row. */
-.quiet-meta small {
-  font-size: 0.75rem;
-  line-height: 1.24;
-  min-height: 2.5em;
-  color: var(--text-muted);
-}
-
-/* The page's own game: lit from within, breathing slowly, and standing a
-   little larger than the rest, as the card a carousel has stopped at. It is
-   drawn over its neighbours, and grows the same way from its middle. */
-.quiet-game.active {
-  --grow: 1.1;
-  border-color: var(--tint);
-  background: color-mix(in srgb, var(--tint) 15%, var(--surface));
-  cursor: default;
-  z-index: 2;
-  transform: scale(var(--grow));
-  animation: card-breathe 3.2s ease-in-out infinite alternate;
-}
-.quiet-game.active:hover,
-.quiet-game.active:focus-visible {
-  transform: scale(var(--grow));
-}
-@keyframes card-breathe {
-  from {
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--tint) 45%, transparent),
-      0 0 8px color-mix(in srgb, var(--tint) 16%, transparent);
-  }
-  to {
-    box-shadow:
-      0 0 0 1.5px color-mix(in srgb, var(--tint) 85%, transparent),
-      0 0 22px color-mix(in srgb, var(--tint) 46%, transparent);
-  }
-}
-/* The moment the ink lands in it: one bright bloom, then the breathing. */
-.quiet-game.active.landing {
-  animation:
-    card-land 0.9s ease-out,
-    card-breathe 3.2s ease-in-out 0.9s infinite alternate;
-}
+/* The moment the ink lands in the page's own mark, in the line at the top of
+   Smuggle's page: one bright bloom. (The line's own look is its component's.) */
 @keyframes card-land {
   0% {
     box-shadow:
@@ -2505,9 +2329,10 @@ html[data-theme='dark'] .quiet-game.vanish {
   }
 }
 
-/* An arch of ink, on the front page only: from the last mark of the
-   stimulus up into the card of the game being played. It draws itself once
-   (the page animates it) and then fades. */
+
+/* An arch of ink, on Smuggle's page only: from the last mark of the
+   stimulus up into the mark of the game being played, in the line at the top
+   of the page. It draws itself once (the page animates it) and then fades. */
 .ink-swoosh {
   position: absolute;
   inset: 0;
@@ -2553,24 +2378,9 @@ html[data-theme='dark'] .quiet-game.vanish {
     justify-content: space-between;
     margin-left: 0;
   }
-  /* Cards on one line, each standing its icon over its name. The carousel's
-     lead is narrower here, for a finger: the third card shows only its edge,
-     which says so. */
-  .other-games {
-    margin-bottom: 1.5rem;
-    padding-bottom: 0.9rem;
-  }
-  .game-page .other-games {
-    margin-bottom: 1.5rem;
-  }
+  /* The carousel's lead is narrower here, for a finger. */
   .carousel {
     --lead: 2.25rem;
-  }
-  .other-row {
-    grid-template-columns: none;
-    grid-auto-flow: column;
-    grid-auto-columns: max-content;
-    gap: 0.7rem;
   }
   .carousel-arrow {
     width: 2.25rem;
@@ -2579,32 +2389,9 @@ html[data-theme='dark'] .quiet-game.vanish {
   .carousel-arrow::before {
     inset: 0.3rem;
   }
-  .quiet-game.active {
-    --grow: 1.12;
-  }
-  .quiet-game {
-    min-width: 6rem;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.55rem;
-    padding: 0.7rem 0.7rem 0.75rem;
-    border-radius: 12px;
-  }
-  .quiet-meta {
-    gap: 0.2rem;
-    /* A card is as wide as its name; a line of news wraps inside it. */
-    max-width: 8.25rem;
-  }
-  .quiet-meta strong {
-    font-size: 0.86rem;
-    line-height: 1.15;
-  }
-  .quiet-meta small {
-    font-size: 0.72rem;
-    min-height: 0;
-  }
-  .quiet-meta small.idle {
-    display: none;
+  /* Smuggle's page opens on its line, as every game's page does. */
+  .front-stage:has(> .game-bar:first-child) {
+    padding-top: 1rem;
   }
 }
 
@@ -2613,21 +2400,8 @@ html[data-theme='dark'] .quiet-game.vanish {
     animation: none;
   }
   .word-pill,
-  .quiet-game,
   .gulliver-drawer summary::before {
     transition: none;
-  }
-  .quiet-game:hover,
-  .quiet-game:focus-visible {
-    transform: none;
-  }
-  /* The page's own card is simply lit, and no ink travels. */
-  .quiet-game.active,
-  .quiet-game.active.landing {
-    animation: none;
-    box-shadow:
-      0 0 0 1.5px color-mix(in srgb, var(--tint) 85%, transparent),
-      0 0 18px color-mix(in srgb, var(--tint) 40%, transparent);
   }
   .ink-swoosh {
     display: none;
@@ -3885,9 +3659,9 @@ html[data-theme='dark'] .slip-hit {
 }
 
 /* ── The second wall: the variants as tiles ─────────────────────────────
-   Sisters of the cards in the row above (their border, their radius, and
+   Sisters of the cards of the games (their border, their radius, and
    Basta's colour where one is lit), with no heading over them. They stand on
-   one line, as a carousel, like the cards themselves. */
+   one line, as a carousel. */
 .basta-carousel {
   margin-bottom: 1.5rem;
 }

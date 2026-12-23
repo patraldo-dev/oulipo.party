@@ -10,8 +10,8 @@
      fits is left as it is, with no arrows.
 
      The page carries `restTrack` as a script right after its strip (see
-     GameCards.svelte), so that the strip is where it rests from the first
-     paint. This only reads it again for the arrows, and places it again when
+     BastaVariants.svelte, the one strip left), so that the strip is where it
+     rests from the first paint. This only reads it again for the arrows, and places it again when
      its width changes, when the fonts settle, or when the page's own thing
      changes — never when a thing in it changes size, so that a strip moved by
      hand stays where it was put. -->

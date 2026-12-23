@@ -8,7 +8,7 @@
      the day's round stays on /basta. -->
 <script>
     import { fill, t } from '#lib/i18n/index.js';
-    import GameCards from '#lib/components/GameCards.svelte';
+    import GameBar from '#lib/components/GameBar.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import BastaRoomDoor from '#lib/components/BastaRoomDoor.svelte';
     import { BASTA_ROOM, keyOf } from '#lib/oulipo/basta-rules.js';
@@ -78,7 +78,7 @@
 </svelte:head>
 
 <div class="game-page basta-page">
-    <GameCards active="basta" />
+    <GameBar game="basta" />
 
     <header class="head basta-head">
         <GameIcon icon="basta" size={96} />

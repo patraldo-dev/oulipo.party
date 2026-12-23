@@ -10,9 +10,10 @@ import { LIVE_VARIANTS } from '#lib/oulipo/basta-rules.js';
 
 const ORIGIN = 'https://oulipo.party';
 
-/** Canonical public pages, in the order the games stand in. */
+/** Canonical public pages, in the order the games stand in: the page of games first, then the games. */
 export const SITEMAP_PAGES = Object.freeze([
     { path: '/', changefreq: 'daily', priority: '1.0' },
+    { path: '/smuggle', changefreq: 'daily', priority: '0.9' },
     { path: '/sneakle', changefreq: 'daily', priority: '0.9' },
     { path: '/vanish', changefreq: 'daily', priority: '0.9' },
     { path: '/duel', changefreq: 'daily', priority: '0.7' },

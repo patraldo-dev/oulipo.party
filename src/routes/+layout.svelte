@@ -63,11 +63,11 @@
         if (sound) unlock()?.resume().then(() => ring('open')).catch(() => {});
     }
 
-    // What a link to a game's page shows where it is shared: a still of that
-    // page's first screen, in the language the page is read in (static/og,
-    // made from the site by scripts/og-cards.mjs).
+    // What a link to a game's page, or to the page of games, shows where it is
+    // shared: a still of that page's first screen, in the language the page is
+    // read in (static/og, made from the site by scripts/og-cards.mjs).
     /** @type {Record<string, string>} */
-    const CARDS = { '/': 'smuggle', '/sneakle': 'sneakle', '/vanish': 'vanish', '/duel': 'duel', '/siege': 'siege', '/basta': 'basta', '/basta/[[variante]]': 'basta', '/basta/sala': 'basta', '/basta/sala/[code]': 'basta', '/snowball': 'snowball', '/miroir': 'miroir', '/miroir/sala': 'miroir', '/miroir/sala/[code]': 'miroir', '/ruleta': 'ruleta', '/ruleta/sala': 'ruleta', '/ruleta/sala/[code]': 'ruleta' };
+    const CARDS = { '/': 'home', '/smuggle': 'smuggle', '/sneakle': 'sneakle', '/vanish': 'vanish', '/duel': 'duel', '/siege': 'siege', '/basta': 'basta', '/basta/[[variante]]': 'basta', '/basta/sala': 'basta', '/basta/sala/[code]': 'basta', '/snowball': 'snowball', '/miroir': 'miroir', '/miroir/sala': 'miroir', '/miroir/sala/[code]': 'miroir', '/ruleta': 'ruleta', '/ruleta/sala': 'ruleta', '/ruleta/sala/[code]': 'ruleta' };
     /** @type {Record<string, string>} */
     const PLACES = { en: 'en_US', es: 'es_MX', fr: 'fr_CA' };
     const card = $derived(CARDS[page.route.id ?? ''] ?? null);

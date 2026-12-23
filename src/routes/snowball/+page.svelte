@@ -12,7 +12,7 @@
 <script>
     import { onMount, tick } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
-    import GameCards from '#lib/components/GameCards.svelte';
+    import GameBar from '#lib/components/GameBar.svelte';
     import ClockMark from '#lib/components/ClockMark.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
@@ -142,9 +142,6 @@
     const keptLines = $derived.by(() => (viewedEntry ? checkSnowball(viewedEntry.story, viewedEntry.form, table).lines : []));
     /** The title of a ball by its medals. @param {number} medals */
     const medalTitle = (medals) => $t(medals >= 3 ? 'snowball.medals_three' : medals === 2 ? 'snowball.medals_two' : medals === 1 ? 'snowball.medals_one' : 'snowball.medals_none');
-
-    /** Card status line for Snowball itself in the row. */
-    const snowballLine = $derived(totalMedals >= TOTAL ? $t('hub.snowball_done') : totalMedals > 0 ? fill($t('hub.snowball_progress'), { n: totalMedals, total: TOTAL }) : '');
 
     /** Human-readable date for the quiet paper eyebrow. @param {string} iso */
     function formatDay(iso) {
@@ -435,7 +432,7 @@
 </svelte:head>
 
 <div class="game-page snowball-page">
-    <GameCards active="snowball" status={{ snowball: snowballLine }} />
+    <GameBar game="snowball" />
 
     <header class="head snowball-head">
         <GameIcon icon="snowball" size={64} />

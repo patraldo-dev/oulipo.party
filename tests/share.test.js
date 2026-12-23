@@ -262,7 +262,7 @@ describe('the card of a result', () => {
         assert.equal(card.description, `5/5 smuggled past Gulliver\n${story.split(' ').length} words`);
         assert.deepEqual(card.fields, []);
         assert.equal(card.color, 0xb5e0d5);
-        assert.equal(card.url, `${ORIGIN}/`);
+        assert.equal(card.url, `${ORIGIN}/smuggle`);
         assert.equal(card.image, `${ORIGIN}/og/smuggle-en.png`);
         assert.equal(card.footer, 'Play today on oulipo.party');
         const text = JSON.stringify(cardMessage(card));
@@ -385,18 +385,18 @@ describe('the card of a result', () => {
         assert.equal(member?.author, 'everyone Ada');
     });
 
-    it('speaks the language the player played in; the games keep their names', async () => {
+    it('speaks the language the player played in, the game’s title in that language', async () => {
         const db = new SqliteD1();
         addUser(db, 'ana', { name: 'Ana' });
         addUser(db, 'bo', { name: 'Bo' });
         await smuggled(db, 'ana', 'es');
         await smuggled(db, 'bo', 'fr');
-        for (const [player, locale, line, play] of [
-            ['ana', 'es', '5/5 infiltradas ante Gulliver', 'Juega hoy en oulipo.party'],
-            ['bo', 'fr', '5/5 passés devant Gulliver', 'Joue aujourd’hui sur oulipo.party']
+        for (const [player, locale, title, line, play] of [
+            ['ana', 'es', 'Contrabando', '5/5 infiltradas ante Gulliver', 'Juega hoy en oulipo.party'],
+            ['bo', 'fr', 'Contrebande', '5/5 passés devant Gulliver', 'Joue aujourd’hui sur oulipo.party']
         ]) {
             const card = await resultCard(db, { userId: player, name: player === 'ana' ? 'Ana' : 'Bo', locale, game: 'smuggle', origin: ORIGIN, say: speaker(locale), day: DAY });
-            assert.equal(card?.title, 'Smuggle');
+            assert.equal(card?.title, title);
             assert.equal(card?.description?.split('\n')[0], line);
             assert.equal(card?.image, `${ORIGIN}/og/smuggle-${locale}.png`);
             assert.equal(card?.footer, play);
@@ -458,7 +458,7 @@ describe('posting a result', () => {
         const [embed] = sent.embeds;
         assert.deepEqual(Object.keys(embed).sort(), ['author', 'color', 'description', 'footer', 'image', 'title', 'url']);
         assert.equal(embed.author.name, 'Ana');
-        assert.equal(embed.url, `${ORIGIN}/`);
+        assert.equal(embed.url, `${ORIGIN}/smuggle`);
         assert.equal(embed.image.url, `${ORIGIN}/og/smuggle-en.png`);
         // Within what Discord takes for each line.
         assert.ok(embed.author.name.length <= 256 && embed.title.length <= 256 && embed.description.length <= 4096 && embed.footer.text.length <= 2048);
