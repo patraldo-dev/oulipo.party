@@ -1,5 +1,5 @@
 {
-  "site.description": "Un juego diario para quienes escriben: ata a Gulliver, palabra por palabra.",
+  "site.description": "Nueve juegos para quienes escriben, con algo nuevo cada día. ¿Qué sigue en tu playlist?",
   "site.image_alt": "Una página de oulipo.party, con sus juegos Contrabando, Tramposo, Desvanecer, Duelo, Asedio y Basta.",
   "nav.signin": "Iniciar sesión",
   "nav.signup": "Crear una cuenta",
@@ -7,7 +7,7 @@
   "nav.signout": "Cerrar sesión",
   "nav.theme": "Cambiar entre claro y oscuro",
   "nav.language": "Idioma",
-  "footer.origin": "Un juego de quienes escriben en patrouch.ca",
+  "footer.origin": "Juegos de quienes escriben en patrouch.ca",
   "error.title": "Algo salió mal",
   "error.notfound": "Esta página no existe.",
   "error.home": "Volver a los juegos",
@@ -261,7 +261,7 @@
   "legal.privacy.li2a": "<strong>Tu cuenta:</strong> nombre de usuario, correo electrónico y contraseña cifrada.",
   "legal.privacy.li2b": "<strong>Tu escritura:</strong> tus piezas, las palabras que infiltras, escribes o envías, y sus resultados.",
   "legal.privacy.li2c": "<strong>Tus resultados y puntos:</strong> las tablas del día, la bolsa, las apuestas y la racha de días.",
-  "legal.privacy.li2d": "<strong>Técnico:</strong> la cookie de sesión (o una cookie aleatoria de juego anónimo si juegas sin cuenta), las de idioma y tema, y tu dirección IP (o hashes diarios irreversibles para juego anónimo) — guardada solo para limitar intentos repetidos.",
+  "legal.privacy.li2d": "<strong>Técnico:</strong> la cookie de sesión (o una cookie aleatoria de juego anónimo si juegas sin cuenta), las de idioma, tema y día, y tu dirección IP (o hashes diarios irreversibles para juego anónimo) — guardada solo para limitar intentos repetidos.",
   "legal.privacy.h3": "3. Para qué la usamos",
   "legal.privacy.p3": "Para jugar: las conjeturas y la reacción de Gulliver en Contrabando, puntuar rondas de Duelo, Asedio y Tramposo, comprobar con código tus textos de Desvanecer, tus bolas de nieve, tus poemas de Espejo y tus rondas de Ruleta, arbitrar tus respuestas de Basta, las tablas del día, tu bolsa y tus apuestas. Para mantener el sitio seguro: limitar los intentos repetidos de acceso y el juego anónimo diario desde una misma dirección. Para enviarte el correo de la cuenta: el enlace de verificación y los restablecimientos de contraseña. Nada más — el sitio no lleva publicidad. Lleva el contador de Cloudflare, la empresa que lo aloja: cuenta visitas y páginas vistas —también al pasar de una página a otra dentro del sitio— y muestra, en conjunto y nunca por persona, las páginas más leídas, desde qué sitios se llega, desde qué países y qué tan rápido carga cada página. No usa cookies ni guarda nada en tu navegador, y no identifica a nadie. No registra lo que va después del signo «?» en una dirección, y sus datos se guardan seis meses. Para saber si una visita viene de Europa, Cloudflare mira su país de origen: para el Espacio Económico Europeo, el Reino Unido y Suiza el contador no llega a cargarse. El sitio no ve ese dato.",
   "legal.privacy.h4": "4. La IA del sitio",
@@ -1327,5 +1327,8 @@
   "ruleta.toast_hint": "Pista: {hint}",
   "ruleta.turn_conflict": "Esta ronda ya cambió en otra ventana: vuelve a cargar la página para verla.",
   "ruleta.room_revancha": "Revancha",
-  "ruleta.room_revancha_note": "Otra frase, con la sala como está."
+  "ruleta.room_revancha_note": "Otra frase, con la sala como está.",
+  "hub.greeting_back": "Qué gusto verte.",
+  "hub.lede_back": "¿Qué sigue en tu playlist?",
+  "legal.privacy.li6e": "<strong>Cookie del día:</strong> guarda solo la fecha de hoy (HttpOnly, 2 días), para saber si ya pasaste por la página de juegos y saludarte de vuelta."
 }

@@ -1,6 +1,7 @@
 <!-- src/routes/+page.svelte
-     The page of games (since 2026-12-23): a greeting by the hour, and the nine
-     games as cards, each in its colour with its name whole, what it is and —
+     The page of games (since 2026-12-23): a greeting by the hour on a first
+     look at the day, and as one coming back on the next ones (the load reads
+     the cookie of the day), and the nine games as cards, each in its colour with its name whole, what it is and —
      in bold — what is going on in it today for whoever reads, or the date when
      nothing is (GameList.svelte). A game's own page is one touch away, and
      leads back here by the line at its top (GameBar.svelte).
@@ -65,7 +66,7 @@
                       : ''
     });
 
-    /** The part of the day the greeting names: the site's own, as the server wrote it; the browser's once the page is its. */
+    /** The part of the day the greeting of a first look names: the site's own, as the server wrote it; the browser's once the page is its. */
     // svelte-ignore state_referenced_locally
     let part = $state(data.part);
     onMount(() => {
@@ -79,8 +80,13 @@
 
 <div class="hub">
     <header class="hub-head">
-        <h1>{$t(`hub.greeting_${part}`)}</h1>
-        <p>{$t('hub.lede')}</p>
+        {#if data.back}
+            <h1>{$t('hub.greeting_back')}</h1>
+            <p>{$t('hub.lede_back')}</p>
+        {:else}
+            <h1>{$t(`hub.greeting_${part}`)}</h1>
+            <p>{$t('hub.lede')}</p>
+        {/if}
     </header>
 
     <GameList status={lines} date={dayLine(data.today, data.locale)} />

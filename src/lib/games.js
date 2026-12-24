@@ -8,6 +8,9 @@
 // and no longer a row of small cards across the top of every page: a card has
 // the whole width to stand its name in, so the titles in the three languages
 // fit.
+//
+// Since the afternoon of that day the page greets a return the same day as a
+// return: the cookie of the day keeps the day alone (DAY_COOKIE, isBack).
 
 /** @typedef {'smuggle' | 'sneak' | 'vanish' | 'duel' | 'siege' | 'basta' | 'snowball' | 'miroir' | 'ruleta'} Game */
 
@@ -34,8 +37,26 @@ export const GAMES = Object.freeze([
 export const BETA = Object.freeze(new Set(/** @type {Game[]} */ (['duel', 'siege', 'basta', 'snowball', 'miroir', 'ruleta'])));
 
 /**
+ * The cookie by which the page of games knows whoever opens it was already
+ * here today. It holds the day alone, nothing else.
+ */
+export const DAY_COOKIE = 'oulipo_day';
+
+/**
+ * Whether the page of games greets a reader as one coming back: they opened
+ * it already today, as the cookie of the day says. Another day, or nothing (a
+ * first visit, a search engine), is greeted by the hour.
+ * @param {string | undefined} seen The day the cookie holds
+ * @param {string} today The day of the site, as the site counts its days
+ */
+export function isBack(seen, today) {
+    return Boolean(seen) && seen === today;
+}
+
+/**
  * The part of the day a moment falls in, for the greeting of the page of
- * games: the morning until noon, the afternoon until seven, the evening after.
+ * games on a first look at the day: the morning until noon, the afternoon
+ * until seven, the evening after.
  * @param {Date} when
  * @param {string} [timeZone] Where the hour is read; the browser's own when not given.
  * @returns {'morning' | 'afternoon' | 'evening'}

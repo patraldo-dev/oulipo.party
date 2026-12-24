@@ -1,5 +1,5 @@
 {
-  "site.description": "A daily game for writers: tie Gulliver down, word by word.",
+  "site.description": "Nine games for writers, something new every day. What’s up next on your playlist?",
   "site.image_alt": "A page of oulipo.party, with its games Smuggle, Sneakle, Vanish, Duel, Siege and Basta.",
   "nav.signin": "Sign in",
   "nav.signup": "Create an account",
@@ -7,7 +7,7 @@
   "nav.signout": "Sign out",
   "nav.theme": "Switch between light and dark",
   "nav.language": "Language",
-  "footer.origin": "A game from the writers at patrouch.ca",
+  "footer.origin": "Games from the writers at patrouch.ca",
   "error.title": "Something went wrong",
   "error.notfound": "This page does not exist.",
   "error.home": "Back to the games",
@@ -261,7 +261,7 @@
   "legal.privacy.li2a": "<strong>Your account:</strong> username, email address, encrypted password.",
   "legal.privacy.li2b": "<strong>Your writing:</strong> your pieces, the words you weave in, write or send, and their results.",
   "legal.privacy.li2c": "<strong>Your standings and points:</strong> daily board results, the purse, stakes and the day streak.",
-  "legal.privacy.li2d": "<strong>Technical:</strong> a session cookie (or a random anonymous play cookie when playing without an account), language and theme cookies, and your IP address (or daily one-way hashes of it for anonymous play) — kept only to limit repeated attempts.",
+  "legal.privacy.li2d": "<strong>Technical:</strong> a session cookie (or a random anonymous play cookie when playing without an account), language, theme and day cookies, and your IP address (or daily one-way hashes of it for anonymous play) — kept only to limit repeated attempts.",
   "legal.privacy.h3": "3. What we use it for",
   "legal.privacy.p3": "To run the games: Gulliver’s Smuggle guesses and reaction, judging Duel, Siege and Sneakle rounds, checking Vanish pieces, Snowball balls, Mirror poems and Roulette rounds in code, refereeing Basta answers, the day’s boards, your purse and your stakes. To keep the site secure: limiting repeated sign-in attempts and anonymous play from one address each day. To send you account mail: the verification link and password resets. Nothing else — the site carries no advertising. It carries Cloudflare’s counter (Cloudflare hosts the site): it counts visits and page views — including the moves from one page to another inside the site — and shows, in aggregate and never per person, the most-read pages, the sites visits come from, the countries, and how fast each page loads. It uses no cookies and stores nothing in your browser, and it identifies no one. It does not record what follows the “?” in an address, and its data is kept six months. To know whether a visit comes from Europe, Cloudflare looks at its country of origin: for the European Economic Area, the United Kingdom and Switzerland the counter never loads. The site does not see that.",
   "legal.privacy.h4": "4. The AI on the site",
@@ -1327,5 +1327,8 @@
   "ruleta.toast_hint": "Hint: {hint}",
   "ruleta.turn_conflict": "This round already changed in another window: load the page again to see it.",
   "ruleta.room_revancha": "Rematch",
-  "ruleta.room_revancha_note": "Another phrase, with the room as it stands."
+  "ruleta.room_revancha_note": "Another phrase, with the room as it stands.",
+  "hub.greeting_back": "Welcome back.",
+  "hub.lede_back": "What’s up next on your playlist?",
+  "legal.privacy.li6e": "<strong>Day cookie:</strong> keeps only today’s date (HttpOnly, 2 days), so the page of games knows you were already here today and can greet you on your way back."
 }

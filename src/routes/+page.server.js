@@ -1,10 +1,12 @@
 // / — the page of games (since 2026-12-23): the nine games as cards, each with
-// what is going on in it today for whoever reads. Reads only, and nothing is
-// asked of a model here: the day is written by the clock. Each game's line is
+// what is going on in it today for whoever reads. Nothing is asked of a model
+// here: the day is written by the clock, and the page only reads — save one
+// cookie, which keeps the day alone, so that a return the same day is greeted
+// as one (DAY_COOKIE and isBack in games.js). Each game's line is
 // read apart from the rest, so that the page opens even if a game's table is
 // not there yet.
 import { LIVE_VARIANTS } from '#lib/oulipo/basta-rules.js';
-import { partOfDay } from '#lib/games.js';
+import { DAY_COOKIE, isBack, partOfDay } from '#lib/games.js';
 import { bastaDayStatus } from '#lib/server/basta.js';
 import { readGuestId } from '#lib/server/guest.js';
 import { miroirStatus } from '#lib/server/miroir.js';
@@ -17,11 +19,15 @@ import { vanishStatus } from '#lib/server/vanish.js';
 import { readSmuggleEntry } from '#lib/server/smuggle.js';
 
 /** @type {import('./$types').PageServerLoad} */
-export async function load({ locals, cookies }) {
+export async function load({ locals, cookies, url }) {
     const day = duelDay();
+    // A first look today is greeted by the hour, a return the same day as a return. The cookie holds the day alone, and is written again at every look.
+    const back = isBack(cookies.get(DAY_COOKIE), day);
+    cookies.set(DAY_COOKIE, day, { path: '/', httpOnly: true, sameSite: 'lax', secure: url.protocol === 'https:', maxAge: 60 * 60 * 24 * 2 });
     const base = {
         locale: locals.locale,
         today: day,
+        back,
         // The greeting is written for the site's own hour; the browser sets it to its own once the page is its.
         part: partOfDay(new Date(), 'America/Mexico_City')
     };

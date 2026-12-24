@@ -1,5 +1,5 @@
 {
-  "site.description": "Un jeu quotidien pour celles et ceux qui écrivent : attache Gulliver, mot par mot.",
+  "site.description": "Neuf jeux pour celles et ceux qui écrivent, du neuf chaque jour. Quelle est la suite de ta playlist ?",
   "site.image_alt": "Une page d’oulipo.party, avec ses jeux Contrebande, Louche, Disparition, Duel, Siège et Petit Bac.",
   "nav.signin": "Se connecter",
   "nav.signup": "Créer un compte",
@@ -7,7 +7,7 @@
   "nav.signout": "Se déconnecter",
   "nav.theme": "Passer du clair au sombre",
   "nav.language": "Langue",
-  "footer.origin": "Un jeu né parmi les écrivains de patrouch.ca",
+  "footer.origin": "Des jeux nés parmi les écrivains de patrouch.ca",
   "error.title": "Quelque chose s'est mal passé",
   "error.notfound": "Cette page n'existe pas.",
   "error.home": "Retour aux jeux",
@@ -261,7 +261,7 @@
   "legal.privacy.li2a": "<strong>Ton compte :</strong> nom d’utilisateur, adresse, mot de passe chiffré.",
   "legal.privacy.li2b": "<strong>Ton écriture :</strong> tes pièces, les mots que tu infiltres, écris ou envoies, avec leurs résultats.",
   "legal.privacy.li2c": "<strong>Tes classements et points :</strong> les tableaux du jour, la bourse, les mises et la série de jours.",
-  "legal.privacy.li2d": "<strong>Technique :</strong> le cookie de session (ou un cookie aléatoire de jeu anonyme si tu joues sans compte), ceux de langue et de thème, et ton adresse IP (ou ses empreintes journalières à sens unique pour le jeu anonyme) — gardée seulement pour limiter les tentatives répétées.",
+  "legal.privacy.li2d": "<strong>Technique :</strong> le cookie de session (ou un cookie aléatoire de jeu anonyme si tu joues sans compte), ceux de langue, de thème et du jour, et ton adresse IP (ou ses empreintes journalières à sens unique pour le jeu anonyme) — gardée seulement pour limiter les tentatives répétées.",
   "legal.privacy.h3": "3. À quoi cela sert",
   "legal.privacy.p3": "À faire tourner les jeux : les hypothèses et la réaction de Gulliver dans Contrebande, juger les manches de Duel, de Siège et de Louche, vérifier par du code tes textes de Disparition, tes boules de neige, tes poèmes de Miroir et tes manches de Roulette, arbitrer tes réponses de Petit Bac, les tableaux du jour, ta bourse et tes mises. À garder le site sûr : limiter les tentatives répétées de connexion et le jeu anonyme quotidien depuis une même adresse. À t’écrire : le lien de vérification et les réinitialisations de mot de passe. Rien d’autre — le site ne porte pas de publicité. Il porte le compteur de Cloudflare, la société qui l’héberge : il compte les visites et les pages vues — y compris les passages d’une page à l’autre à l’intérieur du site — et montre, en ensemble et jamais par personne, les pages les plus lues, les sites d’où l’on arrive, les pays, et la vitesse de chargement de chaque page. Il n’utilise aucun cookie, ne garde rien dans ton navigateur et n’identifie personne. Il n’enregistre pas ce qui suit le « ? » dans une adresse, et ses données sont gardées six mois. Pour savoir si une visite vient d’Europe, Cloudflare regarde son pays d’origine : pour l’Espace économique européen, le Royaume-Uni et la Suisse, le compteur ne se charge pas. Le site ne voit pas cette information.",
   "legal.privacy.h4": "4. L’IA du site",
@@ -1327,5 +1327,8 @@
   "ruleta.toast_hint": "Indice : {hint}",
   "ruleta.turn_conflict": "La partie a déjà changé dans une autre fenêtre\u00a0: recharge la page pour la voir.",
   "ruleta.room_revancha": "Revanche",
-  "ruleta.room_revancha_note": "Une autre phrase, avec la salle telle qu'elle est."
+  "ruleta.room_revancha_note": "Une autre phrase, avec la salle telle qu'elle est.",
+  "hub.greeting_back": "Bon retour.",
+  "hub.lede_back": "Quelle est la suite de ta playlist ?",
+  "legal.privacy.li6e": "<strong>Cookie du jour :</strong> ne garde que la date du jour (HttpOnly, 2 jours), pour que la page des jeux sache que tu l’as déjà ouverte aujourd’hui et t’accueille à ton retour."
 }

@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { BETA, GAMES, dayLine, partOfDay } from '../src/lib/games.js';
+import { BETA, DAY_COOKIE, GAMES, dayLine, isBack, partOfDay } from '../src/lib/games.js';
 import { SITEMAP_PAGES } from '../src/lib/server/sitemap.js';
 
 const words = (lang) => JSON.parse(readFileSync(new URL(`../src/lib/i18n/locales/${lang}.json`, import.meta.url), 'utf8'));
@@ -41,6 +41,8 @@ describe('the games, as the site lists them', () => {
                 'hub.greeting_afternoon',
                 'hub.greeting_evening',
                 'hub.lede',
+                'hub.greeting_back',
+                'hub.lede_back',
                 'hub.switch',
                 'hub.switch_short'
             ]) {
@@ -84,5 +86,37 @@ describe('the date a card says when nothing is going on', () => {
     it('is the day itself when it cannot be read', () => {
         assert.equal(dayLine('soon', 'en'), 'soon');
         assert.equal(dayLine('', 'en'), '');
+    });
+});
+
+describe('the greeting on the way back', () => {
+    it('is for whoever opened the page of games already today, and for nobody else', () => {
+        assert.equal(isBack('2026-12-23', '2026-12-23'), true);
+        assert.equal(isBack('2026-12-22', '2026-12-23'), false, 'yesterday is a first look today');
+        assert.equal(isBack(undefined, '2026-12-23'), false, 'a first visit, or a search engine');
+        assert.equal(isBack('', '2026-12-23'), false);
+        assert.equal(isBack(undefined, undefined), false);
+    });
+
+    it('is kept in a cookie of the site, that holds the day alone', () => {
+        assert.equal(DAY_COOKIE, 'oulipo_day');
+    });
+
+    it('never marks the one it greets, in any language', () => {
+        assert.doesNotMatch(words('es')['hub.greeting_back'], /bienvenid[oa]|content[oa]|feliz/i);
+        assert.doesNotMatch(words('fr')['hub.greeting_back'], /\b(bienvenue|bienvenu|contente?|heureux|heureuse)\b/i);
+        for (const lang of ['en', 'es', 'fr']) assert.ok(words(lang)['hub.lede_back'].endsWith('?'), `${lang}: the line asks what is next`);
+    });
+});
+
+describe('what the site says it is', () => {
+    it('is no longer one daily game', () => {
+        for (const lang of ['en', 'es', 'fr']) assert.doesNotMatch(words(lang)['site.description'], /daily game|juego diario|jeu quotidien/i, lang);
+    });
+
+    it('is nine games, in the three languages', () => {
+        assert.match(words('es')['site.description'], /Nueve juegos/);
+        assert.match(words('en')['site.description'], /Nine games/);
+        assert.match(words('fr')['site.description'], /Neuf jeux/);
     });
 });
