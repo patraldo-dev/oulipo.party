@@ -736,7 +736,7 @@ describe('basta: the day of Gulliver', () => {
         // The button is each language's own, and both rules that speak of it quote it as the button says it.
         assert.deepEqual(
             ['en', 'es', 'fr'].map((one) => words[one]['basta.stop']),
-            ['Stop the clock', '¡Basta!', 'Arrête le chronomètre']
+            ['Stop the clock', '¡Basta!', 'Stop !']
         );
         for (const one of ['en', 'es', 'fr']) {
             for (const key of ['basta.rule_2', 'basta.room_rule_2']) assert.ok(words[one][key].includes(words[one]['basta.stop']), `${one} · ${key} does not quote the button`);
