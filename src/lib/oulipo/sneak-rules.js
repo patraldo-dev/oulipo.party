@@ -98,7 +98,8 @@ export function dealWords(pool, players, seedKey) {
     let h = hashString(seedKey);
     for (let i = order.length - 1; i > 0; i--) {
         h = (Math.imul(h, 1664525) + 1013904223) >>> 0;
-        const j = h % (i + 1);
+        // The upper half of the state: its low bits turn in short cycles, and kept the first words of the pool to the first hands.
+        const j = (h >>> 16) % (i + 1);
         [order[i], order[j]] = [order[j], order[i]];
     }
     /** @type {string[][]} */

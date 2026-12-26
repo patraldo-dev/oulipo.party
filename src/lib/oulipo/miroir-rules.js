@@ -190,6 +190,9 @@ function fnv1a(seed) {
 /** A day counted from the first of 1970, to know its place in a run of days. @param {string} day */
 const daysSince = (day) => Math.floor(Date.parse(`${day}T12:00:00Z`) / 86400000);
 
+/** The day the shuffle was mended: a run of days that had begun by then keeps the order it was given. */
+const MENDED = '2026-12-25';
+
 /**
  * The place a day takes in a list: the list is shuffled once for every run of
  * days as long as itself, and the day takes the next place in the shuffle — so
@@ -206,7 +209,8 @@ const daysSince = (day) => Math.floor(Date.parse(`${day}T12:00:00Z`) / 86400000)
 function placeOf(length, prefix, day, locale) {
     const today = daysSince(day);
     const run = Math.floor(today / length);
-    const drawn = (/** @type {number} */ which) => seededOrder(length, `${prefix}:${locale}:${which}`);
+    // Each run keeps the order it was given if it had begun when the shuffle was mended.
+    const drawn = (/** @type {number} */ which) => seededOrder(length, `${prefix}:${locale}:${which}`, which * length <= daysSince(MENDED));
     const order = drawn(run);
     if (length > 2 && order[0] === drawn(run - 1)[length - 1]) [order[0], order[1]] = [order[1], order[0]];
     return order[((today % length) + length) % length] ?? 0;
@@ -389,17 +393,21 @@ export function checkOrder(order) {
 
 /**
  * A shuffled order of `count` places, the same for a seed on every page and
- * on the server: the pool is shown out of the order it was kept in.
+ * on the server: the pool is shown out of the order it was kept in. The draw
+ * is taken from the upper half of the generator's state, for its low bits
+ * turn in short cycles and kept the first places in front; `legacy` draws
+ * as it was before, for a run that began by the mending.
  * @param {number} count
  * @param {string} seed
+ * @param {boolean} [legacy]
  * @returns {number[]}
  */
-export function seededOrder(count, seed) {
+export function seededOrder(count, seed, legacy = false) {
     const out = Array.from({ length: count }, (_, index) => index);
     let state = fnv1a(seed) || 1;
     for (let index = out.length - 1; index > 0; index--) {
         state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-        const other = state % (index + 1);
+        const other = (legacy ? state : state >>> 16) % (index + 1);
         [out[index], out[other]] = [out[other], out[index]];
     }
     return out;

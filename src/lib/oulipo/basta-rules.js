@@ -231,13 +231,22 @@ function dayNumber(day) {
     return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 }
 
-/** `items` in an order fixed by `seed`: every one of them, once. @template T @param {readonly T[]} items @param {string} seed */
-function shuffled(items, seed) {
+/** The day the shuffle was mended: a cycle of letters that had begun by then keeps the order it was given. */
+const MENDED = '2026-12-25';
+
+/**
+ * `items` in an order fixed by `seed`: every one of them, once. The draw is
+ * taken from the upper half of the generator's state, for its low bits turn
+ * in short cycles and kept the first letters of the alphabet to the front;
+ * `legacy` draws as it was before, for a cycle that began by the mending.
+ * @template T @param {readonly T[]} items @param {string} seed @param {boolean} [legacy]
+ */
+function shuffled(items, seed, legacy = false) {
     const out = [...items];
     let state = fnv1a(seed) || 1;
     for (let i = out.length - 1; i > 0; i--) {
         state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-        const j = state % (i + 1);
+        const j = (legacy ? state : state >>> 16) % (i + 1);
         [out[i], out[j]] = [out[j], out[i]];
     }
     return out;
@@ -261,7 +270,8 @@ export function dailyLetter(day, locale, variant = 'classico') {
     const cycle = Math.floor(number / alphabet.length);
     const seat = ((number % alphabet.length) + alphabet.length) % alphabet.length;
     const seed = one.id === CLASSIC.id ? `basta:${locale}:${cycle}` : `basta:${one.id}:${locale}:${cycle}`;
-    return shuffled(alphabet, seed)[seat];
+    // The cycle that was running when the shuffle was mended keeps its letters where they stood.
+    return shuffled(alphabet, seed, cycle * alphabet.length <= dayNumber(MENDED))[seat];
 }
 
 /** A whole number from 0 to `n - 1`, as the runtime draws them. @param {number} n */
