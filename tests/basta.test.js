@@ -722,6 +722,20 @@ describe('basta: the day of Gulliver', () => {
         assert.equal(round.split('$t(\'basta.start\')').length - 1, 1, 'Start stands in more than one place');
     });
 
+    it('is Stop in English, by its name in every sentence, and the shout of its button stays', () => {
+        // The user's word of 2026-12-26: «si, cambiamoslo a Stop». The name follows the title through the dictionaries; «¡Basta!» is the shout, and stays.
+        const en = JSON.parse(readFileSync(new URL('../src/lib/i18n/locales/en.json', import.meta.url), 'utf8'));
+        assert.equal(en['hub.basta_title'], 'Stop');
+        const naming = Object.entries(en)
+            .filter(([, value]) => /\bBasta\b/.test(String(value)))
+            .map(([key]) => key)
+            .sort();
+        assert.deepEqual(naming, ['basta.room_rule_2', 'basta.rule_2', 'basta.stop'], 'a sentence in English still names the game Basta');
+        assert.equal(en['basta.stop'], '¡Basta!');
+        const round = readFileSync(new URL('../src/lib/components/BastaRound.svelte', import.meta.url), 'utf8');
+        assert.doesNotMatch(round, /oulipo\.party · Basta/, 'the page writes the name of the game by hand');
+    });
+
     it('refuses a variant that does not exist or is still to come, before anything is written', async () => {
         const db = new SqliteD1();
         const ai = fakeAi([]);

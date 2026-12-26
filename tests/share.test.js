@@ -312,7 +312,7 @@ describe('the card of a result', () => {
         const entry = await submitBasta(db, fakeAi([allStand(5)]), { userId: 'ana', locale: 'en', day: DAY, answers, seconds: 23.6 });
         const card = await resultCard(db, { userId: 'ana', name: 'Ana', locale: 'en', game: 'basta', origin: ORIGIN, say: speaker('en'), day: DAY });
         assert.ok(card);
-        assert.equal(card.title, 'Basta');
+        assert.equal(card.title, 'Stop');
         assert.equal(card.description, `Letter ${letter} · ${entry.score}/50`);
         assert.equal(card.url, `${ORIGIN}/basta`);
         assert.equal(card.color, 0xb0661a);
@@ -366,7 +366,7 @@ describe('the card of a result', () => {
         const card = await resultCard(db, { userId: 'bo', name: 'BO', locale: 'en', game: 'basta-room', code, origin: ORIGIN, say: speaker('en'), day: DAY });
         assert.ok(card);
         // As the room shows a round: the variant always named, and the variant's name never translated.
-        assert.equal(card.title, 'Basta · Clásico · Round 1');
+        assert.equal(card.title, 'Stop · Clásico · Round 1');
         assert.match(card.description, /^Letter [A-Z] · 30\/50\nYour place: 2 of 4\.$/);
         assert.equal(card.url, `${ORIGIN}/basta`);
         const text = JSON.stringify(cardMessage(card));

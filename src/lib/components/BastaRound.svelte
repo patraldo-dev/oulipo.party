@@ -315,7 +315,7 @@
             .map((row) => (row.points >= BASTA.points.alone ? '🟩' : row.points > 0 ? '🟨' : '⬜'))
             .join('');
         return [
-            `oulipo.party · Basta${classic ? '' : ` · ${$t(variant.name)}`} · ${entry?.date ?? initial.today}`,
+            `oulipo.party · ${$t('hub.basta_title')}${classic ? '' : ` · ${$t(variant.name)}`} · ${entry?.date ?? initial.today}`,
             fill($t('basta.share_score'), { letter: entry?.letter ?? initial.letter, score: entry?.score ?? 0, total: MAX }),
             squares,
             `${location.origin}${HERE}`
@@ -329,7 +329,7 @@
         noticeIsNews = false;
         if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
             try {
-                await navigator.share({ title: `oulipo.party · Basta · ${entry.date}`, text });
+                await navigator.share({ title: `oulipo.party · ${$t('hub.basta_title')} · ${entry.date}`, text });
                 return;
             } catch (error) {
                 if (error instanceof Error && error.name === 'AbortError') return;
