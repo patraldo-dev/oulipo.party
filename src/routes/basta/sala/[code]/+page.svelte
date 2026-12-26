@@ -3,7 +3,8 @@
      room opens a round from the wall of variants; after a countdown one letter
      appears for everybody at the same moment, and one clock — the server's —
      runs for the whole table. Whoever had the room open when the round opened
-     writes on a sheet and closes it with «¡Basta!» or when the clock stops;
+     writes on a sheet and closes it with the button that stops the clock,
+     in each language's own words, or when the clock stops;
      nobody's sheet is closed for them. Then Gulliver reads every sheet, and
      each is scored against the others at the table and his own.
 

@@ -722,16 +722,25 @@ describe('basta: the day of Gulliver', () => {
         assert.equal(round.split('$t(\'basta.start\')').length - 1, 1, 'Start stands in more than one place');
     });
 
-    it('is Stop in English, by its name in every sentence, and the shout of its button stays', () => {
-        // The user's word of 2026-12-26: «si, cambiamoslo a Stop». The name follows the title through the dictionaries; «¡Basta!» is the shout, and stays.
-        const en = JSON.parse(readFileSync(new URL('../src/lib/i18n/locales/en.json', import.meta.url), 'utf8'));
-        assert.equal(en['hub.basta_title'], 'Stop');
-        const naming = Object.entries(en)
-            .filter(([, value]) => /\bBasta\b/.test(String(value)))
-            .map(([key]) => key)
-            .sort();
-        assert.deepEqual(naming, ['basta.room_rule_2', 'basta.rule_2', 'basta.stop'], 'a sentence in English still names the game Basta');
-        assert.equal(en['basta.stop'], '¡Basta!');
+    it('is Stop in English by its name in every sentence, and its button says in each language what it does', () => {
+        // The user's words of 2026-12-26: «si, cambiamoslo a Stop», and «el boton Basta debe de ser i18n … stop the clock».
+        const words = Object.fromEntries(['en', 'es', 'fr'].map((one) => [one, JSON.parse(readFileSync(new URL(`../src/lib/i18n/locales/${one}.json`, import.meta.url), 'utf8'))]));
+        assert.equal(words.en['hub.basta_title'], 'Stop');
+        assert.deepEqual(
+            Object.entries(words.en)
+                .filter(([, value]) => /\bBasta\b/.test(String(value)))
+                .map(([key]) => key),
+            [],
+            'a sentence in English still says Basta'
+        );
+        // The button is each language's own, and both rules that speak of it quote it as the button says it.
+        assert.deepEqual(
+            ['en', 'es', 'fr'].map((one) => words[one]['basta.stop']),
+            ['Stop the clock', '¡Basta!', 'Arrête le chronomètre']
+        );
+        for (const one of ['en', 'es', 'fr']) {
+            for (const key of ['basta.rule_2', 'basta.room_rule_2']) assert.ok(words[one][key].includes(words[one]['basta.stop']), `${one} · ${key} does not quote the button`);
+        }
         const round = readFileSync(new URL('../src/lib/components/BastaRound.svelte', import.meta.url), 'utf8');
         assert.doesNotMatch(round, /oulipo\.party · Basta/, 'the page writes the name of the game by hand');
     });

@@ -10,8 +10,8 @@
      the last players to close a round of it.
 
      The sheet itself — its lines, what the code says of an answer while
-     it is typed, and «¡Basta!» — is BastaSheet.svelte, which a room's round
-     writes on too. The door of the rooms, BastaRoomDoor.svelte, stands in the
+     it is typed, and the button that stops the clock — is BastaSheet.svelte,
+     which a room's round writes on too. The door of the rooms, BastaRoomDoor.svelte, stands in the
      header: a touch starts a room, a code joins one.
 
      The page (/basta/[[variante]]) begins this round again for every

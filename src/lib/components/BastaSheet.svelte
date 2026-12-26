@@ -1,8 +1,9 @@
 <!-- src/lib/components/BastaSheet.svelte
      The sheet of Basta while a round runs: a ruled line for each category of
-     the variant, with what the code can say of the answer under it, and
-     «¡Basta!» to close it. The round of the day and a room's round both write
-     on it; the clock is not here, it is where the round is. -->
+     the variant, with what the code can say of the answer under it, and the
+     button that stops the clock to close it, in each language's own words
+     (`basta.stop`). The round of the day and a room's round both write on
+     it; the clock is not here, it is where the round is. -->
 <script>
     import { tick } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
