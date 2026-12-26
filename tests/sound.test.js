@@ -55,8 +55,17 @@ describe('the sound of the timers', () => {
         assert.ok(gaps.every((gap) => gap > 0.15 && gap < 0.4), `the dings follow one another: ${gaps.join(', ')}`);
     });
 
+    it('a letter of Ruleta found is one ding, struck at once: the note a sheet opens on, shorter, and louder than a message', () => {
+        const hit = tones('hit');
+        assert.equal(hit.length, 2, 'a note with its octave under it');
+        assert.ok(hit.every((one) => one.at === 0), 'nothing waits: the page strikes one for each place');
+        assert.equal(hit[0].hz, tones('open')[0].hz, "the clock's own note");
+        assert.ok(hit[0].gain > notes('pop')[0].gain, 'louder than a message');
+        assert.ok(hit[0].seconds < tones('open')[0].seconds, 'shorter than a sheet opening, for places follow a tenth of a second apart');
+    });
+
     it('every tone is short, soft and audible', () => {
-        for (const kind of /** @type {const} */ (['open', 'end', 'stop', 'won', 'lost', 'join', 'pop', 'resolve', 'win'])) {
+        for (const kind of /** @type {const} */ (['open', 'end', 'stop', 'won', 'lost', 'join', 'pop', 'resolve', 'win', 'hit'])) {
             for (const one of tones(kind)) {
                 assert.ok(one.seconds > 0.05 && one.seconds < 0.6, `${kind}: ${one.seconds}s`);
                 assert.ok(one.gain > 0.001 && one.gain < 0.2, `${kind}: gain ${one.gain}`);

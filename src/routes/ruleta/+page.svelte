@@ -6,8 +6,9 @@
      the secret is the top prize. The wheel is drawn by the server and only
      turns here for the eye; nothing asks a model once the phrase is written.
      A letter or the hint that spends the last turn leaves one last chance to
-     name — or to see the answer. Every move is said by a toast (toasts.js),
-     and the phrase is cards that turn (RuletaTiles.svelte). Said, the phrase
+     name — or to see the answer. Every move is said by a toast (toasts.js), a
+     letter found by as many dings as it has places (sound.js), and the phrase
+     is cards that turn (RuletaTiles.svelte). Said, the phrase
      is the bronze at once, and the round goes on while it has turns so that
      the secret may still be named — or ends there, by a touch. While few people play, a player whose day's round is over may play
      another on another phrase of the day: kept, and counting for nothing. The
@@ -26,7 +27,7 @@
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import { post } from '#lib/api.js';
     import { leave, toast } from '#lib/toasts.js';
-    import { note, ring, ticking } from '#lib/sound.js';
+    import { ring, ticking } from '#lib/sound.js';
     import { SPIN_MS, angleOf, angleTo, colourOf, turnTo } from '#lib/oulipo/ruleta-wheel.js';
     import { DAYS_OWN, KINDS, RULETA, SLICES, allowedLetters, folded, isParam, isSlice, kindOf, parametersOf, sliceOf, trailGlyphs } from '#lib/oulipo/ruleta-rules.js';
 
@@ -222,11 +223,11 @@
         fresh = letter;
         const places = sent.words.reduce((n, word) => n + [...folded(word)].filter((one) => one === letter).length, 0);
         if (last.refunded) tell(fill($t('ruleta.toast_refunded'), { letter: letter.toUpperCase() }), 'good');
-        else if (last.found) {
-            tell(fill($t(places === 1 ? 'ruleta.toast_found_one' : 'ruleta.toast_found_many'), { letter: letter.toUpperCase(), n: places }), 'good');
-            // A note for each card as it turns over: the cards turn one after another, a tenth of a second apart.
-            for (let at = 0; at < Math.min(places, 10); at++) window.setTimeout(() => note(at), 320 + at * 110);
-        } else tell(fill($t('ruleta.toast_absent'), { letter: letter.toUpperCase() }), 'bad');
+        else if (last.found) tell(fill($t(places === 1 ? 'ruleta.toast_found_one' : 'ruleta.toast_found_many'), { letter: letter.toUpperCase(), n: places }), 'good');
+        else tell(fill($t('ruleta.toast_absent'), { letter: letter.toUpperCase() }), 'bad');
+        if (!last.found) return;
+        // A ding for each place the letter has, as each of its cards turns over — the toast said aloud, a tenth of a second apart, and ten at the most.
+        for (let at = 0; at < Math.min(places, 10); at++) window.setTimeout(() => ring('hit'), 320 + at * 110);
     }
 
     /** A round sent after midnight belongs to the new day: the page opens on it. @param {RuletaRoundView} sent */

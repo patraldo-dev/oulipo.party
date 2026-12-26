@@ -14,9 +14,10 @@
  * 'stop' when a hand stops the clock of a room; 'won' and 'lost' when Gulliver
  * rules on a challenge; 'join' when someone comes into the voice of a room;
  * 'pop' when a message comes; 'resolve' when a result comes; 'win' when it is
- * a first place; 'tick' while the wheel of Ruleta turns; 'medal' when a
- * medal of Ruleta is won that is no first place.
- * @typedef {'open' | 'end' | 'stop' | 'won' | 'lost' | 'join' | 'pop' | 'resolve' | 'win' | 'tick' | 'medal'} Ring
+ * a first place; 'tick' while the wheel of Ruleta turns; 'hit' for each place
+ * of a letter of Ruleta's phrase found; 'medal' when a medal of Ruleta is
+ * won that is no first place.
+ * @typedef {'open' | 'end' | 'stop' | 'won' | 'lost' | 'join' | 'pop' | 'resolve' | 'win' | 'tick' | 'hit' | 'medal'} Ring
  */
 /** One tone: when it starts after the ring begins, how long it sounds, how high, how loud. @typedef {{ at: number, seconds: number, hz: number, gain: number }} Tone */
 
@@ -69,6 +70,8 @@ const NOTES = {
     ],
     // A slice passing under the pointer of Ruleta's wheel: a tick, short and soft.
     tick: [[0, 0.03, 1567.98, 0.03]],
+    // A letter of Ruleta's phrase found: a ding for each of its places, struck as each of its cards turns over.
+    hit: [[0, 0.22, 1174.66, 0.09]],
     // A medal of Ruleta: a chord held, with its fifth above it.
     medal: [
         [0, 0.5, 392, 0.065],
@@ -183,9 +186,10 @@ export function ring(kind) {
 const STEPS = Object.freeze([0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]);
 
 /**
- * One note of the cards of Ruleta as they turn over: the further a card
- * stands among those turning now, the higher its note — five notes up the
- * scale, and no further. Says whether anything sounded.
+ * One note of the marks of the Aduana and of the cards that turn at its
+ * result: the further a card stands among those turning now, the higher its
+ * note — five notes up the scale, and no further. Says whether anything
+ * sounded.
  * @param {number} step
  * @returns {boolean}
  */

@@ -28,7 +28,7 @@
     import { SPIN_MS, angleOf, angleTo, colourOf, turnTo } from '#lib/oulipo/ruleta-wheel.js';
     import { post } from '#lib/api.js';
     import { toast } from '#lib/toasts.js';
-    import { note, ticking } from '#lib/sound.js';
+    import { ring, ticking } from '#lib/sound.js';
 
     /** @typedef {import('#lib/oulipo/types.js').RuletaRoomView} RuletaRoomView */
     /** @typedef {NonNullable<RuletaRoomView['round']>} Round */
@@ -288,9 +288,9 @@
         markShown = mark;
         if (first || !last || mark === before || room.status !== 'playing') return;
         if (last.type !== 'letter' || !last.found) return;
-        // A note for each card as it turns over: the cards turn one after another, a tenth of a second apart.
+        // A ding for each place the letter has, as each of its cards turns over — as in the day's round; one at the least, and ten at the most.
         const places = (room.round?.words ?? []).join('').toLowerCase().split(String(last.letter).toLowerCase()).length - 1;
-        for (let at = 0; at < Math.min(Math.max(places, 1), 10); at++) window.setTimeout(() => note(at), 320 + at * 110);
+        for (let at = 0; at < Math.min(Math.max(places, 1), 10); at++) window.setTimeout(() => ring('hit'), 320 + at * 110);
         if (Number(last.points) > 0) fly(room, last);
     }
 
