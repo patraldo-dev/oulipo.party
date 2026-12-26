@@ -2,8 +2,8 @@
 // The night's warming of the day, and who may ask for it. The Worker's clock
 // asks (scripts/with-scheduled.mjs), a few minutes after midnight in Mexico
 // City: Gulliver writes the new day's pages before anyone asks for them — the
-// Smuggle page, the day's prompt and his Basta sheet of every variant that is
-// played, in each of the three languages; the nine pools of Miroir, all at
+// Smuggle page, the prose of the Aduana, the day's prompt and his Basta sheet
+// of every variant that is played, in each of the three languages; the nine pools of Miroir, all at
 // once; the phrases of Ruleta — and then the cleaning runs
 // (src/lib/server/prune.js): old clocks, old day counters, the solo prose
 // guests never brought to an account, and the chat and the voice of the rooms

@@ -38,11 +38,12 @@ import { isPlayersRoom, readSiege, readSiegeStory } from './siege.js';
 import { readSmuggleEntry } from './smuggle.js';
 import { readMiroirEntries } from './miroir.js';
 import { readRuletaRounds } from './ruleta.js';
+import { readCustomsRound } from './customs.js';
 import { readSnowballEntries } from './snowball.js';
 import { readVanishEntries } from './vanish.js';
 
 /** The games with a result to share, as a page names them: `sneak`, `siege` and `basta-room` are rooms. */
-export const SHARED_GAMES = Object.freeze(['smuggle', 'vanish', 'duel', 'basta', 'sneak', 'siege', 'basta-room', 'snowball', 'miroir', 'ruleta']);
+export const SHARED_GAMES = Object.freeze(['smuggle', 'vanish', 'duel', 'basta', 'sneak', 'siege', 'basta-room', 'snowball', 'miroir', 'ruleta', 'customs']);
 /** The prose games whose pieces a signed-in member may post (Basta has category words, not prose). */
 export const PIECE_GAMES = Object.freeze(['smuggle', 'vanish', 'duel', 'sneak', 'siege']);
 /** What a button may ask to share: the score alone, or the member's piece. */
@@ -63,7 +64,8 @@ const GAME = Object.freeze({
     siege: { stripe: 0xf0a198, page: '/siege', picture: 'siege' },
     snowball: { stripe: 0xf2b5cf, page: '/snowball', picture: 'snowball' },
     miroir: { stripe: 0xa9c8e0, page: '/miroir', picture: 'miroir' },
-    ruleta: { stripe: 0xc9e5b0, page: '/ruleta', picture: 'ruleta' }
+    ruleta: { stripe: 0xc9e5b0, page: '/ruleta', picture: 'ruleta' },
+    customs: { stripe: 0xf2d2a9, page: '/customs', picture: 'customs' }
 });
 
 /** What one game makes of a result or piece before it is a card. @typedef {{ key: string, title: string, lines: string[], fields: { name: string, value: string }[], withFriends?: true, noImage?: true, gap?: '\n' | '\n\n' }} Made */
@@ -250,6 +252,20 @@ async function ruletaCard(db, { userId, day, locale, say }) {
     };
 }
 
+/** The Aduana: the day's inspection — how many of the five changed words were found, with the hints taken, and the five squares, which name nothing of the text. @param {Db} db @param {Read} one @returns {Promise<Made | null>} */
+async function customsCard(db, { userId, day, locale, say }) {
+    const own = (await readCustomsRound(db, userId, day, locale)).round;
+    if (!own) return null;
+    const lines = [say(own.hints === 1 ? 'customs.share_found_hint' : own.hints ? 'customs.share_found_hints' : 'customs.share_found', { n: own.count, hints: own.hints })];
+    lines.push(own.squares);
+    return {
+        key: `${day}:${locale}`,
+        title: say('hub.customs_title'),
+        lines,
+        fields: []
+    };
+}
+
 /** Sneakle: the sharer's own line of the room's latest round, and their place. Nobody else's. @param {Db} db @param {Read} one @returns {Promise<Made | null>} */
 async function sneakCard(db, { userId, day, code, say }) {
     await memberRoom(db, userId, code, GAMES.sneak);
@@ -426,7 +442,7 @@ async function siegePiece(db, { userId, day, code, say }) {
 }
 
 /** @typedef {Record<string, (db: Db, one: Read) => Promise<Made | null>>} Readers */
-const READERS = /** @type {Readers} */ ({ smuggle: smuggleCard, vanish: vanishCard, duel: duelCard, basta: bastaCard, sneak: sneakCard, siege: siegeCard, 'basta-room': bastaRoomCard, snowball: snowballCard, miroir: miroirCard, ruleta: ruletaCard });
+const READERS = /** @type {Readers} */ ({ smuggle: smuggleCard, vanish: vanishCard, duel: duelCard, basta: bastaCard, sneak: sneakCard, siege: siegeCard, 'basta-room': bastaRoomCard, snowball: snowballCard, miroir: miroirCard, ruleta: ruletaCard, customs: customsCard });
 const PIECE_READERS = /** @type {Readers} */ ({ smuggle: smugglePiece, vanish: vanishPiece, duel: duelPiece, sneak: sneakPiece, siege: siegePiece });
 
 /**

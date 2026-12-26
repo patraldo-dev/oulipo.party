@@ -11,14 +11,14 @@ import { SITEMAP_PAGES } from '../src/lib/server/sitemap.js';
 const words = (lang) => JSON.parse(readFileSync(new URL(`../src/lib/i18n/locales/${lang}.json`, import.meta.url), 'utf8'));
 
 describe('the games, as the site lists them', () => {
-    it('are nine, in the standing order, and each leads to its own page', () => {
+    it('are ten, in the standing order, and each leads to its own page', () => {
         assert.deepEqual(
             GAMES.map((one) => one.id),
-            ['smuggle', 'sneak', 'vanish', 'duel', 'siege', 'basta', 'snowball', 'miroir', 'ruleta']
+            ['smuggle', 'sneak', 'vanish', 'duel', 'siege', 'basta', 'snowball', 'miroir', 'ruleta', 'customs']
         );
         assert.deepEqual(
             GAMES.map((one) => one.href),
-            ['/smuggle', '/sneakle', '/vanish', '/duel', '/siege', '/basta', '/snowball', '/miroir', '/ruleta']
+            ['/smuggle', '/sneakle', '/vanish', '/duel', '/siege', '/basta', '/snowball', '/miroir', '/ruleta', '/customs']
         );
         assert.equal(new Set(GAMES.map((one) => one.href)).size, GAMES.length, 'no two games share a page');
     });
@@ -51,8 +51,8 @@ describe('the games, as the site lists them', () => {
         });
     }
 
-    it('the six that came after the first three are still being worked on, and marked so', () => {
-        assert.deepEqual([...BETA], ['duel', 'siege', 'basta', 'snowball', 'miroir', 'ruleta']);
+    it('the seven that came after the first three are still being worked on, and marked so', () => {
+        assert.deepEqual([...BETA], ['duel', 'siege', 'basta', 'snowball', 'miroir', 'ruleta', 'customs']);
         for (const one of BETA) assert.ok(GAMES.some((game) => game.id === one), `${one} is a game`);
     });
 });
@@ -114,9 +114,9 @@ describe('what the site says it is', () => {
         for (const lang of ['en', 'es', 'fr']) assert.doesNotMatch(words(lang)['site.description'], /daily game|juego diario|jeu quotidien/i, lang);
     });
 
-    it('is nine games, in the three languages', () => {
-        assert.match(words('es')['site.description'], /Nueve juegos/);
-        assert.match(words('en')['site.description'], /Nine games/);
-        assert.match(words('fr')['site.description'], /Neuf jeux/);
+    it('is ten games, in the three languages', () => {
+        assert.match(words('es')['site.description'], /Diez juegos/);
+        assert.match(words('en')['site.description'], /Ten games/);
+        assert.match(words('fr')['site.description'], /Dix jeux/);
     });
 });

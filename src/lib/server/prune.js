@@ -104,6 +104,7 @@ function sweepings(now) {
         ofTheDay('snowball_entries', 'snowball_date'),
         ofTheDay('miroir_entries', 'miroir_date'),
         ofTheDay('ruleta_rounds', 'ruleta_date'),
+        ofTheDay('customs_rounds', 'customs_date'),
         // The Duel: what hangs off a round goes before the round does.
         ofTheDay('duel_ledger', 'duel_date'),
         ofTheDay('duel_wagers', 'duel_date'),

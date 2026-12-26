@@ -1110,3 +1110,93 @@ export interface RuletaBoardRow {
     left: number;
     how: '' | 'rule' | 'phrase';
 }
+
+// ── The Aduana ──────────────────────────────────
+/** A piece of the day's text as the page prints it: a string where no word stands alone, or one word with the key a mark names (`the line:the word's number in it`) and what stands in its place — the word itself where nothing was changed, so that before an inspection no word looks different from another. */
+export type CustomsPiece = string | { k: string; w: string };
+
+/** The day of the Aduana as the page sees it before an inspection: the text, the hints it may give and, for a lead of the encyclopedia, its credit — never which five words were changed. */
+export interface CustomsDayView {
+    date: string;
+    locale: Lang;
+    /** `text`: a text of literature, history or song; `encyclopedia`: the lead of an article. */
+    register: 'text' | 'encyclopedia';
+    /** `lines`: a verse or a paragraph on each line; `sentences`: the sentences of a lead, run on with a space between them. */
+    flow: 'lines' | 'sentences';
+    /** For each line of the text, its pieces. */
+    lines: CustomsPiece[][];
+    /** The hints a day may give: three of a text of the bank, none of a lead of the encyclopedia. */
+    hints: number;
+    credit: { title: string; link: string } | null;
+}
+
+/** Where the day's text comes from — said only once the inspection is made. */
+export interface CustomsSourceView {
+    register: 'text' | 'encyclopedia';
+    /** What it is, for the first hint (`poem`, `fable`, `speech`…); `article` for a lead. */
+    kind: string;
+    title: string;
+    author: string;
+    anonymous: boolean;
+    year: number | null;
+    century: number | null;
+    /** Where it was read: its Wikisource page, or the revision of its article. */
+    link: string;
+}
+
+/** One of the five changed words of the day, as the inspection shows it. */
+export interface CustomsFake {
+    k: string;
+    /** What it said. */
+    word: string;
+    /** What stands in its place. */
+    with: string;
+    /** Whether the player marked it. */
+    found: boolean;
+}
+
+/** An inspection of the day's text as the player sees it once it is made. */
+export interface CustomsRoundView {
+    id: string;
+    date: string;
+    locale: Lang;
+    /** How many of the five changed words were marked. */
+    count: number;
+    /** The hints taken before the inspection. */
+    hints: number;
+    /** The five changed words in the order of the text. */
+    fakes: CustomsFake[];
+    /** The five marks, in the order they were made. */
+    marks: string[];
+    /** The marks that fell on a word the text says itself. */
+    wrong: string[];
+    /** Five squares for a line of sharing: green for a changed word caught, white for one that slipped past. */
+    squares: string;
+}
+
+/** What a player has of the day before and after the inspection. */
+export interface CustomsMine {
+    hints: number;
+    round: CustomsRoundView | null;
+}
+
+/** What a hint says: the first, what the text is and when; the second, its title; the third, who wrote it. */
+export interface CustomsHint {
+    n: number;
+    kind?: string;
+    year?: number | null;
+    century?: number | null;
+    title?: string;
+    author?: string;
+    anonymous?: boolean;
+}
+
+export interface CustomsBoardRow {
+    id: string;
+    mine: boolean;
+    name: string;
+    /** The place on the table: those who came out alike share it. */
+    place: number;
+    found: number;
+    hints: number;
+}

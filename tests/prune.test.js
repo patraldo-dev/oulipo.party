@@ -220,6 +220,7 @@ describe('the day’s cleaning', () => {
                 miroir_pools: 1,
                 ruleta_days: 0,
                 ruleta_rounds: 0,
+                customs_rounds: 0,
                 duel_ledger: ledger,
                 duel_wagers: 1,
                 oulipo_duel_rounds: 1,

@@ -27,6 +27,7 @@
             <li>{@html $t('legal.terms.li2w')}</li>
             <li>{@html $t('legal.terms.li2x')}</li>
             <li>{@html $t('legal.terms.li2y')}</li>
+            <li>{@html $t('legal.terms.li2z')}</li>
             <li>{@html $t('legal.terms.li2t')}</li>
             <li>{@html $t('legal.terms.li2c')}</li>
         </ul>

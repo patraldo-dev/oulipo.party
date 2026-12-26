@@ -1,4 +1,4 @@
-// / — the page of games (since 2026-12-23): the nine games as cards, each with
+// / — the page of games (since 2026-12-23): the ten games as cards, each with
 // what is going on in it today for whoever reads. Nothing is asked of a model
 // here: the day is written by the clock, and the page only reads — save one
 // cookie, which keeps the day alone, so that a return the same day is greeted
@@ -17,6 +17,7 @@ import { sneakStatus } from '#lib/server/sneak.js';
 import { snowballStatus } from '#lib/server/snowball.js';
 import { vanishStatus } from '#lib/server/vanish.js';
 import { readSmuggleEntry } from '#lib/server/smuggle.js';
+import { customsStatus } from '#lib/server/customs.js';
 
 /** @type {import('./$types').PageServerLoad} */
 export async function load({ locals, cookies, url }) {
@@ -50,6 +51,8 @@ export async function load({ locals, cookies, url }) {
     let miroir = null;
     /** The medal the player's day's round of Ruleta earned. @type {{ medal: 0 | 1 | 2 | 3 } | null} */
     let ruleta = null;
+    /** How many of the five the player's inspection of the Aduana found. @type {{ found: number } | null} */
+    let customs = null;
 
     try {
         const activeId = locals.user ? locals.user.id : readGuestId(cookies);
@@ -101,5 +104,13 @@ export async function load({ locals, cookies, url }) {
         console.error('[games] Ruleta status failed:', error instanceof Error ? error.message : error);
     }
 
-    return { ...base, smuggleDone, duel, siege, sneak, vanish, basta, snowball, miroir, ruleta };
+    // Apart from the rest too: the page must open even if a game's table is not there yet.
+    try {
+        const officerId = locals.user ? locals.user.id : readGuestId(cookies);
+        if (officerId) customs = await customsStatus(locals.db, officerId, day, locals.locale);
+    } catch (error) {
+        console.error('[games] Customs status failed:', error instanceof Error ? error.message : error);
+    }
+
+    return { ...base, smuggleDone, duel, siege, sneak, vanish, basta, snowball, miroir, ruleta, customs };
 }

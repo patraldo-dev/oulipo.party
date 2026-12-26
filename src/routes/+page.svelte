@@ -63,7 +63,8 @@
                     ? $t('hub.ruleta_bronze')
                     : data.ruleta
                       ? $t('hub.ruleta_none')
-                      : ''
+                      : '',
+        customs: data.customs ? fill($t('hub.customs_found'), { n: data.customs.found }) : ''
     });
 
     /** The part of the day the greeting of a first look names: the site's own, as the server wrote it; the browser's once the page is its. */

@@ -47,7 +47,7 @@
 </nav>
 
 <style>
-    /* Nine cards in the standing order; a desk shows three across and the whole list at a glance. */
+    /* Ten cards in the standing order; a desk shows three across and the whole list at a glance. */
     .games ul {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -55,6 +55,10 @@
         margin: 0;
         padding: 0;
         list-style: none;
+    }
+    /* The tenth stands alone on the last row of a desk: in the middle of it, not at the edge. */
+    .games:not(.compact) ul > li:last-child:nth-child(3n + 1) {
+        grid-column: 2;
     }
     /* Each card in its game's colour: the soft ground the site gives that game, and its colour for the light. */
     .game-card {
@@ -118,6 +122,10 @@
     .game-card.ruleta {
         --card: var(--ruleta-soft);
         --tint: var(--ruleta);
+    }
+    .game-card.customs {
+        --card: var(--customs-soft);
+        --tint: var(--customs);
     }
     .card-top {
         display: flex;
@@ -233,6 +241,10 @@
     @media (max-width: 980px) {
         .games:not(.compact) ul {
             grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        /* Two across, ten cards fill their rows: the last takes its own place. */
+        .games:not(.compact) ul > li:last-child:nth-child(3n + 1) {
+            grid-column: auto;
         }
     }
     @media (max-width: 620px) {

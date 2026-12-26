@@ -156,6 +156,9 @@
     .game-bar.ruleta {
         --tint: var(--ruleta);
     }
+    .game-bar.customs {
+        --tint: var(--customs);
+    }
     .bar-back {
         flex: none;
         display: inline-flex;

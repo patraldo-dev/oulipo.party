@@ -4,7 +4,7 @@
      (Smuggle on /, Duel on /duel, Siege on /siege, the room game on
      /sneakle, Basta and each of its variants under /basta, Snowball under
      /snowball, Miroir under /miroir, Ruleta under /ruleta and its rooms under
-     /ruleta/sala). At the foot of the card, where the
+     /ruleta/sala, the Aduana under /customs). At the foot of the card, where the
      Worker holds the address reports go to, a box to report something
      (src/lib/report.svelte.js). Supports both
      gentle mouse hover on desktop and click-to-pin everywhere, with Escape
@@ -15,6 +15,7 @@
     import { BASTA, keyOf, namedVariant, secondsOf } from '#lib/oulipo/basta-rules.js';
     import { DUEL } from '#lib/oulipo/duel-rules.js';
     import { SMUGGLE } from '#lib/oulipo/smuggle-rules.js';
+    import { CUSTOMS } from '#lib/oulipo/customs-rules.js';
     import { RULETA } from '#lib/oulipo/ruleta-rules.js';
     import { ROOM } from '#lib/oulipo/ruleta-room-rules.js';
     import { SNOWBALL } from '#lib/oulipo/snowball-rules.js';
@@ -47,6 +48,7 @@
         if (path.startsWith('/basta')) return 'basta';
         if (path.startsWith('/snowball')) return 'snowball';
         if (path.startsWith('/miroir')) return 'miroir';
+        if (path.startsWith('/customs')) return 'customs';
         if (path.startsWith('/ruleta/sala')) return 'ruleta-room';
         if (path.startsWith('/ruleta')) return 'ruleta';
         return 'smuggle';
@@ -167,6 +169,8 @@
                         {$t('snowball.how_title')}
                     {:else if mode === 'miroir'}
                         {$t('miroir.how_title')}
+                    {:else if mode === 'customs'}
+                        {$t('customs.how_title')}
                     {:else if mode === 'ruleta-room'}
                         {$t('ruleta.room_how_title')}
                     {:else if mode === 'ruleta'}
@@ -234,6 +238,14 @@
                     <li><span class="step s3">3</span><p>{fill($t('ruleta.room_rule_3'), { phrase: ROOM.phraseBonus, rule: ROOM.ruleBonus })}</p></li>
                 </ol>
                 <p class="help-note">{fill($t('ruleta.room_rule_note'), { limit: ROOM.roundsPerDay, turns: ROOM.turnSeconds })}</p>
+            {:else if mode === 'customs'}
+                <p class="help-lead">{$t('customs.tagline')}</p>
+                <ol class="steps">
+                    <li><span class="step s1">1</span><p>{fill($t('customs.rule_1'), { n: CUSTOMS.wordCount })}</p></li>
+                    <li><span class="step s2">2</span><p>{fill($t('customs.rule_2'), { n: CUSTOMS.wordCount, hints: CUSTOMS.hints })}</p></li>
+                    <li><span class="step s3">3</span><p>{$t('customs.rule_3')}</p></li>
+                </ol>
+                <p class="help-note">{$t('customs.rule_note')}</p>
             {:else if mode === 'ruleta'}
                 <p class="help-lead">{$t('ruleta.tagline')}</p>
                 <ol class="steps">

@@ -60,6 +60,8 @@
   --miroir-soft: #edf3f8;
   --ruleta: #5f8f52;
   --ruleta-soft: #f1f7ec;
+  --customs: #a8691f;
+  --customs-soft: #fbf2e4;
 
   /* A pair that always contrasts: black on white, or white on black. */
   --contrast-bg: #121212;
@@ -99,6 +101,8 @@ html[data-theme='dark'] {
   --miroir-soft: rgba(165, 198, 222, 0.13);
   --ruleta: #c9e5b0;
   --ruleta-soft: rgba(201, 229, 176, 0.13);
+  --customs: #f2d2a9;
+  --customs-soft: rgba(242, 210, 169, 0.13);
   --signature: #f3f3f0;
   --contrast-bg: #f3f3f0;
   --contrast-text: #121212;
