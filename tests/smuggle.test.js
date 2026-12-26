@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
     SMUGGLE,
     checkSubmission,
+    dealingPool,
     matchSmuggleWords,
     pickFiveWords,
     scoreGuesses,
@@ -109,6 +110,30 @@ describe('smuggle-rules: pickFiveWords, scoring, and 3-color segments', () => {
                 `${lang}: picked a prompt word: ${JSON.stringify(promptMatches)}`
             );
         }
+    });
+
+    it('deals from the whole pool: over two thousand days, as many different hands as the pool allows', () => {
+        // Forty rich words, so that each of the five slices holds eight — the width at which the deal, while it drew
+        // from the low bits of its generator, gave eight hands in 32,768.
+        const words = 'bramplet quivonade torbiscul fandelune morvacel pributox salvedra glimphore yevroskat dunavelle chortibax flunembar voprecid halswimek grendolup zimbarvel orquatine belmatrox curphenlad rivastole nuphragine dolwetsar kepolumba stravorend tylgumex vandsoric plubrennar ogilvastem quefhilor masdarbent hilvocrene trobelsapur fenquagord luswemba xarnoveld tephruscam bidrolume kwastefenn jorvipale umbrachet'.split(' ');
+        const piece = `${words.join(' ')}.`;
+        const pool = dealingPool(piece, '', 'en');
+        assert.equal(pool.length, 40, 'forty words to deal from');
+        const width = pool.length / SMUGGLE.wordCount;
+        /** @type {Map<string, number>} */
+        const hands = new Map();
+        for (let day = 1; day <= 2000; day++) {
+            const hand = pickFiveWords(piece, '', 'en', `2027-${String(day).padStart(4, '0')}:en`);
+            // One word out of each slice of the pool, in the order of the text.
+            assert.deepEqual(
+                hand.map((word) => Math.floor(pool.findIndex((one) => one.display === word) / width)),
+                [0, 1, 2, 3, 4]
+            );
+            hands.set(hand.join(' '), (hands.get(hand.join(' ')) ?? 0) + 1);
+        }
+        const most = Math.max(...hands.values());
+        assert.ok(hands.size >= 1500, `${hands.size} different hands in 2,000 days`);
+        assert.ok(most <= 20, `the most frequent hand came ${most} times in 2,000 days`);
     });
 
     it('filters hallucinated guesses, scores hits/decoys, and produces non-overlapping segments', () => {

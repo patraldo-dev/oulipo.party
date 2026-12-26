@@ -316,7 +316,8 @@ export function pickFiveWords(piece, promptText, lang, seedKey = '') {
         const start = Math.floor((slot * pool.length) / SMUGGLE.wordCount);
         const end = Math.max(start + 1, Math.floor(((slot + 1) * pool.length) / SMUGGLE.wordCount));
         h = (Math.imul(h, 1664525) + 1013904223) >>> 0;
-        let idx = start + (h % (end - start));
+        // The upper half of the state: its low bits turn in short cycles, and a slice whose width is a power of two would give as few deals as it has places.
+        let idx = start + ((h >>> 16) % (end - start));
         while (used.has(idx) && idx < pool.length) idx++;
         if (used.has(idx)) idx = pool.findIndex((_, i) => !used.has(i));
         used.add(idx);
