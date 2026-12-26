@@ -3429,6 +3429,25 @@ html[data-theme='dark'] .slip-hit {
   gap: 1rem;
   margin-bottom: 0.95rem;
 }
+/* The line of the letter's name, with Start at its right end while the sheet
+   waits: on the letter's line, so that nothing is looked for under the sheet.
+   It goes down a line only where the two cannot stand together. */
+.basta-banner-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 1rem;
+}
+.basta-start {
+  padding: 0.62rem 1.25rem;
+  font-size: 0.95rem;
+}
+/* The column of the name takes the rest of the line, so that Start stands at the right edge. */
+.basta-banner-text {
+  flex: 1;
+  min-width: 0;
+}
 .basta-tile {
   width: 3.4rem;
   height: 3.4rem;
@@ -3445,7 +3464,34 @@ html[data-theme='dark'] .slip-hit {
   flex: none;
   box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.12);
 }
+/* The letter waits behind a question mark until Start is pressed: a tile
+   waiting, and the letter that comes with the clock. */
+.basta-tile.hidden {
+  background: var(--surface);
+  color: var(--text-dim);
+  border: 1.5px dashed var(--border);
+  box-shadow: none;
+}
+.basta-tile.reveal > span {
+  animation: basta-reveal 260ms ease-out;
+}
+@keyframes basta-reveal {
+  from {
+    transform: scale(0.55);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .basta-tile.reveal > span {
+    animation: none;
+  }
+}
 .basta-banner-text h2 {
+
   margin: 0 0 0.2rem;
   font-family: var(--font-heading);
   font-size: clamp(1.18rem, 2.5vw, 1.4rem);
@@ -3753,6 +3799,14 @@ a.basta-variant:focus-visible {
     width: 2.9rem;
     height: 2.9rem;
     font-size: 1.65rem;
+  }
+  /* The name and Start stand closer, so that they share the line in every language. */
+  .basta-banner-top {
+    gap: 0.3rem 0.6rem;
+  }
+  .basta-start {
+    padding: 0.55rem 1rem;
+    font-size: 0.92rem;
   }
   /* The category stands over the answer, and the points keep the right edge. */
   .basta-line {

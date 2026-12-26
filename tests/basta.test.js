@@ -707,6 +707,21 @@ describe('basta: the day of Gulliver', () => {
         assert.match(round, /variant: data\.variant,/, 'the loader’s variant is not what the round keeps');
     });
 
+    it('keeps the letter behind a question mark until Start is pressed, with Start on the line of the letter', () => {
+        // No test draws a page; this reads the round, as the test before does.
+        const round = readFileSync(new URL('../src/lib/components/BastaRound.svelte', import.meta.url), 'utf8');
+        assert.match(round, /\{shown \? letter : '\?'\}/, 'the tile shows the letter before Start');
+        assert.match(round, /letter=\{shown \? letter : ''\}/, 'the sheet is given the letter before Start: its lines would say it');
+        assert.match(round, /letter: shown \? letter : '\?'/, "a variant's rule names the letter before Start");
+        const start = round.slice(round.indexOf('function start()'), round.indexOf('/** Send the closed sheet'));
+        assert.match(start, /shown = true;/, 'Start does not show the letter');
+        const again = round.slice(round.indexOf('async function playAgain()'), round.indexOf('/** Back from a round played again'));
+        assert.match(again, /shown = false;/, 'a round played again shows its new letter before Start');
+        const banner = round.slice(round.indexOf('<div class="basta-banner">'), round.indexOf('<BastaSheet'));
+        assert.match(banner, /class="btn-primary basta-start" onclick=\{start\}/, 'Start is not on the line of the letter');
+        assert.equal(round.split('$t(\'basta.start\')').length - 1, 1, 'Start stands in more than one place');
+    });
+
     it('refuses a variant that does not exist or is still to come, before anything is written', async () => {
         const db = new SqliteD1();
         const ai = fakeAi([]);

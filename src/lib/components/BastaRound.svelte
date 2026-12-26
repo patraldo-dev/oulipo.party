@@ -23,7 +23,11 @@
      round can ask for another («Jugar otra vez»): another letter, drawn for
      them, with a sheet of Gulliver's written for it. It is kept and scores
      nothing — the day's board, card and copied line count the first round
-     alone — and Gulliver sits at its table alone. -->
+     alone — and Gulliver sits at its table alone.
+
+     The letter waits behind a question mark until Start is pressed — since
+     2026-12-26, at the user's word, so that nobody thinks of words before the
+     clock runs — and Start stands on the line of the letter, to its right. -->
 <script>
     import { onMount, tick } from 'svelte';
     import { page } from '$app/state';
@@ -110,6 +114,8 @@
     /** The letter of the round on the page, and the one it may not hold: the day's, or one played again. */
     let letter = $state(initial.letter);
     let forbidden = $state(initial.forbidden);
+    /** True once the letter has been shown: it waits behind a question mark until Start is pressed, and stays shown for a sheet that comes back empty. */
+    let shown = $state(false);
     /** The letter a round here may not hold, as it is said: a capital. Empty where any letter may be held. */
     const HELD = $derived(forbidden.toUpperCase());
     /** True while another round is asked for: its letter is drawn and Gulliver writes a sheet for it. */
@@ -146,8 +152,8 @@
     /** The page's title: the game's name, and before it the variant's where there is one. */
     const title = $derived(classic ? $t('hub.basta_title') : `${$t(variant.name)} · ${$t('hub.basta_title')}`);
 
-    /** What the variant asks of every answer, with the day's letter in it. The classic says it in its lines and in its help. */
-    const ruleLine = $derived(classic ? '' : fill($t(`basta.rule_${keyOf(variant.id)}`), { letter, forbidden: HELD }));
+    /** What the variant asks of every answer, with the day's letter in it once it is shown and a question mark until then. The classic says it in its lines and in its help. */
+    const ruleLine = $derived(classic ? '' : fill($t(`basta.rule_${keyOf(variant.id)}`), { letter: shown ? letter : '?', forbidden: HELD }));
 
     /** Human-readable date for the quiet paper eyebrow. @param {string} iso */
     function formatDay(iso) {
@@ -182,6 +188,7 @@
         left = initial.seconds;
         deadline = Date.now() + initial.seconds * 1000;
         rangOut = false;
+        shown = true;
         stage = 'playing';
         window.clearInterval(ticker);
         ticker = window.setInterval(readClock, 200);
@@ -272,6 +279,7 @@
             again = /** @type {BastaReplayRound} */ (payload);
             letter = payload.letter;
             forbidden = String(payload.forbidden ?? '');
+            shown = false;
             entry = null;
             taken = 0;
             left = Number(payload.seconds) || initial.seconds;
@@ -473,14 +481,20 @@
                 <p class="basta-rule-line basta-again">{fill($t('basta.again_line'), { n: again.replay })}</p>
             {/if}
             <div class="basta-banner">
-                <span class="basta-tile" aria-hidden="true"><span>{letter}</span></span>
+                <span class="basta-tile" class:hidden={!shown} class:reveal={shown} aria-hidden="true"><span>{shown ? letter : '?'}</span></span>
                 <div class="basta-banner-text">
-                    {#if stage === 'playing' && ruleLine}
-                        <!-- While the clock runs, the rule stands where the letter's name was: the tile says the letter. -->
-                        <h2 class="basta-rule-title">{ruleLine}</h2>
-                    {:else}
-                        <h2>{again ? $t('basta.room_letter_label') : $t('basta.letter_label')}</h2>
-                    {/if}
+                    <div class="basta-banner-top">
+                        {#if stage === 'playing' && ruleLine}
+                            <!-- While the clock runs, the rule stands where the letter's name was: the tile says the letter. -->
+                            <h2 class="basta-rule-title">{ruleLine}</h2>
+                        {:else}
+                            <h2>{again ? $t('basta.room_letter_label') : $t('basta.letter_label')}</h2>
+                        {/if}
+                        {#if stage === 'ready'}
+                            <!-- Start stands on the line of the letter, to its right: the letter is shown when it is pressed, and the clock runs from then. -->
+                            <button type="button" class="btn-primary basta-start" onclick={start}>{$t('basta.start')}</button>
+                        {/if}
+                    </div>
                     {#if stage === 'playing'}
                         <p class="basta-clock" class:low={left <= 10} role="timer" aria-live="off">
                             {fill($t(left === 1 ? 'basta.clock_label_one' : 'basta.clock_label'), { n: left })}
@@ -496,11 +510,9 @@
                 </div>
             </div>
 
-            <BastaSheet bind:this={sheet} {variant} {letter} {forbidden} disabled={stage !== 'playing'} onclose={close} />
+            <BastaSheet bind:this={sheet} {variant} letter={shown ? letter : ''} {forbidden} disabled={stage !== 'playing'} onclose={close} />
 
-            {#if stage === 'ready'}
-                <button type="button" class="btn-primary" onclick={start}>{$t('basta.start')}</button>
-            {:else if stage === 'closed'}
+            {#if stage === 'closed'}
                 <button type="button" class="btn-primary" onclick={retry}>{$t('basta.try_again')}</button>
             {:else if stage === 'judging'}
                 <p class="basta-waiting" aria-live="polite">{$t('basta.judging')}</p>
