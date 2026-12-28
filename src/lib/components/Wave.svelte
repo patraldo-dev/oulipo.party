@@ -14,12 +14,15 @@
     let timer;
 
     onMount(() => {
+        /** The frame the wave is drawn again on, to be let go with the page. @type {number} */
+        let frame = 0;
         /** Once more, from the top. */
         const go = () => {
             clearTimeout(timer);
+            cancelAnimationFrame(frame);
             playing = false;
             // Drawn again on the next frame, so that the wave starts over.
-            requestAnimationFrame(() => {
+            frame = requestAnimationFrame(() => {
                 playing = true;
                 timer = setTimeout(() => (playing = false), DOWN_MS + 100);
             });
@@ -27,6 +30,7 @@
         window.addEventListener(WAVE, go);
         return () => {
             window.removeEventListener(WAVE, go);
+            cancelAnimationFrame(frame);
             clearTimeout(timer);
         };
     });

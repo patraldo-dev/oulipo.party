@@ -165,6 +165,11 @@ function strike(list) {
             loud.connect(audio.destination);
             osc.start(start);
             osc.stop(start + seconds + 0.03);
+            // The nodes leave the page's sound once their tone is done.
+            osc.onended = () => {
+                osc.disconnect();
+                loud.disconnect();
+            };
         }
         return true;
     } catch {

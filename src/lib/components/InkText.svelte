@@ -48,6 +48,12 @@
         return { groups, total: offset };
     });
 
+    // A new text counts its marks from the start again.
+    $effect(() => {
+        void text;
+        settled = 0;
+    });
+
     // Cap the total stagger so even a 240-character two-sentence stimulus
     // settles cleanly in ~1.8 seconds rather than dragging across the page.
     const effectiveStep = $derived(
@@ -57,8 +63,10 @@
     onMount(() => {
         /** @type {number | undefined} */
         let timer;
+        /** @type {number} */
+        let raf2 = 0;
         const raf1 = requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
+            raf2 = requestAnimationFrame(() => {
                 timer = window.setTimeout(() => {
                     go = true;
                 }, delay);
@@ -66,6 +74,7 @@
         });
         return () => {
             cancelAnimationFrame(raf1);
+            cancelAnimationFrame(raf2);
             if (timer !== undefined) window.clearTimeout(timer);
         };
     });

@@ -7,6 +7,7 @@
      is all that happens here; the game's own button, passed in below, is
      what sends them. -->
 <script>
+    import { untrack } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import { tierFor } from '#lib/oulipo/engine.js';
@@ -73,12 +74,16 @@
         }
     });
 
-    // A new pattern keeps the standing count and re-walks it:
-    // the same number of words, spread the new way.
+    // A new pattern keeps the standing count and re-walks it — the same
+    // number of words, spread the new way. Only a new pattern does: the
+    // slider and the chips choose words of the player's own, and a chip
+    // tapped, or a word gone from the piece, is not to bring the walk's
+    // back in their place.
     $effect(() => {
-        if (target > 0) {
-            chosen = walked.slice(0, target).map((type) => type.key);
-        }
+        const by = pattern;
+        untrack(() => {
+            if (target > 0) chosen = patternPick(sendable, by).slice(0, target).map((type) => type.key);
+        });
     });
 
     /** The slider takes the first `count` words of the walk. @param {number} count */

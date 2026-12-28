@@ -110,9 +110,11 @@
     async function sendReport(event) {
         event.preventDefault();
         if (sending || !note.trim()) return;
+        // What goes is what stood in the box when it was sent: a note begun meanwhile is not taken with it.
+        const sent = note;
         sending = true;
         try {
-            if (await reportOther(note)) note = '';
+            if (await reportOther(sent) && note === sent) note = '';
         } finally {
             sending = false;
         }

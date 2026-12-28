@@ -131,6 +131,8 @@
         fileNotice = '';
         try {
             const whole = await readPieceFile(file);
+            // The clock may have taken the box while the file was read.
+            if (clockHeld) return;
             // A file fills the box, up to what the box holds. What goes into
             // the game is decided from the box, never from the file.
             const { text, cut } = fitForBox(whole);

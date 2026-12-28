@@ -5,9 +5,10 @@
      lights while they speak. Silencing and leaving are by hand, always. A
      page hidden half a minute leaves the voice and comes back when it is
      shown again; a page that leaves the room, or is taken out of it, loses
-     the voice, for this goes with the room. The page asks after who is in
-     the voice every few seconds, which is also what keeps it counted as
-     there. The voice itself is kept nowhere. -->
+     the voice, for this goes with the room; and a page that goes while the
+     voice is being made gives it up before anything is kept. The page asks
+     after who is in the voice every few seconds, which is also what keeps
+     it counted as there. The voice itself is kept nowhere. -->
 <script>
     import { onMount } from 'svelte';
     import { fill, t } from '#lib/i18n/index.js';
@@ -191,8 +192,18 @@
                     if (out()) return true;
                     if (payload.offer) {
                         for (const one of payload.tracks ?? []) arriving.set(String(one.mid), String(one.key));
-                        receiving ??= { pc: hearer(servers, onTrack) };
-                        const answer = await answerOf(receiving.pc, payload.offer);
+                        if (!receiving) {
+                            const made = hearer(servers, onTrack);
+                            receiving = { pc: made };
+                            // The hearing: lost, it is made anew — this connection, and every one made after it.
+                            made.addEventListener('connectionstatechange', () => {
+                                if (made.connectionState === 'failed' && mine === serial) void hearAnew().then(() => hearOthers(mine));
+                            });
+                        }
+                        const heard = receiving.pc;
+                        const answer = await answerOf(heard, payload.offer);
+                        // The page may have left, or the hearing been made anew, while the answer was made: this connection is closed already, and its answer goes nowhere.
+                        if (out() || receiving?.pc !== heard) return true;
                         const taken = await post('/api/room/voice/answer', { code, sdp: answer.sdp });
                         if (!taken.ok) throw taken.payload?.error ?? 'voice_failed';
                     }
@@ -257,6 +268,7 @@
             servers = payload.iceServers ?? [];
             if (want === 'speak') {
                 stream = await microphone();
+                if (over()) throw 'left';
                 made = await speaker(servers, stream.getAudioTracks()[0]);
                 const joinedIn = await post('/api/room/voice/join', { code, sdp: made.offer.sdp, mid: made.mid });
                 if (!joinedIn.ok) throw joinedIn.payload?.error ?? 'voice_failed';
@@ -292,12 +304,6 @@
                         void leave(true);
                     }
                 );
-            }
-            if (receiving) {
-                // The hearing: lost, it is made anew.
-                receiving.pc.addEventListener('connectionstatechange', () => {
-                    if (receiving?.pc.connectionState === 'failed' && mine === serial) void hearAnew().then(() => hearOthers(mine));
-                });
             }
         } catch (error) {
             made?.pc.close();
@@ -414,9 +420,16 @@
             window.clearTimeout(hiddenTimer);
             document.removeEventListener('visibilitychange', visibility);
             window.removeEventListener('pagehide', pageLeaving);
-            const was = mode;
-            letGo();
-            if (was !== 'none') void tell();
+            // As when the page goes away (pageLeaving): what is held is let
+            // go, the last word goes with it, and a try still in flight gives
+            // up before it makes anything. This page of the room is gone for
+            // good: nothing of the voice is shown or begun again, and the
+            // sound of the page is let go with it.
+            pageLeaving();
+            shown = false;
+            busy = false;
+            audio?.close().catch(() => {});
+            audio = null;
         };
     });
 </script>

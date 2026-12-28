@@ -29,6 +29,8 @@
     let notice = $state('');
     /** True once the room has said this player is not in it. */
     let gone = $state(false);
+    /** False once the chat is off the page: what an asking brings back after that is not news. */
+    let alive = true;
     /** Whether a line of somebody else may be reported: only on a Worker that holds the address reports go to. */
     const tell = $derived(reportable());
     /** The panel's lines, to keep the newest in view. @type {HTMLElement | null} */
@@ -88,6 +90,7 @@
         asking = true;
         const { ok, payload } = await post('/api/room/chat/since', { code, after: last });
         asking = false;
+        if (!alive) return;
         if (!ok) {
             // No longer in the room, or no room: the chat has nothing for this page.
             if (payload?.error === 'not_a_member' || payload?.error === 'no_room') gone = true;
@@ -154,6 +157,7 @@
         };
         document.addEventListener('visibilitychange', shown);
         return () => {
+            alive = false;
             window.clearInterval(timer);
             document.removeEventListener('visibilitychange', shown);
             document.documentElement.classList.remove('chat-open');
