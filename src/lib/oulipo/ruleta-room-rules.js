@@ -9,8 +9,12 @@
 // everything the player had earned in the round. Saying the phrase ends the
 // round with a bonus for whoever said it, naming the secret restriction with a
 // greater one; a wrong naming passes the turn. A turn passes by itself when
-// its minute is spent. The points are counted from a round's moves whenever
-// they are read. Checked entirely in code; nothing here asks a model.
+// its minute is spent. A move by a player's hand that passes the turn — a
+// letter in vain, a phrase or a rule that was not it — stands first as a
+// verdict the whole table reads: the next turn's minute begins only once that
+// pause is over, and nothing moves while it stands. The points are counted
+// from a round's moves whenever they are read. Checked entirely in code;
+// nothing here asks a model.
 /** @typedef {import('./types.js').Lang} Lang */
 /** @typedef {import('./types.js').Row} Row */
 
@@ -30,6 +34,10 @@ export const ROOM = Object.freeze({
     values: Object.freeze({ vowel: 10, consonant: 10, common: 20, oulipo: 30, noe: 20, free: 10, double: 20, hint: 0 }),
     /** How long a turn may wait before it passes by itself. */
     turnSeconds: 60,
+    /** How long a move by a player's hand that passes the turn — a letter asked for in vain, a phrase or a rule that was not it — stands as read by the whole table before the next turn's minute begins. */
+    verdictMs: 5000,
+    /** How much of a phrase said is kept on the trail, for the table to read what was said. */
+    saidChars: 80,
     /** How long a player's page must have been quiet for their turn to pass at once: a page that is open asks at least every half a minute. */
     goneSeconds: 40,
     /** How recently a page must have asked for its player to count as at the table, when a round is to be opened. */
@@ -145,6 +153,20 @@ export const isGone = (seenAt, now) => secondsSince(seenAt, now) >= ROOM.goneSec
 
 /** The seconds a turn has left, for a page to count down. @param {unknown} turnAt @param {number} now */
 export const secondsLeft = (turnAt, now) => Math.max(0, Math.ceil(ROOM.turnSeconds - secondsSince(turnAt, now)));
+
+/** The moment the next turn begins after a move passed it: the verdict's pause from now. @param {number} now */
+export const heldUntil = (now) => new Date(now + ROOM.verdictMs).toISOString();
+
+/** Is a verdict standing: the turn it passed to has not begun, and nothing moves. @param {unknown} turnAt @param {number} now */
+export const verdictStands = (turnAt, now) => (momentOf(turnAt) ?? 0) > now;
+
+/** The seconds before a turn begins while a verdict stands; 0 once it has begun, and for every turn under way. @param {unknown} turnAt @param {number} now */
+export const heldSeconds = (turnAt, now) => Math.max(0, Math.ceil(((momentOf(turnAt) ?? 0) - now) / 1000));
+
+/** What of a phrase said is kept on the trail: its words as one line, and never more than the table need read. @param {unknown} said */
+export function saidKept(said) {
+    return typeof said === 'string' ? said.trim().replace(/\s+/g, ' ').slice(0, ROOM.saidChars) : '';
+}
 
 /**
  * Whether a turn must pass now: its minute is spent, or its player's page has

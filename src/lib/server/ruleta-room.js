@@ -24,7 +24,7 @@
 /** @typedef {import('./word-tables.js').Assets} Assets */
 
 import { ROOM_POOL, isKind, isLetter, isParam, judgeSecret, kindOf, letterAllowed, letterIn, masked, phraseWords } from '#lib/oulipo/ruleta-rules.js';
-import { HOW, ROOM, after, isComplete, isGone, pointsForLetter, saidRight, scoresOf, secondsLeft, secondsSince, sliceFor, starterOf, turnIsLate, turnIsSpent } from '#lib/oulipo/ruleta-room-rules.js';
+import { HOW, ROOM, after, heldSeconds, heldUntil, isComplete, isGone, momentOf, pointsForLetter, saidKept, saidRight, scoresOf, secondsLeft, secondsSince, sliceFor, starterOf, turnIsLate, turnIsSpent, verdictStands } from '#lib/oulipo/ruleta-room-rules.js';
 import { SNEAK } from '#lib/oulipo/sneak-rules.js';
 import { guestLabel } from './guest.js';
 import { DuelError } from './oulipo-duel.js';
@@ -166,6 +166,8 @@ async function playing(db, { userId, code, roundId, day }) {
     if (!round || round.room_id !== room.id) throw new DuelError(404, 'no_round');
     round = await settle(db, round, room, day);
     if (phaseOf(round) === 'done') throw new DuelError(409, 'round_over');
+    // A verdict stands after a move by a hand that passed the turn: the table reads it, and nothing moves until the next turn begins.
+    if (verdictStands(round.turn_at, Date.now())) throw new DuelError(409, 'verdict_standing');
     return { room, round };
 }
 
@@ -264,15 +266,17 @@ async function viewOf(db, room, userId, day, known) {
                       ok: Boolean(one.ok),
                       weaker: Boolean(one.weaker),
                       phrase: Boolean(one.phrase),
-                      why: String(one.why ?? '')
+                      why: String(one.why ?? ''),
+                      // What was said when the phrase was said, as the table may read it; empty for every other move.
+                      said: String(one.type) === 'guess' && Boolean(one.phrase) ? saidKept(one.why) : ''
                   })),
                   slice: underWay ? String(round.slice ?? '') : '',
-                  turn: holder ? { userId: holder.userId, name: holder.name, mine: holder.userId === userId, left: secondsLeft(round.turn_at, now) } : null,
+                  turn: holder ? { userId: holder.userId, name: holder.name, mine: holder.userId === userId, left: secondsLeft(round.turn_at, now), holds: heldSeconds(round.turn_at, now) } : null,
                   turnNo: Number(round.turn_no ?? 1),
                   // The hint names the kind of the secret, and only to whoever took it.
                   hint: underWay && moves.some((one) => one.type === 'hint' && String(one.user_id) === userId) ? kindOf(String(round.kind)).hint : '',
                   scores,
-                  end: over && ending ? { how: /** @type {'rule' | 'phrase' | 'complete' | 'closed'} */ (String(ending.why || round.how || HOW.closed)), by: name(ending.user_id), mine: mine(ending) } : over ? { how: HOW.closed, by: '', mine: false } : null,
+                  end: over && ending ? { how: /** @type {'rule' | 'phrase' | 'complete' | 'closed'} */ (String(ending.why || round.how || HOW.closed)), by: name(ending.user_id), mine: mine(ending), at: momentOf(round.ended_at) } : over ? { how: HOW.closed, by: '', mine: false, at: momentOf(round.ended_at) } : null,
                   secret: over ? { kind: String(round.kind), param: String(round.param ?? '') } : null
               }
             : null,
@@ -514,12 +518,12 @@ export async function askLetter(db, { userId, code, roundId, letter, day = today
     const complete = found && isComplete(phrase, [...asked, one]);
     let moved;
     if (complete) {
-        moved = await db.prepare("UPDATE ruleta_room_rounds SET slice = '', phase = 'done', how = 'complete', winner = ?, ended_at = datetime('now') WHERE id = ? AND phase = 'playing' AND turn_user = ? AND slice = ?").bind(userId, id, userId, slice).run();
+        moved = await db.prepare("UPDATE ruleta_room_rounds SET slice = '', phase = 'done', how = 'complete', winner = ?, ended_at = ? WHERE id = ? AND phase = 'playing' AND turn_user = ? AND slice = ?").bind(userId, now, id, userId, slice).run();
     } else if (found) {
         moved = await db.prepare("UPDATE ruleta_room_rounds SET slice = '', turn_at = ? WHERE id = ? AND phase = 'playing' AND turn_user = ? AND slice = ?").bind(now, id, userId, slice).run();
     } else {
         const next = after((await seatsOf(db, String(room.id), locale)).map((one) => one.userId), userId);
-        moved = await db.prepare("UPDATE ruleta_room_rounds SET slice = '', turn_user = ?, turn_at = ?, turn_no = turn_no + 1 WHERE id = ? AND phase = 'playing' AND turn_user = ? AND slice = ?").bind(next, now, id, userId, slice).run();
+        moved = await db.prepare("UPDATE ruleta_room_rounds SET slice = '', turn_user = ?, turn_at = ?, turn_no = turn_no + 1 WHERE id = ? AND phase = 'playing' AND turn_user = ? AND slice = ?").bind(next, heldUntil(Date.now()), id, userId, slice).run();
     }
     if (Number(moved.meta?.changes) !== 1) throw new DuelError(409, 'not_your_turn');
     await db.prepare("INSERT INTO ruleta_room_moves (round_id, user_id, type, letter, found, slice, points) VALUES (?, ?, 'letter', ?, ?, ?, ?)").bind(id, userId, one, found ? 1 : 0, slice, points).run();
@@ -531,7 +535,9 @@ export async function askLetter(db, { userId, code, roundId, letter, day = today
  * Say the phrase or name the secret restriction, each on the player's own
  * turn. The phrase said ends the round; the secret named ends it with more;
  * another secret of the lists the phrase keeps as well is a lesser truth, and
- * a wrong naming: both pass the turn, and a slice that waited is dropped.
+ * a wrong naming: both pass the turn, and a slice that waited is dropped —
+ * and both stand first as a verdict the table reads, the next turn beginning
+ * after the pause.
  * No model is asked.
  * @param {Db} db
  * @param {{ userId: string, code: unknown, roundId: unknown, phrase?: unknown, kind?: unknown, param?: unknown, day?: string }} move
@@ -560,14 +566,15 @@ export async function nameInRound(db, { userId, code, roundId, phrase, kind, par
     const now = new Date().toISOString();
     let moved;
     if (verdict === 'right') {
-        moved = await db.prepare("UPDATE ruleta_room_rounds SET slice = '', phase = 'done', how = ?, winner = ?, ended_at = datetime('now') WHERE id = ? AND phase = 'playing' AND turn_user = ? AND slice = ?").bind(said ? HOW.phrase : HOW.rule, userId, id, userId, slice).run();
+        moved = await db.prepare("UPDATE ruleta_room_rounds SET slice = '', phase = 'done', how = ?, winner = ?, ended_at = ? WHERE id = ? AND phase = 'playing' AND turn_user = ? AND slice = ?").bind(said ? HOW.phrase : HOW.rule, userId, now, id, userId, slice).run();
     } else {
         const next = after((await seatsOf(db, String(room.id), locale)).map((one) => one.userId), userId);
-        moved = await db.prepare("UPDATE ruleta_room_rounds SET slice = '', turn_user = ?, turn_at = ?, turn_no = turn_no + 1 WHERE id = ? AND phase = 'playing' AND turn_user = ? AND slice = ?").bind(next, now, id, userId, slice).run();
+        moved = await db.prepare("UPDATE ruleta_room_rounds SET slice = '', turn_user = ?, turn_at = ?, turn_no = turn_no + 1 WHERE id = ? AND phase = 'playing' AND turn_user = ? AND slice = ?").bind(next, heldUntil(Date.now()), id, userId, slice).run();
     }
     if (Number(moved.meta?.changes) !== 1) throw new DuelError(409, 'not_your_turn');
-    // What was named stays on the trail as `kind:param`, so that every page may set it aside as tried.
-    await db.prepare("INSERT INTO ruleta_room_moves (round_id, user_id, type, ok, weaker, phrase, why) VALUES (?, ?, 'guess', ?, ?, ?, ?)").bind(id, userId, verdict === 'right' ? 1 : 0, weaker ? 1 : 0, said ? 1 : 0, said ? '' : `${named}:${String(param ?? '').toLowerCase()}`).run();
+    // What was named stays on the trail as `kind:param`, so that every page may set it aside as tried;
+    // what was said stays as it was said, that the table may read it.
+    await db.prepare("INSERT INTO ruleta_room_moves (round_id, user_id, type, ok, weaker, phrase, why) VALUES (?, ?, 'guess', ?, ?, ?, ?)").bind(id, userId, verdict === 'right' ? 1 : 0, weaker ? 1 : 0, said ? 1 : 0, said ? saidKept(phrase) : `${named}:${String(param ?? '').toLowerCase()}`).run();
     if (verdict === 'right') await db.prepare("INSERT INTO ruleta_room_moves (round_id, user_id, type, phrase, why) VALUES (?, ?, 'end', ?, ?)").bind(id, userId, said ? 1 : 0, said ? HOW.phrase : HOW.rule).run();
     return { view: await viewOf(db, room, userId, day, await roundById(db, id)), verdict };
 }

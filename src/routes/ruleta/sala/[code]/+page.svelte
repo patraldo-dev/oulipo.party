@@ -22,7 +22,10 @@
     import RoomMembers from '#lib/components/RoomMembers.svelte';
     import RuletaTiles from '#lib/components/RuletaTiles.svelte';
     import RuletaWheel from '#lib/components/RuletaWheel.svelte';
-    import { KINDS, SLICES, allowedLetters, isParam, isSlice, kindOf, parametersOf, sliceOf } from '#lib/oulipo/ruleta-rules.js';
+    import RuletaGuess from '#lib/components/RuletaGuess.svelte';
+    import { resultCame } from '#lib/announce.js';
+    import { SLICES, allowedLetters, isSlice, kindOf, sliceOf } from '#lib/oulipo/ruleta-rules.js';
+    import { REVEAL, revealAt, revealDings, revealPlan } from '#lib/oulipo/ruleta-reveal.js';
     import { ROOM, bonusOf, valueOf } from '#lib/oulipo/ruleta-room-rules.js';
     import { SNEAK } from '#lib/oulipo/sneak-rules.js';
     import { SPIN_MS, angleOf, angleTo, colourOf, turnTo } from '#lib/oulipo/ruleta-wheel.js';
@@ -87,6 +90,7 @@
         bad_letter: 'ruleta.not_allowed',
         letter_again: 'ruleta.room_asked_again',
         bad_guess: 'duel.error',
+        verdict_standing: 'ruleta.room_verdict_standing',
         no_phrase: 'ruleta.writing_failed',
         no_engine: 'ruleta.writing_failed',
         day_failed: 'ruleta.writing_failed'
@@ -126,11 +130,15 @@
     /** The player a message names, and the code it names. */
     let who = $state('');
     let copied = $state('');
-    /** The naming of the secret: the kind chosen and its parameter. */
-    let kind = $state(/** @type {string} */ (KINDS[0].id));
-    let param = $state(parametersOf(KINDS[0].id, startLang)[0] ?? '');
-    /** The phrase as it is typed. */
-    let phrase = $state('');
+    /** Where the reveal of a round's end stands while it is played: 0 the guess standing, 1 the cards turning, 2 the secret landed, 3 the rest; 3 before any, and once whole. */
+    let act = $state(3);
+    /** How long the guess stands before the first card turns, as this page found the round; `revealSkip` is how much of the reveal is over already. */
+    let revealHold = $state(/** @type {number} */ (REVEAL.holdMs));
+    let revealSkip = $state(0);
+    /** The reveal’s timers, to be let go with the page. @type {number[]} */
+    let revealTimers = [];
+    /** Whether a verdict stood when the room was last taken: a turn held by one is said to be this player’s once it is over. */
+    let heldShown = $state(false);
     let pollTimer = $state(/** @type {number | undefined} */ (undefined));
     /** True while the room is being asked about, so that asks do not pile up. */
     let asking = false;
@@ -161,19 +169,33 @@
     const askedOf = $derived(new Map((round?.asked ?? []).map((one) => [one.letter, one.found])));
     /** What was named already and was not the secret, as `kind:param`. */
     const tried = $derived(new Set((round?.trail ?? []).filter((one) => one.type === 'guess' && !one.phrase && one.why && !one.ok).map((one) => one.why)));
-    /** The parameters the kind chosen may be named with. */
-    const params = $derived(parametersOf(kind, roomLang));
-    const paramReady = $derived(isParam(kind, param, roomLang) && !tried.has(`${kind}:${String(param).toLowerCase()}`));
     /** The longest word of the phrase on the page: the cards are sized to it. */
     const longest = $derived(Math.max(1, ...(round?.words ?? []).map((one) => one.length)));
     /** The letter the last move brought to light, whose cards turn one after another; '' when it was none. */
     const fresh = $derived(round?.trail?.at(-1)?.type === 'letter' ? String(round.trail.at(-1)?.letter ?? '') : '');
     /** The round is under way, and nothing is being asked of the server, and the wheel is at rest. */
     const quiet = $derived(underWay && !busy && !spinning);
-    const maySpin = $derived(quiet && myTurn && waiting === '');
-    const mayName = $derived(quiet && myTurn && waiting === '');
+    /** A verdict stands on the table: a move by a hand passed the turn, and the next turn has not begun. Nothing moves while it stands. */
+    const held = $derived(underWay && (round?.turn?.holds ?? 0) > 0);
+    const maySpin = $derived(quiet && myTurn && !held && waiting === '');
+    const mayName = $derived(quiet && myTurn && !held);
+    /** The move whose verdict stands; null when none does. */
+    const standing = $derived(held ? (round?.trail?.at(-1) ?? null) : null);
+    /** It is a move by a hand that passed the turn: a letter asked for in vain, a phrase or a rule that was not it. */
+    const standingPass = $derived(Boolean(standing && ((standing.type === 'letter' && !standing.found) || (standing.type === 'guess' && !standing.ok))));
+    /** What stands over the guessing panel: whose guesses they are, or an invitation. */
+    const guessLead = $derived.by(() => {
+        if (held) return $t('ruleta.room_guess_standing');
+        if (!myTurn || !round?.turn) return fill($t('ruleta.room_guess_other'), { name: round?.turn?.name ?? '' });
+        const last = round.trail.at(-1);
+        if (last && !last.mine && ((last.type === 'letter' && !last.found) || (last.type === 'guess' && !last.ok))) return fill($t('ruleta.room_guess_after_miss'), { name: last.by });
+        return $t('ruleta.room_guess_mine');
+    });
+    /** The verdict says whose turn comes next. */
+    const verdictNext = $derived(fill($t('ruleta.verdict_next'), { name: round?.turn?.name ?? '' }));
     /** The seconds the turn has left, counted here between two asks, and as a clock reads them. */
-    const turnLeft = $derived(Math.max(0, Math.round((round?.turn?.left ?? 0) - (tock - (view?.now ?? tock)) / 1000)));
+    /** While a verdict holds the next turn its minute has not begun: the clock stands still. */
+    const turnLeft = $derived(held ? (round?.turn?.left ?? 0) : Math.max(0, Math.round((round?.turn?.left ?? 0) - (tock - (view?.now ?? tock)) / 1000)));
     const clock = $derived(`${Math.floor(turnLeft / 60)}:${String(turnLeft % 60).padStart(2, '0')}`);
     /** What the trail shows: the round's last moves, the newest first, and never a naming that was right (its ending says it). */
     const trail = $derived([...(round?.trail ?? [])].reverse().filter((one) => !(one.type === 'guess' && one.ok)));
@@ -238,13 +260,12 @@
     function take(payload) {
         const id = String(payload?.round?.id ?? '');
         const status = /** @type {Phase} */ (payload?.status ?? 'idle');
-        const before = { id: roundShown, phase: phaseShown, turn: turnShown };
+        const before = { id: roundShown, phase: phaseShown, turn: turnShown, held: heldShown };
         if (id !== before.id) {
             roundShown = id;
             notice = '';
-            phrase = '';
             came = false;
-            pickKind(KINDS[0].id);
+            act = 3;
         }
         view = /** @type {RuletaRoomView} */ (payload);
         phaseShown = status;
@@ -264,11 +285,14 @@
         if (id && id !== before.id && status === 'playing' && !first) toast(fill($t('ruleta.room_opened_toast'), { no: payload?.round?.no }));
         if (id && id === before.id && status !== before.phase && before.phase === 'playing' && !first) came = true;
         if (id && id === before.id && status !== before.phase && before.phase === 'playing' && !first && !byMyHand) toast($t('ruleta.room_ended_toast'));
-        // That it is my turn is said, whoever passed it to me.
+        // That it is my turn is said, whoever passed it to me — and once a verdict that held it is over.
         const holder = String(payload?.round?.turn?.userId ?? '');
-        if (status === 'playing' && payload?.round?.turn?.mine && holder !== before.turn && !first) toast($t('ruleta.room_your_turn_toast'));
+        const stands = (payload?.round?.turn?.holds ?? 0) > 0;
+        if (status === 'playing' && payload?.round?.turn?.mine && !stands && !first && (holder !== before.turn || before.held)) toast($t('ruleta.room_your_turn_toast'));
         turnShown = holder;
+        heldShown = stands;
         spokeFor(/** @type {RuletaRoomView} */ (payload), first);
+        playReveal(/** @type {RuletaRoomView} */ (payload));
         return /** @type {RuletaRoomView} */ (payload);
     }
 
@@ -287,7 +311,11 @@
         const before = markShown;
         markShown = mark;
         if (first || !last || mark === before || room.status !== 'playing') return;
-        if (last.type !== 'letter' || !last.found) return;
+        if (last.type !== 'letter' || !last.found) {
+            // A move by a hand that passed the turn stands as a verdict on every page; the others at the table hear of it.
+            if (!last.mine && (last.type === 'letter' || last.type === 'guess')) toast(trailText(last), 'bad');
+            return;
+        }
         // A ding for each place the letter has, as each of its cards turns over — as in the day's round; one at the least, and ten at the most.
         const places = (room.round?.words ?? []).join('').toLowerCase().split(String(last.letter).toLowerCase()).length - 1;
         for (let at = 0; at < Math.min(Math.max(places, 1), 10); at++) window.setTimeout(() => ring('hit'), 320 + at * 110);
@@ -474,7 +502,8 @@
                 noticeIsNews = true;
             } else if (mine?.type === 'letter' && payload?.round?.phase !== 'done') {
                 noticePoints = Number(mine.points ?? 0);
-                notice = mine.found ? (noticePoints ? 'ruleta.room_notice_found' : 'ruleta.room_notice_kept') : mine.slice === 'double' ? 'ruleta.room_notice_lost' : 'ruleta.key_absent';
+                // A letter in vain is not said here: it stands as a verdict before the whole table (the banner of the stage).
+                notice = mine.found ? (noticePoints ? 'ruleta.room_notice_found' : 'ruleta.room_notice_kept') : '';
                 noticeIsNews = Boolean(mine.found);
             }
         } else {
@@ -483,68 +512,131 @@
         askAgain();
     }
 
-    /** The first parameter of a kind that was not tried already in this round. @param {string} which */
-    function firstFree(which) {
-        const list = parametersOf(which, roomLang);
-        return list.find((one) => !tried.has(`${which}:${one.toLowerCase()}`)) ?? list[0] ?? '';
-    }
-
-    /** Choose the kind of the secret to name; its first parameter comes with it. @param {string} which */
-    function pickKind(which) {
-        kind = which;
-        param = firstFree(which);
-    }
-
-    /** Say the phrase. */
-    async function sayIt() {
-        if (!mayName || phrase.trim() === '') return;
-        notice = '';
+    /**
+     * Say the phrase. The right one ends the round, and the reveal begins; a wrong one
+     * passes the turn, and stands as a verdict on every page: the room as it comes back says it.
+     * @param {string} said
+     */
+    async function sayIt(said) {
+        if (!mayName || said.trim() === '') return;
         busy = 'say';
-        const { ok, payload } = await call('guess', { code: CODE, roundId: round?.id, phrase });
+        const { ok, payload } = await call('guess', { code: CODE, roundId: round?.id, phrase: said });
         busy = '';
-        if (ok && payload?.code) {
-            const ended = Boolean(payload?.round?.end?.mine);
-            take(payload);
-            // A phrase that was not it passes the turn; the room as it now stands says whose it is.
-            if (!ended) notice = 'ruleta.wrong_phrase';
-        } else {
-            await refused(String(payload?.error ?? ''));
-        }
+        if (ok && payload?.code) take(payload);
+        else await refused(String(payload?.error ?? ''));
         askAgain();
     }
 
-    /** Name the secret: the round ends on the secret; another truth of the phrase passes the turn. */
-    async function nameIt() {
-        if (!mayName || !paramReady) return;
-        notice = '';
+    /**
+     * Name the secret. The right one ends the round, and the reveal begins; a wrong one,
+     * or a lesser truth, passes the turn and stands as a verdict on every page.
+     * @param {string} which The kind of the secret
+     * @param {string} with_ Its letter or its word
+     */
+    async function nameIt(which, with_) {
+        if (!mayName) return;
         busy = 'say';
-        const { ok, payload } = await call('guess', { code: CODE, roundId: round?.id, kind, param });
+        const { ok, payload } = await call('guess', { code: CODE, roundId: round?.id, kind: which, param: with_ });
         busy = '';
-        if (ok && payload?.code) {
-            const ended = Boolean(payload?.round?.end?.mine);
-            take(payload);
-            if (!ended) {
-                notice = payload?.verdict === 'weaker' ? 'ruleta.weaker' : 'ruleta.wrong_kind';
-                // What was named and was not the secret is set aside, and the next one comes forward.
-                param = firstFree(kind);
-            }
-        } else {
-            await refused(String(payload?.error ?? ''));
-        }
+        if (ok && payload?.code) take(payload);
+        else await refused(String(payload?.error ?? ''));
         askAgain();
     }
 
-    /** The phrase said from its form. @param {SubmitEvent} event */
-    function submitPhrase(event) {
-        event.preventDefault();
-        return sayIt();
+    /** What the one who made the move did, in a word. @param {Move} one */
+    function verdictWho(one) {
+        if (one.type === 'letter') return fill($t('ruleta.verdict_asked'), { name: one.by });
+        return fill($t(one.phrase ? 'ruleta.verdict_said' : 'ruleta.verdict_named'), { name: one.by });
     }
 
-    /** The secret named from its form. @param {SubmitEvent} event */
-    function submitName(event) {
-        event.preventDefault();
-        return nameIt();
+    /** What they asked for, said or named. @param {Move} one */
+    function verdictWhat(one) {
+        if (one.type === 'letter') return fill($t('ruleta.the_letter'), { letter: one.letter.toUpperCase() });
+        if (one.phrase) return one.said;
+        const [which, value = ''] = one.why.split(':');
+        return namedLabel(which, value);
     }
+
+    /** What it came to. @param {Move} one */
+    function verdictSay(one) {
+        if (one.type === 'letter') return $t(one.slice === 'double' ? 'ruleta.verdict_absent_double' : 'ruleta.verdict_absent');
+        if (one.phrase) return $t('ruleta.verdict_phrase_wrong');
+        return $t(one.weaker ? 'ruleta.verdict_weaker' : 'ruleta.verdict_wrong');
+    }
+
+    /**
+     * The line of a reveal’s first act: who took the round, and whether by the phrase or by the secret — never what was guessed;
+     * '' when none did — a phrase completed letter by letter, a round closed by hand.
+     */
+    const revealLine = $derived.by(() => {
+        const end = round?.end;
+        if (!end || (end.how !== 'phrase' && end.how !== 'rule')) return '';
+        const guess = [...(round?.trail ?? [])].reverse().find((one) => one.type === 'guess');
+        // What was guessed is not told here: the cards say the phrase as they turn, and the secret lands after them.
+        if (!guess || end.by !== guess.by) return '';
+        return fill($t(end.how === 'rule' ? 'ruleta.reveal_names' : 'ruleta.reveal_says'), { name: guess.by });
+    });
+
+    /**
+     * Play the reveal of a round that ended while the page was open, in acts, from
+     * the moment the round ended by the server’s clock: every page of the room plays
+     * it at the same pace, and a page that learned of the end late begins where the
+     * others are. A result found on a page stands whole.
+     * @param {RuletaRoomView} room
+     */
+    function playReveal(room) {
+        for (const timer of revealTimers) window.clearTimeout(timer);
+        revealTimers = [];
+        if (!came || room.status !== 'done' || !room.round?.end) {
+            act = 3;
+            return;
+        }
+        const letters = (room.round.words ?? []).join('').length;
+        const since = Math.max(0, room.now - (room.round.end.at ?? room.now));
+        const stand = revealLine !== '';
+        const plan = revealPlan(letters, stand);
+        const now = revealAt(letters, since, stand);
+        revealHold = now.hold;
+        revealSkip = now.skip;
+        if (now.whole) {
+            act = 3;
+            return;
+        }
+        act = now.act;
+        // For whoever asks that nothing move, the result stands whole at once, said as a result is.
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            revealSkip = REVEAL.lateMs;
+            act = 3;
+            void tick().then(() => {
+                const card = document.querySelector('.ruleta-done');
+                if (card && !document.hidden) resultCame(card);
+            });
+            return;
+        }
+        /** What is due `ms` from the end of the round, when that is still ahead. @param {number} ms @param {() => void} then */
+        const inA = (ms, then) => {
+            const wait = ms - since;
+            if (wait <= 0) return;
+            revealTimers.push(window.setTimeout(then, wait));
+        };
+        // The result is brought to the top of the screen where it is not in view.
+        void tick().then(() => {
+            const card = document.querySelector('.ruleta-done');
+            const box = card?.getBoundingClientRect();
+            if (box && !document.hidden && (box.top < 0 || box.top > window.innerHeight * 0.6)) card?.scrollIntoView({ block: 'start' });
+        });
+        inA(plan.hold, () => (act = Math.max(act, 1)));
+        // A ding for every second card, as each turns.
+        for (const at of revealDings(letters, stand)) inA(at, () => ring('hit'));
+        inA(plan.secret, () => {
+            act = Math.max(act, 2);
+            // Said as a result is (announce.js): the chord, and the shower for whoever took the round by the secret.
+            const card = document.querySelector('.ruleta-done');
+            if (card && !document.hidden) resultCame(card);
+        });
+        inA(plan.rest, () => (act = 3));
+    }
+
 
     /** Close the round, as whoever runs the room may, whatever is done. */
     async function closeRound() {
@@ -646,7 +738,7 @@
         }
         if (one.type === 'hint') return fill($t('ruleta.room_trail_hint'), { name: one.by });
         if (one.type === 'guess') {
-            if (one.phrase) return fill($t('ruleta.room_trail_phrase_wrong'), { name: one.by });
+            if (one.phrase) return one.said ? fill($t('ruleta.room_trail_phrase_said'), { name: one.by, said: one.said }) : fill($t('ruleta.room_trail_phrase_wrong'), { name: one.by });
             const [which, value = ''] = one.why.split(':');
             return fill($t(one.weaker ? 'ruleta.room_trail_weaker' : 'ruleta.room_trail_wrong'), { name: one.by, named: namedLabel(which, value) });
         }
@@ -708,6 +800,7 @@
         return () => {
             stopPolling();
             stopTicks?.();
+            for (const timer of revealTimers) window.clearTimeout(timer);
             window.clearInterval(ticking);
             document.removeEventListener('visibilitychange', onVisibility);
             window.removeEventListener('keydown', typedKey);
@@ -843,6 +936,17 @@
                     <p class="notice" class:news={noticeIsNews} aria-live="assertive">{noticeText(notice)}</p>
                 {/if}
 
+                {#if standingPass && standing}
+                    <!-- A move by a hand that passed the turn stands as a verdict for the whole table, until the next turn begins (ROOM.verdictMs): who did what, what it came to, and whose turn comes next. -->
+                    <div class="ruleta-verdict" class:mine={standing.mine} data-verdict={standing.type} role="status" aria-live="assertive">
+                        <p class="ruleta-verdict-who">{verdictWho(standing)}</p>
+                        <p class="ruleta-verdict-what"><q>{verdictWhat(standing)}</q></p>
+                        <p class="ruleta-verdict-say">{verdictSay(standing)}</p>
+                        <p class="ruleta-verdict-next">{verdictNext}</p>
+                        <span class="ruleta-verdict-bar" style="--hold: {Math.round((round?.turn?.holds ?? 0) * 1000)}ms" aria-hidden="true"></span>
+                    </div>
+                {/if}
+
                 <RuletaTiles words={round.words} {longest} label={$t('ruleta.phrase_label')} {fresh} />
 
                 <div class="ruleta-top">
@@ -876,6 +980,21 @@
                     </div>
                 </div>
 
+                <!-- Guessing, in one panel (RuletaGuess.svelte): the phrase said or the secret named, awake through a turn of this player’s, before the wheel or after it. The panel begins again with each round. -->
+                <RuletaGuess
+                    lang={roomLang}
+                    on={mayName}
+                    lead={guessLead}
+                    sayNote={fill($t('ruleta.room_say_note'), { n: ROOM.phraseBonus })}
+                    ruleNote={fill($t('ruleta.room_name_note'), { n: ROOM.ruleBonus })}
+                    {tried}
+                    busy={busy !== ''}
+                    resetKey={round?.id ?? ''}
+                    ids="ruleta-room"
+                    onsay={(said) => void sayIt(said)}
+                    onname={(which, with_) => void nameIt(which, with_)}
+                />
+
                 <!-- What the wheel holds and what each slice is worth, so a player knows what a turn may ask of them. -->
                 <ul class="ruleta-legend" aria-label={$t('ruleta.wheel_label')}>
                     {#each SLICES as one, at (one.id)}
@@ -896,7 +1015,7 @@
                             type="button"
                             class="ruleta-key {state}"
                             style={at === 18 ? 'grid-column-start: 2' : ''}
-                            disabled={state !== 'free' || !myTurn || !waiting || waiting === 'hint' || busy !== '' || spinning}
+                            disabled={state !== 'free' || !myTurn || !waiting || waiting === 'hint' || held || busy !== '' || spinning}
                             aria-label={`${letter}${state === 'found' ? ` — ${$t('ruleta.key_found')}` : state === 'absent' ? ` — ${$t('ruleta.key_absent')}` : state === 'blocked' ? ` — ${$t('ruleta.not_allowed')}` : ''}`}
                             onclick={() => askLetter(letter.toLowerCase())}
                         >
@@ -917,40 +1036,6 @@
                     <p class="ruleta-hint"><b>{$t('ruleta.hint_label')}</b><span>{$t(round.hint)}</span></p>
                 {/if}
 
-                <div class="ruleta-names">
-                    <form class="ruleta-name" class:off={!mayName} onsubmit={submitPhrase}>
-                        <h3>{$t('ruleta.say_title')}</h3>
-                        <p class="note">{fill($t('ruleta.room_say_note'), { n: ROOM.phraseBonus })}</p>
-                        <input type="text" bind:value={phrase} placeholder={$t('ruleta.phrase_placeholder')} autocomplete="off" autocapitalize="off" spellcheck="false" disabled={!mayName} aria-label={$t('ruleta.phrase_placeholder')} />
-                        <button type="submit" class="btn-secondary small" disabled={!mayName || phrase.trim() === ''}>{$t('ruleta.say_it')}</button>
-                    </form>
-
-                    <form class="ruleta-name" class:off={!mayName} onsubmit={submitName}>
-                        <h3>{$t('ruleta.name_title')}</h3>
-                        <p class="note">{fill($t('ruleta.room_name_note'), { n: ROOM.ruleBonus })}</p>
-                        <div class="ruleta-name-row">
-                            <label for="ruleta-room-kind">{$t('ruleta.kind_label')}</label>
-                            <select id="ruleta-room-kind" value={kind} onchange={(event) => pickKind(event.currentTarget.value)} disabled={!mayName}>
-                                {#each KINDS as one (one.id)}
-                                    <option value={one.id}>{$t(one.name)}</option>
-                                {/each}
-                            </select>
-                            <span class="ruleta-kind-note">{$t(kindOf(kind).note)}</span>
-                            {#if params.length > 1 || params[0] !== ''}
-                                <label for="ruleta-room-param">{$t(kindOf(kind).param === 'word' ? 'ruleta.param_word' : kindOf(kind).param === 'vowel' ? 'ruleta.param_vowel' : 'ruleta.param_letter')}</label>
-                                <select id="ruleta-room-param" bind:value={param} disabled={!mayName}>
-                                    {#each params as one (one)}
-                                        {@const was = tried.has(`${kind}:${one.toLowerCase()}`)}
-                                        <option value={one} disabled={was}>{kind === 'acrostic' ? shownWord(one) : one}{was ? ` · ${$t('ruleta.tried')}` : ''}</option>
-                                    {/each}
-                                </select>
-                            {/if}
-                        </div>
-                        <div class="ruleta-name-actions">
-                            <button type="submit" class="btn-secondary small" disabled={!mayName || !paramReady}>{$t('ruleta.name_it')}</button>
-                        </div>
-                    </form>
-                </div>
 
                 <!-- What each has in the round, and what has happened in it: the newest first. -->
                 <div class="room-tables">
@@ -996,13 +1081,21 @@
         {#if round?.phase === 'done'}
             <!-- ── The round as it came out: who took it and how, the secret, the phrase, the points, what happened ── -->
             {@const how = round.end?.how ?? 'closed'}
-            <!-- The result says it came, and whether this player took it by the secret: the layout sounds it, and a round taken so brings the shower (announce.js). -->
-            <section class="glass-surface card ruleta-done" class:came={came} aria-label={$t(`ruleta.room_end_title_${how}`)} data-win={came && round.end?.mine && how === 'rule' ? 'true' : 'false'}>
+            <!-- The result is revealed in acts while the page is open for it (data-act, set as each is due, by the server’s clock: ruleta-reveal.js); a result found on a page stands whole. The result says whether this player took it by the secret, once the secret has landed: the layout sounds it, and a round taken so brings the shower (announce.js). -->
+            <section class="glass-surface card ruleta-done" class:came={came} data-act={came ? act : 3} aria-label={$t(`ruleta.room_end_title_${how}`)} data-win={!came || act >= 2 ? (round.end?.mine && how === 'rule' ? 'true' : 'false') : undefined}>
                 <h2><span>{$t(`ruleta.room_end_title_${how}`)}</span></h2>
-                <p class="ruleta-outcome">{resultLine}</p>
+                {#if came && act === 0 && revealLine}
+                    <!-- The first act: the guess that took the round stands a moment, the cards still hidden. -->
+                    <p class="ruleta-reveal-line" aria-live="assertive">{revealLine}</p>
+                {/if}
+                <div class="reveal-phrase">
+                    <p class="ruleta-label ruleta-phrase-title">{$t('ruleta.phrase_was')}</p>
+                    <RuletaTiles words={round.words} {longest} whole deal={came} after={revealHold} skip={revealSkip} />
+                </div>
 
                 {#if round.secret}
-                    <div class="ruleta-secret">
+                    <!-- The second act: the secret lands once the cards have turned. -->
+                    <div class="ruleta-secret reveal-secret">
                         <span class="ruleta-label">{$t('ruleta.secret_was')}</span>
                         <b>{$t(kindOf(round.secret.kind).name)}</b>
                         {#if round.secret.param}
@@ -1011,48 +1104,50 @@
                     </div>
                 {/if}
 
-                <p class="ruleta-label ruleta-phrase-title">{$t('ruleta.phrase_was')}</p>
-                <RuletaTiles words={round.words} {longest} whole deal={came} />
+                <!-- The third act: what the round came to, for each and altogether. -->
+                <div class="reveal-rest">
+                    <p class="ruleta-outcome">{resultLine}</p>
 
-                <h3 class="part">{$t('ruleta.room_scores')}</h3>
-                <ol class="board by-room">
-                    {#each round.scores as one, i (one.userId)}
-                        <li class:mine={one.mine} class:took={Boolean(round.end?.by) && round.end?.by === one.name}>
-                            <span class="rank">{i + 1}</span>
-                            <span class="name">
-                                {one.name}
-                                {#if one.mine}<span class="you">· {$t('ruleta.you')}</span>{/if}
-                            </span>
-                            <span class="pts"><b>{one.points}</b></span>
-                        </li>
-                    {/each}
-                </ol>
+                    <h3 class="part">{$t('ruleta.room_scores')}</h3>
+                    <ol class="board by-room">
+                        {#each round.scores as one, i (one.userId)}
+                            <li class:mine={one.mine} class:took={Boolean(round.end?.by) && round.end?.by === one.name}>
+                                <span class="rank">{i + 1}</span>
+                                <span class="name">
+                                    {one.name}
+                                    {#if one.mine}<span class="you">· {$t('ruleta.you')}</span>{/if}
+                                </span>
+                                <span class="pts"><b>{one.points}</b></span>
+                            </li>
+                        {/each}
+                    </ol>
 
-                <p class="ruleta-label">{fill($t('ruleta.room_trail_title'), {})}</p>
-                <ol class="room-trail whole">
-                    {#each trail as one, ti (ti)}
-                        <li class:mine={one.mine} style="--at: {ti}">{trailText(one)}</li>
-                    {/each}
-                </ol>
+                    <p class="ruleta-label">{fill($t('ruleta.room_trail_title'), {})}</p>
+                    <ol class="room-trail whole">
+                        {#each trail as one, ti (ti)}
+                            <li class:mine={one.mine} style="--at: {ti}">{trailText(one)}</li>
+                        {/each}
+                    </ol>
 
-                <!-- The next round, on another phrase, with the room as it stands: a rematch. -->
-                <div class="row actions ruleta-again">
-                    <button class="btn-primary big" type="button" onclick={openRound} disabled={!view.canOpen || busy !== ''}>
-                        {busy === 'open' ? '…' : $t('ruleta.room_revancha')}
-                    </button>
+                    <!-- The next round, on another phrase, with the room as it stands: a rematch. -->
+                    <div class="row actions ruleta-again">
+                        <button class="btn-primary big" type="button" onclick={openRound} disabled={!view.canOpen || busy !== ''}>
+                            {busy === 'open' ? '…' : $t('ruleta.room_revancha')}
+                        </button>
+                    </div>
+                    {#if view.nextWhy}
+                        <p class="note">{fill($t(view.nextWhy === 'alone' ? 'sneak.next_alone' : 'sneak.next_limit'), { limit: ROOM.roundsPerDay })}</p>
+                    {:else}
+                        <p class="note">{$t('ruleta.room_revancha_note')}</p>
+                    {/if}
+                    {#if busy === 'open'}
+                        <!-- Gulliver writes the phrase when none is waiting for the room. -->
+                        <p class="paper-waiting" aria-live="polite">
+                            <span class="dot" aria-hidden="true"></span>
+                            <span>{$t('ruleta.writing')}</span>
+                        </p>
+                    {/if}
                 </div>
-                {#if view.nextWhy}
-                    <p class="note">{fill($t(view.nextWhy === 'alone' ? 'sneak.next_alone' : 'sneak.next_limit'), { limit: ROOM.roundsPerDay })}</p>
-                {:else}
-                    <p class="note">{$t('ruleta.room_revancha_note')}</p>
-                {/if}
-                {#if busy === 'open'}
-                    <!-- Gulliver writes the phrase when none is waiting for the room. -->
-                    <p class="paper-waiting" aria-live="polite">
-                        <span class="dot" aria-hidden="true"></span>
-                        <span>{$t('ruleta.writing')}</span>
-                    </p>
-                {/if}
             </section>
         {/if}
 

@@ -810,8 +810,10 @@ export interface RuletaRoomMoveView {
     weaker: boolean;
     /** A naming that said the phrase; an ending that said it or completed it. */
     phrase: boolean;
-    /** `time` or `gone` for a turn passed; how the round ended for the ending. */
+    /** `time` or `gone` for a turn passed; how the round ended for the ending; the kind and parameter a naming named. */
     why: string;
+    /** What was said when the phrase was said, as the table may read it; empty for every other move. */
+    said: string;
 }
 
 /** A round of Ruleta in a room, as one player sees it. */
@@ -828,15 +830,15 @@ export interface RuletaRoomRoundView {
     trail: RuletaRoomMoveView[];
     /** The slice the wheel gave and that waits to be played; empty when none does. */
     slice: string;
-    /** Whose turn it is, and how long it has; null once the round is over. */
-    turn: { userId: string; name: string; mine: boolean; left: number } | null;
+    /** Whose turn it is, how long it has, and how many seconds a verdict still stands before it begins (0 once it has begun); null once the round is over. */
+    turn: { userId: string; name: string; mine: boolean; left: number; holds: number } | null;
     turnNo: number;
     /** The key of the hint the wheel gave this player alone, and only to them; empty when they took none. */
     hint: string;
     /** The points of the round so far, most first: of everyone in the room and everyone who played. */
     scores: { userId: string; name: string; mine: boolean; points: number }[];
-    /** How the round ended and who ended it, once it is over. */
-    end: { how: 'rule' | 'phrase' | 'complete' | 'closed'; by: string; mine: boolean } | null;
+    /** How the round ended, who ended it, and when, by the server's clock; once it is over. */
+    end: { how: 'rule' | 'phrase' | 'complete' | 'closed'; by: string; mine: boolean; at: number | null } | null;
     /** The secret, once the round is over. */
     secret: { kind: string; param: string } | null;
 }

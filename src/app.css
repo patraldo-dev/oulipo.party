@@ -4765,39 +4765,90 @@ a.basta-variant:focus-visible {
   text-transform: uppercase;
 }
 
-/* Two boxes: saying the phrase, and naming the restriction with its kind and
-   its parameter. A box that may not be used now — a slice waits — is dimmed. */
-.ruleta-names {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.9rem;
-  margin-top: 1.4rem;
-}
-.ruleta-name {
-  display: grid;
-  gap: 0.55rem;
-  align-content: start;
-  padding: 0.95rem 1rem 1rem;
+/* Guessing, in one panel (RuletaGuess.svelte): the phrase said or the secret
+   named. Awake — a guess may be made now — it is lined in the accent; folded
+   to its line while it may not be, so that it never stands over the keys. */
+.ruleta-guess {
+  margin-top: 1.1rem;
+  padding: 0.85rem 1rem 1rem;
   border: 1.5px solid var(--border);
   border-radius: 15px;
   background: var(--surface);
-  transition: opacity 0.2s;
+  transition: border-color 0.25s, box-shadow 0.25s;
 }
-.ruleta-name.off {
-  opacity: 0.55;
+.ruleta-guess.on {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 3px var(--accent-bg);
 }
-.ruleta-name h3 {
+.ruleta-guess-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.8rem;
+}
+.ruleta-guess-head h3 {
   margin: 0;
   font-size: 0.98rem;
 }
-.ruleta-name .note {
-  margin: -0.3rem 0 0;
+.ruleta-guess-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1.5px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+}
+.ruleta-guess-switch button {
+  padding: 0.32rem 0.85rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ruleta-guess-switch button.on {
+  background: var(--contrast-bg);
+  color: var(--contrast-text);
+}
+.ruleta-guess-switch button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+.ruleta-guess-lead {
+  margin: 0.5rem 0 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.45;
+}
+.ruleta-guess:not(.on) .ruleta-guess-lead {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.ruleta-guess-form {
+  display: grid;
+  gap: 0.55rem;
+  margin-top: 0.55rem;
+}
+.ruleta-guess-form .note {
+  margin: 0;
   font-size: 0.84rem;
   line-height: 1.45;
   color: var(--text-muted);
 }
-.ruleta-name input,
-.ruleta-name select {
+.ruleta-guess-row {
+  display: flex;
+  gap: 0.5rem;
+}
+.ruleta-guess-row input {
+  flex: 1;
+  min-width: 0;
+}
+.ruleta-guess input,
+.ruleta-guess select {
   width: 100%;
   min-width: 0;
   padding: 0.55rem 0.7rem;
@@ -4808,8 +4859,8 @@ a.basta-variant:focus-visible {
   font: inherit;
   font-size: 0.95rem;
 }
-.ruleta-name input:focus-visible,
-.ruleta-name select:focus-visible {
+.ruleta-guess input:focus-visible,
+.ruleta-guess select:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 1px;
   border-color: var(--accent);
@@ -4833,14 +4884,76 @@ a.basta-variant:focus-visible {
   line-height: 1.4;
   color: var(--text-muted);
 }
-.ruleta-name-actions {
+.ruleta-guess-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
-.ruleta-name .btn-secondary.small:disabled {
-  opacity: 0.4;
+.ruleta-guess .btn-primary {
+  padding: 0.6rem 1.25rem;
+  font-size: 0.95rem;
+}
+.ruleta-guess .btn-primary:disabled {
+  opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* The verdict of a move by a hand that passed the turn, standing before the
+   whole table until the next turn begins (the rooms of Ruleta): who did what,
+   what it came to, whose turn comes next — and a line that spends itself as
+   the pause does. */
+.ruleta-verdict {
+  position: relative;
+  margin: 0.9rem 0 0.2rem;
+  padding: 0.85rem 1rem 1.15rem;
+  overflow: hidden;
+  border: 1.5px solid var(--border);
+  border-left: 5px solid var(--ruleta);
+  border-radius: 13px;
+  background: var(--surface);
+  animation: ruleta-rise 0.3s ease-out both;
+}
+.ruleta-verdict-who {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.ruleta-verdict-what {
+  margin: 0.1rem 0 0;
+  font-family: var(--font-reading);
+  font-size: 1.3rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.ruleta-verdict-say {
+  margin: 0.5rem 0 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.ruleta-verdict-next {
+  margin: 0.2rem 0 0;
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+.ruleta-verdict-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--ruleta);
+  transform-origin: left;
+  animation: ruleta-drain var(--hold, 5000ms) linear both;
+}
+@keyframes ruleta-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
 }
 
 /* The round as it came out. */
@@ -4915,35 +5028,66 @@ a.basta-variant:focus-visible {
 .ruleta-done .reveal-actions {
   margin-top: 1.2rem;
 }
-/* A result that came by a move (.came, set by the page): the medal lands,
-   and the secret, the phrase — its cards turning, one after another — and the
-   trail follow. A result found on the page stands still. */
-.ruleta-done.came .ruleta-medal {
+/* A result that came while the page was open for it (.came, set by the page)
+   is revealed in acts, and the page says which is due (data-act, from the
+   server’s clock: ruleta-reveal.js), so that every page of a room plays it at
+   the same pace. The first act is a guess standing over the cards face down;
+   the second, the cards turning one after another and then the secret landing;
+   the third, the outcome and the points rising. A result found on a page stands still. */
+.ruleta-reveal-line {
+  margin: 0.6rem 0 0;
+  font-family: var(--font-reading);
+  font-size: 1.22rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  animation: ruleta-rise 0.4s ease-out both;
+}
+/* The cards are there from the first act, face down and waiting (the deal’s delay, RuletaTiles.svelte): they turn in the second. */
+.ruleta-done[data-act='0'] .reveal-secret,
+.ruleta-done[data-act='1'] .reveal-secret,
+.ruleta-done[data-act='0'] .reveal-rest,
+.ruleta-done[data-act='1'] .reveal-rest,
+.ruleta-done[data-act='2'] .reveal-rest {
+  visibility: hidden;
+}
+.ruleta-done.came[data-act='3'] .reveal-rest {
+  animation: ruleta-rise 0.5s ease-out both;
+}
+.ruleta-done.came[data-act='2'] .reveal-secret {
+  animation: ruleta-land 0.7s cubic-bezier(0.2, 0.8, 0.3, 1.25) both, ruleta-halo 0.9s ease-out 0.25s both;
+}
+.ruleta-done.came[data-act='2'] .ruleta-medal {
   display: inline-block;
   animation: ruleta-land 0.7s cubic-bezier(0.2, 0.8, 0.3, 1.25) both;
 }
-.ruleta-done.came .ruleta-outcome,
-.ruleta-done.came .ruleta-secret,
-.ruleta-done.came .ruleta-phrase-title {
+/* The day’s result has the medal for its headline (.day), and the headline waits with the secret. */
+.ruleta-done.day.came[data-act='0'] > h2,
+.ruleta-done.day.came[data-act='1'] > h2 {
+  visibility: hidden;
+}
+.ruleta-done.day.came[data-act='2'] > h2 {
   animation: ruleta-rise 0.5s ease-out both;
 }
-.ruleta-done.came .ruleta-outcome {
-  animation-delay: 0.3s;
-}
-.ruleta-done.came .ruleta-secret {
-  animation-delay: 0.55s;
-}
-.ruleta-done.came .ruleta-phrase-title {
-  animation-delay: 0.85s;
-}
-.ruleta-done.came .ruleta-words {
-  --deal-from: 1s;
-}
-.ruleta-done.came .ruleta-trail li,
-.ruleta-done.came .room-trail.whole li {
+/* What the third act holds rises one after another. */
+.ruleta-done.came[data-act='3'] .reveal-rest > * {
   animation: ruleta-rise 0.4s ease-out both;
-  animation-delay: calc(1.7s + var(--at, 0) * 0.05s);
 }
+.ruleta-done.came[data-act='3'] .reveal-rest > :nth-child(2) {
+  animation-delay: 0.08s;
+}
+.ruleta-done.came[data-act='3'] .reveal-rest > :nth-child(3) {
+  animation-delay: 0.16s;
+}
+.ruleta-done.came[data-act='3'] .reveal-rest > :nth-child(4) {
+  animation-delay: 0.24s;
+}
+.ruleta-done.came[data-act='3'] .reveal-rest > :nth-child(5) {
+  animation-delay: 0.32s;
+}
+.ruleta-done.came[data-act='3'] .reveal-rest > :nth-child(6) {
+  animation-delay: 0.4s;
+}
+
 @keyframes ruleta-land {
   from {
     opacity: 0;
@@ -4998,9 +5142,12 @@ a.basta-variant:focus-visible {
 }
 
 @media (max-width: 700px) {
-  /* The two boxes are one column here, each as wide as the stage. */
-  .ruleta-names {
-    grid-template-columns: minmax(0, 1fr);
+  /* The guess’s field and its button are one column here: the button as wide as the panel. */
+  .ruleta-guess-row {
+    flex-direction: column;
+  }
+  .ruleta-verdict-what {
+    font-size: 1.15rem;
   }
 }
 
@@ -5057,12 +5204,15 @@ a.basta-variant:focus-visible {
     transition: none;
   }
   .ruleta-words.deal .ruleta-tile,
+  .ruleta-done.came .reveal-phrase,
+  .ruleta-done.came .reveal-secret,
+  .ruleta-done.came .reveal-rest,
+  .ruleta-done.came .reveal-rest > *,
   .ruleta-done.came .ruleta-medal,
-  .ruleta-done.came .ruleta-outcome,
-  .ruleta-done.came .ruleta-secret,
-  .ruleta-done.came .ruleta-phrase-title,
-  .ruleta-done.came .ruleta-trail li,
-  .ruleta-done.came .room-trail.whole li,
+  .ruleta-done.day.came > h2,
+  .ruleta-reveal-line,
+  .ruleta-verdict,
+  .ruleta-verdict-bar,
   .ruleta-says b,
   .ruleta-hint,
   .ruleta-last,

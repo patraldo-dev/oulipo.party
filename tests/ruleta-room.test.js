@@ -10,7 +10,7 @@ import { readdirSync } from 'node:fs';
 
 import { lettersOf } from '../src/lib/oulipo/miroir-rules.js';
 import { ROOM_POOL, SLICES, ruletaSecret } from '../src/lib/oulipo/ruleta-rules.js';
-import { HOW, ROOM, after, bonusOf, isComplete, isGone, momentOf, pointsForLetter, saidRight, scoresOf, secondsLeft, secondsSince, sliceFor, starterOf, turnIsLate, valueOf } from '../src/lib/oulipo/ruleta-room-rules.js';
+import { HOW, ROOM, after, bonusOf, heldSeconds, heldUntil, isComplete, isGone, momentOf, pointsForLetter, saidKept, saidRight, scoresOf, secondsLeft, secondsSince, sliceFor, starterOf, turnIsLate, valueOf, verdictStands } from '../src/lib/oulipo/ruleta-room-rules.js';
 import { SLICE_MARKS, angleOf, colourOf, turnTo } from '../src/lib/oulipo/ruleta-wheel.js';
 import { reservePhrases } from '../src/lib/oulipo/ruleta-reserves.js';
 import { askLetter, closeRound, createRoom, joinRoom, kickPlayer, leaveRoom, listRooms, makeHost, nameInRound, openRound, readRoom, spinWheel, stateOf } from '../src/lib/server/ruleta-room.js';
@@ -212,6 +212,30 @@ describe('ruleta-room-rules: the same wheel, worth points', () => {
         assert.equal(saidRight('We went WALKING, with wild winter winds!', 'We went walking with wild winter winds'), true);
         assert.equal(saidRight('We went walking', 'We went walking with wild winter winds'), false);
         assert.equal(saidRight('   ', 'We went walking with wild winter winds'), false);
+    });
+
+    it('holds the next turn for a verdict: it begins a pause from the move that passed it, and until then the verdict stands', () => {
+        const now = Date.parse('2026-12-21T18:00:00.000Z');
+        const until = heldUntil(now);
+        assert.equal(until, new Date(now + ROOM.verdictMs).toISOString());
+        assert.equal(verdictStands(until, now), true);
+        assert.equal(heldSeconds(until, now), ROOM.verdictMs / 1000);
+        assert.equal(heldSeconds(until, now + ROOM.verdictMs - 400), 1);
+        assert.equal(verdictStands(until, now + ROOM.verdictMs), false);
+        assert.equal(heldSeconds(until, now + ROOM.verdictMs), 0);
+        assert.equal(verdictStands(new Date(now - 1000).toISOString(), now), false, 'a turn under way stands no verdict');
+        assert.equal(verdictStands('', now), false);
+        assert.equal(verdictStands(undefined, now), false);
+        // A turn that has not begun has its whole minute still, and is not late.
+        assert.equal(secondsLeft(until, now), ROOM.turnSeconds);
+        assert.equal(turnIsLate(until, now), false);
+    });
+
+    it('keeps of a phrase said what the table may read: its words on one line, and no more than eighty marks', () => {
+        assert.equal(saidKept('  We went   walking\n with wild winds '), 'We went walking with wild winds');
+        assert.equal(saidKept('x'.repeat(100)).length, ROOM.saidChars);
+        assert.equal(saidKept(undefined), '');
+        assert.equal(saidKept(42), '');
     });
 
     it('turns the wheel to a slice and never a shorter way back', () => {
@@ -427,6 +451,7 @@ describe('the turn: the wheel, a letter, the clock', () => {
         assert.equal(vain.round.turn.mine, false);
         assert.equal(pointsOf(vain, 'ana'), 70, 'and costs nothing');
         assert.equal(vain.round.turnNo, 2);
+        assert.equal(vain.round.turn.holds, ROOM.verdictMs / 1000, 'and the letter in vain stands as a verdict before the next turn begins');
         assert.deepEqual(vain.round.trail.map((one) => [one.type, one.by, one.letter, one.found, one.points]), [
             ['letter', 'ANA', 'w', true, 70],
             ['letter', 'ANA', 'b', false, 0]
@@ -448,6 +473,8 @@ describe('the turn: the wheel, a letter, the clock', () => {
         assert.equal(pointsOf(lost, 'ana'), 0, 'nothing of the round is left');
         assert.equal(lost.round.turn.name, 'BO');
         landed(db, code, 'double');
+        await refuses(ask(db, 'bo', code, round.id, 'n'), 409, 'verdict_standing');
+        turned(db, code, 1);
         const keptTurn = await ask(db, 'bo', code, round.id, 'n');
         assert.equal(pointsOf(keptTurn, 'bo'), [...lettersOf(POOL[0].phrase)].filter((one) => one === 'n').length * 20);
         assert.equal(keptTurn.round.turn.name, 'BO');
@@ -469,7 +496,7 @@ describe('the turn: the wheel, a letter, the clock', () => {
         assert.equal(view.round.words.join(' '), FROGS.phrase);
         assert.equal(view.round.secret?.kind, FROGS.kind);
         assert.equal(view.round.secret?.param, FROGS.param);
-        assert.deepEqual(view.round.end, { how: 'complete', by: 'ANA', mine: true });
+        assert.deepEqual({ ...view.round.end, at: 0 }, { how: 'complete', by: 'ANA', mine: true, at: 0 });
         assert.equal(pointsOf(view, 'ana'), lettersOf(FROGS.phrase).length * 10 + ROOM.phraseBonus);
         assert.equal(view.round.turn, null);
         assert.equal(view.round.slice, '');
@@ -508,6 +535,7 @@ describe('the turn: the wheel, a letter, the clock', () => {
         assert.deepEqual(late.round.turn.mine, true);
         assert.deepEqual(late.round.trail.map((one) => [one.type, one.by, one.why]), [['pass', 'ANA', 'time']]);
         assert.equal(late.round.turnNo, 2);
+        assert.equal(late.round.turn.holds, 0, 'a turn that passes by itself stands no verdict');
         assert.ok(late.round.turn.left > ROOM.turnSeconds - 3, 'and the next turn’s clock began then');
 
         // A player taken out of the room while their turn it is loses it at once; the turn goes around to the first of those left.
@@ -574,12 +602,16 @@ describe('saying the phrase and naming the secret', () => {
         assert.equal(wrong.view.round.turn.name, 'BO');
         assert.deepEqual(wrong.view.round.trail.map((one) => [one.type, one.by, one.phrase, one.ok]), [['guess', 'ANA', true, false]]);
         assert.equal(pointsOf(wrong.view, 'ana'), 0, 'a wrong naming costs nothing but the turn');
+        assert.equal(wrong.view.round.turn.holds, ROOM.verdictMs / 1000, 'and what was said stands as a verdict before the next turn begins');
         landed(db, code, 'free');
+        await refuses(say(db, 'bo', code, round.id, POOL[0].phrase), 409, 'verdict_standing');
+        turned(db, code, 1);
         const right = await say(db, 'bo', code, round.id, 'We went WALKING with wild, winter winds');
         assert.equal(right.verdict, 'right');
         assert.equal(right.view.round.phase, 'done');
         assert.equal(right.view.status, 'done');
-        assert.deepEqual(right.view.round.end, { how: 'phrase', by: 'BO', mine: true });
+        assert.deepEqual({ ...right.view.round.end, at: 0 }, { how: 'phrase', by: 'BO', mine: true, at: 0 });
+        assert.ok(Math.abs(Number(right.view.round.end?.at) - right.view.now) < 1500, 'the end has its moment, by the server’s clock');
         assert.equal(pointsOf(right.view, 'bo'), ROOM.phraseBonus);
         assert.equal(right.view.round.words.join(' '), POOL[0].phrase);
         assert.equal(right.view.round.secret?.kind, 'tautogram');
@@ -598,17 +630,21 @@ describe('saying the phrase and naming the secret', () => {
         const weaker = await name(db, 'ana', code, round.id, 'without', 'o');
         assert.equal(weaker.verdict, 'weaker');
         assert.equal(weaker.view.round.turn.name, 'BO');
-        assert.deepEqual(weaker.view.round.trail.at(-1), { type: 'guess', by: 'ANA', mine: true, letter: '', found: false, slice: '', points: 0, ok: false, weaker: true, phrase: false, why: 'without:o' });
+        assert.deepEqual(weaker.view.round.trail.at(-1), { type: 'guess', by: 'ANA', mine: true, letter: '', found: false, slice: '', points: 0, ok: false, weaker: true, phrase: false, said: '', why: 'without:o' });
+        await refuses(name(db, 'bo', code, round.id, 'carries', 'a'), 409, 'verdict_standing');
+        turned(db, code, 1);
         const wrong = await name(db, 'bo', code, round.id, 'carries', 'a');
         assert.equal(wrong.verdict, 'wrong');
         assert.equal(wrong.view.round.turn.name, 'ANA');
         assert.equal(wrong.view.round.trail.at(-1).why, 'carries:a');
         // A slice that waited is dropped by a naming.
         landed(db, code, 'free');
+        await refuses(name(db, 'ana', code, round.id, 'tautogram', 'w'), 409, 'verdict_standing');
+        turned(db, code, 1);
         const right = await name(db, 'ana', code, round.id, 'tautogram', 'w');
         assert.equal(right.verdict, 'right');
         assert.equal(right.view.round.phase, 'done');
-        assert.deepEqual(right.view.round.end, { how: 'rule', by: 'ANA', mine: true });
+        assert.deepEqual({ ...right.view.round.end, at: 0 }, { how: 'rule', by: 'ANA', mine: true, at: 0 });
         assert.equal(right.view.round.secret?.param, 'w');
         assert.equal(pointsOf(right.view, 'ana'), ROOM.ruleBonus);
         assert.equal(right.view.round.slice, '');
@@ -623,6 +659,47 @@ describe('saying the phrase and naming the secret', () => {
         assert.deepEqual(next.earlier, [{ no: 1, how: 'rule', by: 'ANA', points: ROOM.ruleBonus }]);
         assert.deepEqual(next.tally.map((one) => [one.name, one.points, one.rounds]), [['ANA', ROOM.ruleBonus, 1], ['BO', 0, 0]]);
     });
+
+    it('stands a letter asked for in vain as a verdict too: nothing moves until the next turn begins, and then it has its whole minute', async () => {
+        const { db, code } = await room();
+        const { round } = await open(db, 'ana', code);
+        landed(db, code, 'free');
+        const vain = await ask(db, 'ana', code, round.id, ABSENT);
+        assert.equal(vain.round.turn.name, 'BO');
+        assert.equal(vain.round.turn.holds, ROOM.verdictMs / 1000, 'the verdict stands before the next turn begins');
+        assert.equal(vain.round.turn.left, ROOM.turnSeconds, 'and the next turn keeps its whole minute');
+        landed(db, code, 'free');
+        await refuses(spin(db, 'bo', code, round.id), 409, 'verdict_standing');
+        await refuses(ask(db, 'bo', code, round.id, 'a'), 409, 'verdict_standing');
+        await refuses(say(db, 'bo', code, round.id, 'We went walking'), 409, 'verdict_standing');
+        // A page may still look: it reads the verdict there.
+        const seen = await state(db, 'bo', code);
+        assert.equal(seen.round.turn.mine, true);
+        assert.ok(seen.round.turn.holds > 0);
+        assert.deepEqual([seen.round.trail.at(-1)?.type, seen.round.trail.at(-1)?.letter, seen.round.trail.at(-1)?.found], ['letter', ABSENT, false]);
+        // Whoever runs the room may still close the round over a verdict.
+        assert.equal((await state(db, 'ana', code)).canClose, true);
+        // The pause over, the next player has the whole minute and plays.
+        turned(db, code, 1);
+        const after = await state(db, 'bo', code);
+        assert.equal(after.round.turn.holds, 0);
+        const played = await ask(db, 'bo', code, round.id, 'a');
+        assert.equal(played.round.trail.at(-1)?.by, 'BO', 'the next player plays under the slice that waited');
+    });
+
+    it('keeps on the trail what a phrase said was, for the table to read, and gives the end its moment', async () => {
+        const { db, code } = await room();
+        const { round } = await open(db, 'ana', code);
+        const wrong = await say(db, 'ana', code, round.id, '  We went   walking\n with wild winds ');
+        assert.equal(wrong.view.round.trail.at(-1)?.said, 'We went walking with wild winds');
+        assert.equal(wrong.view.round.trail.at(-1)?.why, 'We went walking with wild winds', 'kept where the kind of a naming goes, which a saying has none of');
+        turned(db, code, 1);
+        const right = await say(db, 'bo', code, round.id, POOL[0].phrase);
+        assert.equal(right.verdict, 'right');
+        assert.equal(right.view.round.trail.at(-2)?.said, POOL[0].phrase, 'the phrase as it was said stands before the ending');
+        assert.equal(right.view.round.trail.at(-1)?.type, 'end');
+        assert.equal(typeof right.view.round.end?.at, 'number');
+    });
 });
 
 // ── Whoever runs the room, and who is in it ─────────────────────────────
@@ -636,7 +713,7 @@ describe('whoever runs the room, and who is in it', () => {
         await refuses(close(db, 'bo', code), 403, 'not_host');
         const closed = await close(db, 'ana', code);
         assert.equal(closed.round.phase, 'done');
-        assert.deepEqual(closed.round.end, { how: 'closed', by: 'ANA', mine: true });
+        assert.deepEqual({ ...closed.round.end, at: 0 }, { how: 'closed', by: 'ANA', mine: true, at: 0 });
         assert.equal(closed.round.secret?.kind, 'tautogram');
         assert.equal(pointsOf(closed, 'ana'), 70);
         assert.equal(closed.tally.find((one) => one.name === 'ANA')?.rounds, 0);
@@ -653,7 +730,7 @@ describe('whoever runs the room, and who is in it', () => {
         await refuses(open(db, 'ana', code), 409, 'round_open');
         const morning = await state(db, 'bo', code, TOMORROW);
         assert.equal(morning.status, 'done');
-        assert.deepEqual(morning.round.end, { how: 'closed', by: '', mine: false });
+        assert.deepEqual({ ...morning.round.end, at: 0 }, { how: 'closed', by: '', mine: false, at: 0 });
         assert.equal(morning.canOpen, true);
         assert.equal(morning.tally.length, 2, 'yesterday’s points are not today’s');
         assert.deepEqual(morning.tally.map((one) => one.points), [0, 0]);
@@ -804,6 +881,11 @@ describe('the ways to the room', () => {
         assert.equal(wrongBody.code, code, 'the room itself is at the top');
         assert.equal(wrongBody.verdict, 'wrong');
         assert.equal(wrongBody.round.turn.name, 'BO');
+        assert.equal(wrongBody.round.turn.holds, ROOM.verdictMs / 1000, 'what was said stands as a verdict before the next turn begins');
+        const tooSoon = await ask({ code, roundId: round.id, kind: POOL[0].kind, param: POOL[0].param }, 'bo');
+        assert.equal(tooSoon.status, 409);
+        assert.equal((await tooSoon.json()).error, 'verdict_standing');
+        turned(db, code, 1);
         // The turn is bo's now: the naming is bo's, and takes the round.
         const right = await ask({ code, roundId: round.id, kind: POOL[0].kind, param: POOL[0].param }, 'bo');
         assert.equal(right.status, 200);
