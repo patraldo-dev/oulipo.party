@@ -32,7 +32,7 @@
     import { ring, ticking } from '#lib/sound.js';
     import { SPIN_MS, angleOf, angleTo, colourOf, turnTo } from '#lib/oulipo/ruleta-wheel.js';
     import { DAYS_OWN, RULETA, SLICES, allowedLetters, folded, isParam, isSlice, kindOf, sliceOf, trailGlyphs } from '#lib/oulipo/ruleta-rules.js';
-    import { REVEAL, revealDings, revealPlan } from '#lib/oulipo/ruleta-reveal.js';
+    import { REVEAL, revealFrom } from '#lib/oulipo/ruleta-reveal.js';
 
     /** @typedef {import('#lib/oulipo/types.js').RuletaRoundView} RuletaRoundView */
     /** @typedef {import('#lib/oulipo/types.js').RuletaBoardRow} RuletaBoardRow */
@@ -110,13 +110,17 @@
     let stopTicks = null;
     /** The panel of guessing (RuletaGuess.svelte): it holds the kind, the parameter and the phrase; its field takes the cursor when a guess is all that remains. @type {{ focus: () => void } | null} */
     let guess = $state(/** @type {{ focus: () => void } | null} */ (null));
-    /** Where the reveal of a result stands while it is played: 0 the guess standing, 1 the cards turning, 2 the secret landed, 3 the rest; 3 before any, and once whole. */
+    /** Where the reveal of a result stands while it is played: 0 the guess standing, 1 the first secret, 2 the second, 3 the rest; 3 before any, and once whole. */
     let act = $state(3);
-    /** The line of the first act, set by the move that ended the round — the phrase said or the secret named, and never what was guessed: the cards say the phrase as they turn, and the secret lands after them; '' when the round ended another way. */
+    /** The line of the first act, set by the move that ended the round — the phrase said or the secret named, and never what was guessed: the cards say the phrase as they turn, and the rule's card as it turns over; '' when the round ended another way. */
     let revealLine = $state('');
-    /** How long the guess stands before the first card turns, and how much of the reveal is over already: a whole result has all of it behind. */
+    /** How the cards of the result come: laid and turning one after another, as a phrase not yet shown does; still and open when the phrase was shown before the round ended, and for a whole result. */
+    let revealDeal = $state(false);
+    /** How long before the first card turns, and how much of their turning is over already: a whole result has all of it behind. */
     let revealHold = $state(0);
     let revealSkip = $state(0);
+    /** The rule's card of a result: 'waiting' face down for its act, 'turning' as it turns over whole, 'open'. The page says it by data-rule, which the stylesheet reads. @type {'waiting' | 'turning' | 'open'} */
+    let ruleFace = $state('open');
     /** The reveal’s timers, to be let go with the page. @type {number[]} */
     let revealTimers = [];
     /** Whether the page is up in a browser: nothing is asked for before it is. */
@@ -198,51 +202,65 @@
             const top = card?.getBoundingClientRect().top ?? 0;
             if (card && (top < 0 || top > window.innerHeight * 0.4)) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
-        playReveal(sent);
+        playReveal(sent, before?.phraseSaid === true);
     }
 
     /**
-     * Play the result of a round that ended by a move on this page in its acts
-     * (ruleta-reveal.js): the guess that took it stands, the cards turn one
-     * after another, the secret lands, and the rest rises with its medal said.
-     * A result found on a page stands whole.
+     * Play the result of a round that ended by a move on this page in its
+     * acts (ruleta-reveal.js): the guess that took it stands; then the
+     * secret that took it — the rule's card turning over whole, or the
+     * phrase's cards one after another — then the other, a breath after; and
+     * the rest rises once both are shown, the result said as a result is and
+     * the medal by a toast. A result found on a page stands whole.
      * @param {RuletaRoundView} sent
+     * @param {boolean} known Whether the phrase was shown before the round ended: its cards stand open, and only the rule is revealed
      */
-    function playReveal(sent) {
+    function playReveal(sent, known) {
         for (const timer of revealTimers) window.clearTimeout(timer);
         revealTimers = [];
         const medal = MEDALS[sent.medal];
-        // The last act: the rest rises, and the medal is said.
+        // The last act: the rest rises, the result is said as a result is (announce.js — the medal’s note, and the shower for the gold), and the medal by a toast.
         const done = () => {
             act = 3;
-            if (medal.glyph) toast($t(`ruleta.medal_title_${medal.id}`), medal.id === 'gold' ? 'gold' : 'good');
-        };
-        // For whoever asks that nothing move, the result stands whole at once, said as a result is.
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            revealSkip = REVEAL.lateMs;
-            done();
             void tick().then(() => {
                 const card = document.querySelector('.ruleta-done');
                 if (card && !document.hidden) resultCame(card);
             });
+            if (medal.glyph) toast($t(`ruleta.medal_title_${medal.id}`), medal.id === 'gold' ? 'gold' : 'good');
+        };
+        const letters = sent.words.join('').length;
+        /** The phrase's cards first when the phrase took the round, the rule's card first when the rule did. @type {import('#lib/oulipo/ruleta-reveal.js').RevealHow} */
+        const how = { stand: revealLine !== '', first: sent.how === 'rule' ? 'rule' : 'cards', known };
+        // For whoever asks that nothing move, the result stands whole at once, said as a result is.
+        const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const now = revealFrom(letters, still ? Infinity : 0, how);
+        revealDeal = now.deal;
+        revealHold = now.cardsAfter;
+        revealSkip = now.cardsSkip;
+        act = now.act;
+        if (now.whole) {
+            ruleFace = 'open';
+            done();
             return;
         }
-        const letters = sent.words.join('').length;
-        const plan = revealPlan(letters, revealLine !== '');
-        revealHold = plan.hold;
-        act = plan.hold > 0 ? 0 : 1;
-        /** What is due `ms` from the end of the round, when that is still ahead. @param {number} ms @param {() => void} then */
-        const inA = (ms, then) => revealTimers.push(window.setTimeout(then, ms));
-        inA(plan.hold, () => (act = Math.max(act, 1)));
-        // A ding for every second card, as each turns.
-        for (const at of revealDings(letters, plan.hold > 0)) inA(at, () => ring('hit'));
-        inA(plan.secret, () => {
-            act = Math.max(act, 2);
-            // Said as a result is (announce.js): the medal’s note, and the shower for the gold.
-            const card = document.querySelector('.ruleta-done');
-            if (card && !document.hidden) resultCame(card);
-        });
-        inA(plan.rest, done);
+        ruleFace = 'waiting';
+        /** What is due in `ms`: a secret that is due at once is not left waiting for a moment that never comes. @param {number} ms @param {() => void} then */
+        const inA = (ms, then) => {
+            if (ms > 0) revealTimers.push(window.setTimeout(then, ms));
+            else if (ms === 0) then();
+        };
+        /** The rule's card turns over whole, on two notes of its own, and opens the act that is its own: a breath after the cards, or a breath before them. */
+        const turnRule = () => {
+            ruleFace = 'turning';
+            act = Math.max(act, now.ruleAct);
+            ring('secret');
+        };
+        // Each secret opens the act that is its own: the cards turn one after another, a ding for every second card;
+        inA(now.cardsAfter, () => (act = Math.max(act, now.cardsAct)));
+        for (const at of now.dings) inA(at, () => ring('hit'));
+        inA(now.ruleAfter, turnRule);
+        inA(now.ruleEnd, () => (ruleFace = 'open'));
+        inA(now.rest, done);
     }
     /** Say it at the foot of the page, and keep its number: when a round ends, what was said on the way goes. @param {string} text @param {import('#lib/toasts.js').Kind} [kind] */
     function tell(text, kind = 'info') {
@@ -593,29 +611,39 @@
         <!-- ── The round as it came out: the medal, the secret, the phrase, the trail ── -->
         {@const medal = MEDALS[round.medal] ?? MEDALS[0]}
         {@const ofLast = round.trail[round.trail.length - 1]?.last === true}
-        <!-- The result says how it came, and — once the secret has landed — whether it was taken by the secret: the layout sounds it, and the gold brings the shower (announce.js). A result that came by a move on this page is revealed in its acts (data-act); one found on a page stands whole. -->
-        <section class="glass-surface card ruleta-done day" class:came={round.id === endedId} data-act={round.id === endedId ? act : 3} aria-label={$t(`ruleta.medal_title_${medal.id}`)} data-win={round.id !== endedId || act >= 2 ? (medal.id === 'gold' ? 'true' : medal.id === 'none' ? 'false' : 'medal') : undefined}>
+        <!-- The result says how it came, and — once both secrets are shown — whether it was taken by the secret: the layout sounds it, and the gold brings the shower (announce.js). A result that came by a move on this page is revealed in its acts (data-act): the phrase by its cards turning one after another, the rule by its card turning over whole (data-rule), the one that took the round first; one found on a page stands whole. -->
+        <section class="glass-surface card ruleta-done day" class:came={round.id === endedId} data-act={round.id === endedId ? act : 3} data-rule={round.id === endedId ? ruleFace : 'open'} style="--ruleta-flip: {REVEAL.flipMs}ms" aria-label={$t(`ruleta.medal_title_${medal.id}`)} data-win={round.id !== endedId || act >= 3 ? (medal.id === 'gold' ? 'true' : medal.id === 'none' ? 'false' : 'medal') : undefined}>
             <h2>
                 {#if medal.glyph}<span class="ruleta-medal" aria-hidden="true">{medal.glyph}</span>{/if}
                 <span>{$t(`ruleta.medal_title_${medal.id}`)}</span>
             </h2>
             {#if round.id === endedId && act === 0 && revealLine}
-                <!-- The first act: the guess that took the round stands a moment, the cards still hidden. -->
+                <!-- The first act: the guess that took the round stands a moment, the cards still hidden and the rule's card face down. -->
                 <p class="ruleta-reveal-line" aria-live="assertive">{revealLine}</p>
             {/if}
             <div class="reveal-phrase">
                 <p class="ruleta-label ruleta-phrase-title">{$t('ruleta.phrase_was')}</p>
-                <RuletaTiles words={round.words} {longest} whole deal={round.id === endedId} after={revealHold} skip={revealSkip} />
+                <RuletaTiles words={round.words} {longest} whole deal={round.id === endedId && revealDeal} after={revealHold} skip={revealSkip} />
             </div>
 
             {#if round.secret}
-                <!-- The second act: the secret lands once the cards have turned. -->
-                <div class="ruleta-secret reveal-secret">
-                    <span class="ruleta-label">{$t('ruleta.secret_was')}</span>
-                    <b>{$t(kindOf(round.secret.kind).name)}</b>
-                    {#if round.secret.param}
-                        <span class="ruleta-param">{readParam(round.secret.kind, round.secret.param)}</span>
-                    {/if}
+                <!-- The rule has a card of its own: face down from the first act, it turns over whole in its act — the phrase is told by its cards, the rule by this one. -->
+                <div class="ruleta-secret reveal-secret" aria-label={round.id === endedId && ruleFace === 'waiting' ? $t('ruleta.secret_back') : undefined}>
+                    <div class="ruleta-secret-inner">
+                        {#if round.id === endedId && ruleFace !== 'open'}
+                            <div class="ruleta-secret-side ruleta-secret-back" aria-hidden="true">
+                                <span class="ruleta-seal" aria-hidden="true">?</span>
+                                <span class="ruleta-secret-name">{$t('ruleta.secret_back')}</span>
+                            </div>
+                        {/if}
+                        <div class="ruleta-secret-side ruleta-secret-face" aria-hidden={round.id === endedId && ruleFace === 'waiting'}>
+                            <span class="ruleta-label">{$t('ruleta.secret_was')}</span>
+                            <b>{$t(kindOf(round.secret.kind).name)}</b>
+                            {#if round.secret.param}
+                                <span class="ruleta-param">{readParam(round.secret.kind, round.secret.param)}</span>
+                            {/if}
+                        </div>
+                    </div>
                 </div>
             {/if}
 

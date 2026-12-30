@@ -1429,5 +1429,6 @@
   "ruleta.reveal_names": "{name} nombra la regla…",
   "ruleta.reveal_says_mine": "Dices la frase…",
   "ruleta.reveal_names_mine": "Das con la regla…",
-  "ruleta.guess_slice": "Primero juega lo que dio la rueda; después, adivina."
+  "ruleta.guess_slice": "Primero juega lo que dio la rueda; después, adivina.",
+  "ruleta.secret_back": "La regla"
 }

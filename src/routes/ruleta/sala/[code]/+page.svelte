@@ -25,7 +25,7 @@
     import RuletaGuess from '#lib/components/RuletaGuess.svelte';
     import { resultCame } from '#lib/announce.js';
     import { SLICES, allowedLetters, isSlice, kindOf, sliceOf } from '#lib/oulipo/ruleta-rules.js';
-    import { REVEAL, revealAt, revealDings, revealPlan } from '#lib/oulipo/ruleta-reveal.js';
+    import { REVEAL, revealFrom } from '#lib/oulipo/ruleta-reveal.js';
     import { ROOM, bonusOf, valueOf } from '#lib/oulipo/ruleta-room-rules.js';
     import { SNEAK } from '#lib/oulipo/sneak-rules.js';
     import { SPIN_MS, angleOf, angleTo, colourOf, turnTo } from '#lib/oulipo/ruleta-wheel.js';
@@ -130,11 +130,19 @@
     /** The player a message names, and the code it names. */
     let who = $state('');
     let copied = $state('');
-    /** Where the reveal of a round's end stands while it is played: 0 the guess standing, 1 the cards turning, 2 the secret landed, 3 the rest; 3 before any, and once whole. */
+    /** Where the reveal of a round's end stands while it is played: 0 the guess standing, 1 the first secret, 2 the second, 3 the rest; 3 before any, and once whole. */
     let act = $state(3);
-    /** How long the guess stands before the first card turns, as this page found the round; `revealSkip` is how much of the reveal is over already. */
-    let revealHold = $state(/** @type {number} */ (REVEAL.holdMs));
+    /** How the cards of the result come: laid and turning one after another as this page is in time for them; still and open for a whole result. */
+    let revealDeal = $state(false);
+    /** How long before the first card turns, as this page found the round; `revealSkip` is how much of their turning is over already. */
+    let revealHold = $state(0);
     let revealSkip = $state(0);
+    /** The rule's card of a result: 'waiting' face down for its act, 'turning' as it turns over whole, 'open' — a page that learned of the end after its turn began finds it so. The page says it by data-rule, which the stylesheet reads. @type {'waiting' | 'turning' | 'open'} */
+    let ruleFace = $state('open');
+    /** Whether the result of the round was said as a result is (announce.js) by this page: once a round. */
+    let resultSaid = false;
+    /** The round whose reveal this page is playing: a reveal is begun once a round, and every later ask only moves it on. */
+    let revealOf = '';
     /** The reveal’s timers, to be let go with the page. @type {number[]} */
     let revealTimers = [];
     /** Whether a verdict stood when the room was last taken: a turn held by one is said to be this player’s once it is over. */
@@ -266,6 +274,9 @@
             notice = '';
             came = false;
             act = 3;
+            ruleFace = 'open';
+            revealDeal = false;
+            resultSaid = false;
         }
         view = /** @type {RuletaRoomView} */ (payload);
         phaseShown = status;
@@ -572,7 +583,7 @@
         const end = round?.end;
         if (!end || (end.how !== 'phrase' && end.how !== 'rule')) return '';
         const guess = [...(round?.trail ?? [])].reverse().find((one) => one.type === 'guess');
-        // What was guessed is not told here: the cards say the phrase as they turn, and the secret lands after them.
+        // What was guessed is not told here: the cards say the phrase as they turn, and the rule's card as it turns over.
         if (!guess || end.by !== guess.by) return '';
         return fill($t(end.how === 'rule' ? 'ruleta.reveal_names' : 'ruleta.reveal_says'), { name: guess.by });
     });
@@ -581,7 +592,10 @@
      * Play the reveal of a round that ended while the page was open, in acts, from
      * the moment the round ended by the server’s clock: every page of the room plays
      * it at the same pace, and a page that learned of the end late begins where the
-     * others are. A result found on a page stands whole.
+     * others are. The guess that took the round stands; then the secret that took it —
+     * the rule's card turning over whole, or the phrase's cards one after another —
+     * then the other, a breath after; and the rest rises once both are shown. A
+     * result found on a page stands whole.
      * @param {RuletaRoomView} room
      */
     function playReveal(room) {
@@ -589,35 +603,52 @@
         revealTimers = [];
         if (!came || room.status !== 'done' || !room.round?.end) {
             act = 3;
+            ruleFace = 'open';
+            revealDeal = false;
+            revealOf = '';
             return;
         }
         const letters = (room.round.words ?? []).join('').length;
         const since = Math.max(0, room.now - (room.round.end.at ?? room.now));
-        const stand = revealLine !== '';
-        const plan = revealPlan(letters, stand);
-        const now = revealAt(letters, since, stand);
-        revealHold = now.hold;
-        revealSkip = now.skip;
+        /** The phrase's cards first when the phrase took the round, the rule's card first when the rule did. @type {import('#lib/oulipo/ruleta-reveal.js').RevealHow} */
+        const how = { stand: revealLine !== '', first: room.round.end.how === 'rule' ? 'rule' : 'cards', known: false };
+        const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const now = revealFrom(letters, still ? Infinity : since, how);
+        revealDeal = now.deal;
+        revealHold = now.cardsAfter;
+        revealSkip = now.cardsSkip;
+        // A reveal is played once a round, and what the page has shown already stands: every later ask only moves it on — a clock read a moment late never takes an act back.
+        const fresh = revealOf !== room.round.id;
+        revealOf = room.round.id;
+        if (fresh) {
+            act = now.act;
+            ruleFace = 'waiting';
+        } else act = Math.max(act, now.act);
         if (now.whole) {
+            ruleFace = 'open';
             act = 3;
+            // For whoever asks that nothing move, the result stands whole at once, said as a result is; a result found whole is said by the layout.
+            if (still) void tick().then(() => resultCameOnce());
             return;
         }
-        act = now.act;
-        // For whoever asks that nothing move, the result stands whole at once, said as a result is.
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            revealSkip = REVEAL.lateMs;
-            act = 3;
-            void tick().then(() => {
-                const card = document.querySelector('.ruleta-done');
-                if (card && !document.hidden) resultCame(card);
-            });
-            return;
+        /** The rule's card turns over whole, on two notes of its own, and opens the act that is its own; struck once on a page, whatever asks follow. */
+        const turnRule = () => {
+            const first = ruleFace !== 'turning';
+            ruleFace = 'turning';
+            act = Math.max(act, now.ruleAct);
+            if (first) ring('secret');
+        };
+        // The rule's card: a page in time turns it when its moment comes; one that learned of the end while it turned turns it for what is left of its turn; one that learned once it lay open finds it so.
+        if (ruleFace === 'waiting') {
+            if (now.ruleAfter > 0) {
+                // Its moment is still ahead.
+            } else if (now.ruleEnd > 0) turnRule();
+            else ruleFace = 'open';
         }
-        /** What is due `ms` from the end of the round, when that is still ahead. @param {number} ms @param {() => void} then */
+        /** What is due in `ms`, when that is still ahead. @param {number} ms @param {() => void} then */
         const inA = (ms, then) => {
-            const wait = ms - since;
-            if (wait <= 0) return;
-            revealTimers.push(window.setTimeout(then, wait));
+            if (ms <= 0) return;
+            revealTimers.push(window.setTimeout(then, ms));
         };
         // The result is brought to the top of the screen where it is not in view.
         void tick().then(() => {
@@ -625,16 +656,24 @@
             const box = card?.getBoundingClientRect();
             if (box && !document.hidden && (box.top < 0 || box.top > window.innerHeight * 0.6)) card?.scrollIntoView({ block: 'start' });
         });
-        inA(plan.hold, () => (act = Math.max(act, 1)));
-        // A ding for every second card, as each turns.
-        for (const at of revealDings(letters, stand)) inA(at, () => ring('hit'));
-        inA(plan.secret, () => {
-            act = Math.max(act, 2);
-            // Said as a result is (announce.js): the chord, and the shower for whoever took the round by the secret.
-            const card = document.querySelector('.ruleta-done');
-            if (card && !document.hidden) resultCame(card);
+        // Each secret opens the act that is its own: the cards turn one after another, a ding for every second card;
+        inA(now.cardsAfter, () => (act = Math.max(act, now.cardsAct)));
+        for (const at of now.dings) inA(at, () => ring('hit'));
+        // and the rule's card turns over whole, a breath after the cards or a breath before them.
+        inA(now.ruleAfter, turnRule);
+        inA(now.ruleEnd, () => (ruleFace = 'open'));
+        inA(now.rest, () => {
+            act = 3;
+            void tick().then(() => resultCameOnce());
         });
-        inA(plan.rest, () => (act = 3));
+    }
+
+    /** Say the result as a result is (announce.js): the chord, and the shower for whoever took the round by the secret — once a round. */
+    function resultCameOnce() {
+        const card = document.querySelector('.ruleta-done');
+        if (!card || resultSaid || document.hidden) return;
+        resultSaid = true;
+        resultCame(card);
     }
 
 
@@ -1081,26 +1120,36 @@
         {#if round?.phase === 'done'}
             <!-- ── The round as it came out: who took it and how, the secret, the phrase, the points, what happened ── -->
             {@const how = round.end?.how ?? 'closed'}
-            <!-- The result is revealed in acts while the page is open for it (data-act, set as each is due, by the server’s clock: ruleta-reveal.js); a result found on a page stands whole. The result says whether this player took it by the secret, once the secret has landed: the layout sounds it, and a round taken so brings the shower (announce.js). -->
-            <section class="glass-surface card ruleta-done" class:came={came} data-act={came ? act : 3} aria-label={$t(`ruleta.room_end_title_${how}`)} data-win={!came || act >= 2 ? (round.end?.mine && how === 'rule' ? 'true' : 'false') : undefined}>
+            <!-- The result is revealed in acts while the page is open for it (data-act, set as each is due, by the server’s clock: ruleta-reveal.js): the phrase by its cards turning one after another, the rule by its card turning over whole (data-rule), the one that took the round first; a result found on a page stands whole. The result says whether this player took it by the secret once both are shown: the layout sounds it, and a round taken so brings the shower (announce.js). -->
+            <section class="glass-surface card ruleta-done" class:came={came} data-act={came ? act : 3} data-rule={came ? ruleFace : 'open'} style="--ruleta-flip: {REVEAL.flipMs}ms" aria-label={$t(`ruleta.room_end_title_${how}`)} data-win={!came || act >= 3 ? (round.end?.mine && how === 'rule' ? 'true' : 'false') : undefined}>
                 <h2><span>{$t(`ruleta.room_end_title_${how}`)}</span></h2>
                 {#if came && act === 0 && revealLine}
-                    <!-- The first act: the guess that took the round stands a moment, the cards still hidden. -->
+                    <!-- The first act: the guess that took the round stands a moment, the cards still hidden and the rule's card face down. -->
                     <p class="ruleta-reveal-line" aria-live="assertive">{revealLine}</p>
                 {/if}
                 <div class="reveal-phrase">
                     <p class="ruleta-label ruleta-phrase-title">{$t('ruleta.phrase_was')}</p>
-                    <RuletaTiles words={round.words} {longest} whole deal={came} after={revealHold} skip={revealSkip} />
+                    <RuletaTiles words={round.words} {longest} whole deal={came && revealDeal} after={revealHold} skip={revealSkip} />
                 </div>
 
                 {#if round.secret}
-                    <!-- The second act: the secret lands once the cards have turned. -->
-                    <div class="ruleta-secret reveal-secret">
-                        <span class="ruleta-label">{$t('ruleta.secret_was')}</span>
-                        <b>{$t(kindOf(round.secret.kind).name)}</b>
-                        {#if round.secret.param}
-                            <span class="ruleta-param">{readParam(round.secret.kind, round.secret.param)}</span>
-                        {/if}
+                    <!-- The rule has a card of its own: face down from the first act, it turns over whole in its act — the phrase is told by its cards, the rule by this one. -->
+                    <div class="ruleta-secret reveal-secret" aria-label={came && ruleFace === 'waiting' ? $t('ruleta.secret_back') : undefined}>
+                        <div class="ruleta-secret-inner">
+                            {#if came && ruleFace !== 'open'}
+                                <div class="ruleta-secret-side ruleta-secret-back" aria-hidden="true">
+                                    <span class="ruleta-seal" aria-hidden="true">?</span>
+                                    <span class="ruleta-secret-name">{$t('ruleta.secret_back')}</span>
+                                </div>
+                            {/if}
+                            <div class="ruleta-secret-side ruleta-secret-face" aria-hidden={came && ruleFace === 'waiting'}>
+                                <span class="ruleta-label">{$t('ruleta.secret_was')}</span>
+                                <b>{$t(kindOf(round.secret.kind).name)}</b>
+                                {#if round.secret.param}
+                                    <span class="ruleta-param">{readParam(round.secret.kind, round.secret.param)}</span>
+                                {/if}
+                            </div>
+                        </div>
                     </div>
                 {/if}
 

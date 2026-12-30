@@ -4971,15 +4971,62 @@ a.basta-variant:focus-visible {
   line-height: 1.45;
   color: var(--text-dim);
 }
+/* The rule has a card of its own on a result: face down until its act, it
+   turns over whole — as each card of the phrase turns, once and in one
+   piece. The page says where it stands (data-rule). */
 .ruleta-secret {
+  margin: 1.2rem 0 0;
+  perspective: 60rem;
+}
+.ruleta-secret-inner {
+  position: relative;
+  transform-style: preserve-3d;
+  transform: rotateY(0deg);
+}
+.ruleta-done[data-rule='open'] .ruleta-secret-inner {
+  transform: rotateY(180deg);
+}
+.ruleta-secret-side {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.2rem 0.6rem;
-  margin: 1.2rem 0 0;
   padding: 0.85rem 1rem;
   border-radius: 13px;
   background: var(--ruleta-soft);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.ruleta-secret-back {
+  position: absolute;
+  inset: 0;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.75rem;
+  border: 1.5px dashed color-mix(in srgb, var(--ruleta) 55%, transparent);
+}
+.ruleta-secret-face {
+  transform: rotateY(180deg);
+}
+.ruleta-seal {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border: 2px solid var(--ruleta);
+  border-radius: 50%;
+  color: var(--ruleta);
+  font-family: var(--font-heading);
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1;
+}
+.ruleta-secret-name {
+  font-family: var(--font-heading);
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--text-dim);
 }
 .ruleta-secret .ruleta-label {
   flex-basis: 100%;
@@ -5031,9 +5078,11 @@ a.basta-variant:focus-visible {
 /* A result that came while the page was open for it (.came, set by the page)
    is revealed in acts, and the page says which is due (data-act, from the
    server’s clock: ruleta-reveal.js), so that every page of a room plays it at
-   the same pace. The first act is a guess standing over the cards face down;
-   the second, the cards turning one after another and then the secret landing;
-   the third, the outcome and the points rising. A result found on a page stands still. */
+   the same pace. The first act is a guess standing over the cards face down
+   and the rule’s card face down; then the secret that took the round — the
+   cards turning one after another, or the rule’s card turning over whole —
+   then the other, a breath after; then the outcome and the points rising.
+   A result found on a page stands still. */
 .ruleta-reveal-line {
   margin: 0.6rem 0 0;
   font-family: var(--font-reading);
@@ -5042,9 +5091,7 @@ a.basta-variant:focus-visible {
   overflow-wrap: anywhere;
   animation: ruleta-rise 0.4s ease-out both;
 }
-/* The cards are there from the first act, face down and waiting (the deal’s delay, RuletaTiles.svelte): they turn in the second. */
-.ruleta-done[data-act='0'] .reveal-secret,
-.ruleta-done[data-act='1'] .reveal-secret,
+/* The cards are there from the first act, face down and waiting (the deal’s delay, RuletaTiles.svelte), and so is the rule’s card (data-rule); the rest waits for both. */
 .ruleta-done[data-act='0'] .reveal-rest,
 .ruleta-done[data-act='1'] .reveal-rest,
 .ruleta-done[data-act='2'] .reveal-rest {
@@ -5053,20 +5100,25 @@ a.basta-variant:focus-visible {
 .ruleta-done.came[data-act='3'] .reveal-rest {
   animation: ruleta-rise 0.5s ease-out both;
 }
-.ruleta-done.came[data-act='2'] .reveal-secret {
-  animation: ruleta-land 0.7s cubic-bezier(0.2, 0.8, 0.3, 1.25) both, ruleta-halo 0.9s ease-out 0.25s both;
+/* The rule’s card turns over whole in its act, a little larger as it passes edge-on, and its face shines once it lies open. */
+.ruleta-done.came[data-rule='turning'] .ruleta-secret-inner {
+  animation: ruleta-flip var(--ruleta-flip, 0.9s) cubic-bezier(0.45, 0.05, 0.2, 1) both;
 }
-.ruleta-done.came[data-act='2'] .ruleta-medal {
-  display: inline-block;
-  animation: ruleta-land 0.7s cubic-bezier(0.2, 0.8, 0.3, 1.25) both;
+.ruleta-done.came[data-rule='open'] .ruleta-secret-face {
+  animation: ruleta-halo 0.9s ease-out both;
 }
-/* The day’s result has the medal for its headline (.day), and the headline waits with the secret. */
+/* The day’s result has the medal for its headline (.day), and the headline waits for both secrets: it rises with the rest, the medal landing. */
 .ruleta-done.day.came[data-act='0'] > h2,
-.ruleta-done.day.came[data-act='1'] > h2 {
+.ruleta-done.day.came[data-act='1'] > h2,
+.ruleta-done.day.came[data-act='2'] > h2 {
   visibility: hidden;
 }
-.ruleta-done.day.came[data-act='2'] > h2 {
+.ruleta-done.day.came[data-act='3'] > h2 {
   animation: ruleta-rise 0.5s ease-out both;
+}
+.ruleta-done.came[data-act='3'] .ruleta-medal {
+  display: inline-block;
+  animation: ruleta-land 0.7s cubic-bezier(0.2, 0.8, 0.3, 1.25) both;
 }
 /* What the third act holds rises one after another. */
 .ruleta-done.came[data-act='3'] .reveal-rest > * {
@@ -5106,6 +5158,17 @@ a.basta-variant:focus-visible {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+@keyframes ruleta-flip {
+  from {
+    transform: rotateY(0deg);
+  }
+  50% {
+    transform: rotateY(90deg) scale(1.06);
+  }
+  to {
+    transform: rotateY(180deg);
   }
 }
 @keyframes ruleta-pop {
@@ -5206,6 +5269,8 @@ a.basta-variant:focus-visible {
   .ruleta-words.deal .ruleta-tile,
   .ruleta-done.came .reveal-phrase,
   .ruleta-done.came .reveal-secret,
+  .ruleta-done.came .ruleta-secret-inner,
+  .ruleta-done.came .ruleta-secret-face,
   .ruleta-done.came .reveal-rest,
   .ruleta-done.came .reveal-rest > *,
   .ruleta-done.came .ruleta-medal,

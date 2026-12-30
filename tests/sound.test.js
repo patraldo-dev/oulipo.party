@@ -64,8 +64,18 @@ describe('the sound of the timers', () => {
         assert.ok(hit[0].seconds < tones('open')[0].seconds, 'shorter than a sheet opening, for places follow a tenth of a second apart');
     });
 
+    it("the rule of Ruleta turns over on two low notes, the second a fifth above the first and held: no ding, for the cards are the dings", () => {
+        const secret = notes('secret');
+        assert.equal(secret.length, 2);
+        assert.ok(secret[1].at > secret[0].at, 'the second follows the first, as a card turns');
+        assert.ok(Math.abs(secret[1].hz / secret[0].hz - 1.5) < 0.01, 'a fifth up');
+        assert.ok(secret[1].seconds > secret[0].seconds, 'and held');
+        assert.ok(secret[1].hz < tones('hit')[0].hz, 'lower than a ding');
+        assert.ok(secret[0].hz < notes('medal')[0].hz, 'and lower than a medal’s chord, which follows it');
+    });
+
     it('every tone is short, soft and audible', () => {
-        for (const kind of /** @type {const} */ (['open', 'end', 'stop', 'won', 'lost', 'join', 'pop', 'resolve', 'win', 'hit'])) {
+        for (const kind of /** @type {const} */ (['open', 'end', 'stop', 'won', 'lost', 'join', 'pop', 'resolve', 'win', 'hit', 'secret'])) {
             for (const one of tones(kind)) {
                 assert.ok(one.seconds > 0.05 && one.seconds < 0.6, `${kind}: ${one.seconds}s`);
                 assert.ok(one.gain > 0.001 && one.gain < 0.2, `${kind}: gain ${one.gain}`);

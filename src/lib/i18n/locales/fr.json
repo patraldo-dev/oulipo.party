@@ -1429,5 +1429,6 @@
   "ruleta.reveal_names": "{name} nomme la règle…",
   "ruleta.reveal_says_mine": "Tu dis la phrase…",
   "ruleta.reveal_names_mine": "Tu trouves la règle…",
-  "ruleta.guess_slice": "Joue d’abord ce que la roue a donné ; devine ensuite."
+  "ruleta.guess_slice": "Joue d’abord ce que la roue a donné ; devine ensuite.",
+  "ruleta.secret_back": "La règle"
 }

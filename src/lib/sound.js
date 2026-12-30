@@ -3,7 +3,8 @@
 // clock, three when the clock runs out. Nothing between — no tick-tock.
 // Ruleta alone speaks as it goes: a tick for each slice that passes under
 // the pointer while its wheel turns, a note for each card as it turns over,
-// and a chord for a medal.
+// two low notes when the card of its rule turns over whole, and a chord for
+// a medal.
 // The tones are the browser's own, so no file is carried; they are off when
 // the player turns them off, which the browser remembers; and they stay
 // silent until the player has touched the page, as browsers insist. A timer
@@ -15,9 +16,10 @@
  * rules on a challenge; 'join' when someone comes into the voice of a room;
  * 'pop' when a message comes; 'resolve' when a result comes; 'win' when it is
  * a first place; 'tick' while the wheel of Ruleta turns; 'hit' for each place
- * of a letter of Ruleta's phrase found; 'medal' when a medal of Ruleta is
+ * of a letter of Ruleta's phrase found; 'secret' when the card of Ruleta's
+ * rule turns over, at the end of a round; 'medal' when a medal of Ruleta is
  * won that is no first place.
- * @typedef {'open' | 'end' | 'stop' | 'won' | 'lost' | 'join' | 'pop' | 'resolve' | 'win' | 'tick' | 'hit' | 'medal'} Ring
+ * @typedef {'open' | 'end' | 'stop' | 'won' | 'lost' | 'join' | 'pop' | 'resolve' | 'win' | 'tick' | 'hit' | 'secret' | 'medal'} Ring
  */
 /** One tone: when it starts after the ring begins, how long it sounds, how high, how loud. @typedef {{ at: number, seconds: number, hz: number, gain: number }} Tone */
 
@@ -72,6 +74,11 @@ const NOTES = {
     tick: [[0, 0.03, 1567.98, 0.03]],
     // A letter of Ruleta's phrase found: a ding for each of its places, struck as each of its cards turns over.
     hit: [[0, 0.22, 1174.66, 0.09]],
+    // The rule of Ruleta, turned over whole: two notes low, the second a fifth above the first and held — no ding, for the cards are the dings.
+    secret: [
+        [0, 0.3, 329.63, 0.085],
+        [0.16, 0.55, 493.88, 0.085]
+    ],
     // A medal of Ruleta: a chord held, with its fifth above it.
     medal: [
         [0, 0.5, 392, 0.065],
