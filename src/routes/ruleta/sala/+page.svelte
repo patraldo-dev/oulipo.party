@@ -7,6 +7,8 @@
      in the header of /ruleta, a touch away. The rooms' rounds are their own:
      the day's phrase stays on /ruleta. -->
 <script>
+
+    import RoomShare from '#lib/components/RoomShare.svelte';
     import { fill, t } from '#lib/i18n/index.js';
     import GameBar from '#lib/components/GameBar.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
@@ -112,6 +114,7 @@
                             <button class="btn-secondary small" type="button" onclick={() => copyCode(room.code)} disabled={busy !== ''}>
                                 {$t('siege.copy_code')}
                             </button>
+                            <RoomShare code={room.code} path={`/ruleta/sala/${room.code}`} game="hub.ruleta_title" disabled={busy !== ''} onsaid={(key) => (notice = key)} />
                             <button class="btn-secondary small" type="button" onclick={() => leave(room.code)} disabled={busy !== ''}>
                                 {busy === room.code ? '…' : $t('siege.leave')}
                             </button>

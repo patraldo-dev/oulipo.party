@@ -3,6 +3,8 @@
      (with code, status, one-tap Open, Copy code, and Leave), lets them start
      a new room, or enter one by typing a code or pasting a Siege link. -->
 <script>
+
+    import RoomShare from '#lib/components/RoomShare.svelte';
     import { goto } from '$app/navigation';
     import { page } from '$app/state';
     import { fill, t } from '#lib/i18n/index.js';
@@ -161,6 +163,7 @@
                             >
                                 {$t('siege.copy_code')}
                             </button>
+                            <RoomShare code={room.code} path={`/siege/${room.code}`} game="hub.siege_title" disabled={busy !== ''} onsaid={(key) => (notice = key)} />
                             {#if room.canLeave}
                                 <button
                                     class="btn-secondary small"

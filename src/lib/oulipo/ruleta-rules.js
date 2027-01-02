@@ -232,6 +232,34 @@ export function phraseWords(phrase) {
 export const folded = (text) => lettersOf(text);
 
 /**
+ * What a phrase shows so far, read at a glance where a rule is named: the
+ * first letter of each word as it stands on the tiles — '' where it is still
+ * hidden — and every letter come to light, each once, in the order of the
+ * alphabet. The page hands the phrase as its tiles hold it: a letter not yet
+ * asked for is a line, and a mark (an apostrophe, a hyphen, the final stop)
+ * stands as it is. Nothing is here that the tiles do not show; it is only
+ * nearer to the lists, which on a telephone stand a screen below them.
+ * @param {string[]} words
+ * @returns {{ initials: string[], letters: string[] }}
+ */
+export function readPhrase(words) {
+    const initials = [];
+    const letters = new Set();
+    for (const word of words) {
+        const chars = [...String(word ?? '')];
+        // A leading mark (an apostrophe a word may open with) is no initial.
+        let at = 0;
+        while (at < chars.length && chars[at] !== '_' && !/\p{L}/u.test(chars[at])) at += 1;
+        const first = chars[at] ?? '';
+        initials.push(first === '_' ? '' : folded(first));
+        for (const ch of chars) {
+            if (ch !== '_' && /\p{L}/u.test(ch)) letters.add(folded(ch));
+        }
+    }
+    return { initials, letters: [...letters].sort() };
+}
+
+/**
  * Does a phrase, as its words, keep a secret?
  * @param {string[]} words
  * @param {string} kind

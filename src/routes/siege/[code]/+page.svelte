@@ -21,6 +21,7 @@
     import { pieceView, savedPiece } from '#lib/piece.js';
     import { newlyLocked, nothingLocked } from '#lib/announce.js';
     import { toast } from '#lib/toasts.js';
+    import RoomShare from '#lib/components/RoomShare.svelte';
     import { reportPlayer, reportable } from '#lib/report.svelte.js';
 	import { suspiciousWords } from '#lib/spell.js';
 
@@ -473,6 +474,8 @@
                     <button class="btn-secondary small" type="button" onclick={copyLink} disabled={busy !== ''}>
                         {$t('siege.copy_link')}
                     </button>
+                    <!-- The code, shared from here (RoomShare.svelte): the phone's own sheet of sharing with the game, the code and the address. -->
+                    <RoomShare code={CODE} path={HERE} game="hub.siege_title" disabled={busy !== ''} onsaid={(key) => (notice = key)} />
                     {#if canSitOut}
                         <button class="btn-secondary small" type="button" onclick={sitOut} disabled={busy !== ''}>
                             {$t('siege.sit_out')}

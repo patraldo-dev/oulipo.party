@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SqliteD1, addUser, fakeAi } from './helpers.js';
 import { ACROSTICS, HARD_KINDS, KINDS, LETTERS, RULETA, SLICES, VOWELS, allowedLetters, alsoKeeps, checkPhrase, holdsRule, isParam, isSlice, judgeSecret, letterAllowed, letterIn, masked, medalOf, phraseWords, ruletaSecret, saidPhrase, sliceAt } from '../src/lib/oulipo/ruleta-rules.js';
-import { parametersOf } from '../src/lib/oulipo/ruleta-rules.js';
+import { parametersOf, readPhrase } from '../src/lib/oulipo/ruleta-rules.js';
 import { everyReservePhrase, reservePhrase, reservePhrases } from '../src/lib/oulipo/ruleta-reserves.js';
 import { decodeWordTable, unknownWords } from '../src/lib/words.js';
 import { SAPPHO_MODEL, THINKING_MODEL } from '../src/lib/server/sappho-persona.js';
@@ -1043,5 +1043,25 @@ describe('the day’s cleaning', () => {
         assert.equal(count(db, 'SELECT COUNT(*) AS n FROM ruleta_rounds WHERE user_id = ?', 'ana'), 1, 'a member’s round stays, though its day’s phrase is gone — it keeps its own');
         assert.equal(count(db, 'SELECT COUNT(*) AS n FROM ruleta_rounds WHERE user_id = ?', 'anon:g'), 0);
         assert.equal(count(db, 'SELECT COUNT(*) AS n FROM ruleta_rounds WHERE user_id = ?', 'anon:h'), 1);
+    });
+});
+
+// What the tiles show, read where a rule is named: the initials and the letters come to light.
+describe('readPhrase', () => {
+    it('reads the first letter of each word and every letter come to light, once, in the order of the alphabet', () => {
+        assert.deepEqual(readPhrase(['O_S', 'U_', 'LA_GO', 'I_IOMA', 'PA_A', 'OT_OS']), {
+            initials: ['o', 'u', 'l', 'i', 'p', 'o'],
+            letters: ['a', 'g', 'i', 'l', 'm', 'o', 'p', 's', 't', 'u']
+        });
+    });
+    it('an initial still hidden is empty, though the rest of its word has come to light', () => {
+        assert.deepEqual(readPhrase(['_ARGO', '__']), { initials: ['', ''], letters: ['a', 'g', 'o', 'r'] });
+    });
+    it('a mark is no letter, and a letter is one whatever is written over it', () => {
+        assert.deepEqual(readPhrase(['L\u2019_T\u00c9', 'D\u00cd_A.']), { initials: ['l', 'd'], letters: ['a', 'd', 'e', 'i', 'l', 't'] });
+    });
+    it('shows nothing as nothing', () => {
+        assert.deepEqual(readPhrase([]), { initials: [], letters: [] });
+        assert.deepEqual(readPhrase(['___']), { initials: [''], letters: [] });
     });
 });

@@ -794,6 +794,7 @@
                 on={mayName}
                 lead={guessLead}
                 hint={round.hint}
+                words={round.words}
                 sayNote={$t(lastChance ? 'ruleta.last_form_note' : 'ruleta.say_note')}
                 ruleNote={$t(lastChance ? 'ruleta.last_form_note' : 'ruleta.name_note')}
                 maySay={!round.phraseSaid}

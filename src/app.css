@@ -4865,6 +4865,109 @@ a.basta-variant:focus-visible {
   outline-offset: 1px;
   border-color: var(--accent);
 }
+/* A list that unfolds. The arrow a browser draws on a select is a grey hair
+   on a field that looks like a place to type, and on a telephone nothing says
+   it opens: so the browser's arrow goes, and a badge of its own stands at the
+   right end with a chevron. */
+.ruleta-list {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.ruleta-list select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 2.9rem;
+  padding: 0.5rem 3.2rem 0.5rem 0.85rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.ruleta-list select:disabled {
+  cursor: default;
+}
+.ruleta-list-icon {
+  position: absolute;
+  top: 50%;
+  right: 0.55rem;
+  width: 1.9rem;
+  height: 1.9rem;
+  transform: translateY(-50%);
+  padding: 0.2rem;
+  border-radius: 999px;
+  background: var(--contrast-bg);
+  color: var(--contrast-text);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.ruleta-list:has(select:disabled) .ruleta-list-icon {
+  opacity: 0.4;
+}
+/* What the tiles show, read where a rule is named: the first letter of each
+   word and the letters that have come to light, as small cards in the tiles'
+   own colours — a vowel wears the wheel's yellow, an initial still hidden is
+   a dashed card with a dot. Nothing is here that the tiles above do not show;
+   it is only a screen nearer. */
+.ruleta-reading {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+}
+.ruleta-reading-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.ruleta-reading-row dt {
+  flex: none;
+  width: 8.9rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-dim);
+}
+.ruleta-reading-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+}
+.ruleta-reading-chips b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.7rem;
+  height: 1.7rem;
+  padding: 0 0.22rem;
+  border: 1.5px solid var(--ruleta);
+  border-radius: 5px;
+  background: var(--ruleta-soft);
+  font-family: var(--font-heading);
+  font-size: 0.95rem;
+  font-style: normal;
+  font-weight: 800;
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--text);
+}
+.ruleta-reading-chips b.vowel {
+  border-color: color-mix(in srgb, var(--ruleta-c-1, #f7da21) 75%, var(--ruleta));
+  background: color-mix(in srgb, var(--ruleta-c-1, #f7da21) 42%, var(--surface));
+}
+.ruleta-reading-chips b.unknown {
+  border: 1.5px dashed var(--text-muted);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+.ruleta-reading-none {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
 /* Each label stands over its control: the longest name of a kind is never cut by the arrow of its list. */
 .ruleta-name-row {
   display: grid;
@@ -5208,6 +5311,13 @@ a.basta-variant:focus-visible {
   /* The guess’s field and its button are one column here: the button as wide as the panel. */
   .ruleta-guess-row {
     flex-direction: column;
+  }
+  /* The reading stands over its cards, as each label over its control, and the
+     cards keep a row of the column to themselves. */
+  .ruleta-reading-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.3rem;
   }
   .ruleta-verdict-what {
     font-size: 1.15rem;

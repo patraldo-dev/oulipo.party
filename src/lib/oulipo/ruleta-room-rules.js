@@ -9,9 +9,9 @@
 // everything the player had earned in the round. Saying the phrase ends the
 // round with a bonus for whoever said it, naming the secret restriction with a
 // greater one; a wrong naming passes the turn. A turn passes by itself when
-// its minute is spent. A move by a player's hand that passes the turn — a
+// its time is spent. A move by a player's hand that passes the turn — a
 // letter in vain, a phrase or a rule that was not it — stands first as a
-// verdict the whole table reads: the next turn's minute begins only once that
+// verdict the whole table reads: the next turn's time begins only once that
 // pause is over, and nothing moves while it stands. The points are counted
 // from a round's moves whenever they are read. Checked entirely in code;
 // nothing here asks a model.
@@ -32,10 +32,14 @@ export const ROOM = Object.freeze({
     ruleBonus: 250,
     /** What a place of a letter is worth under each slice. Double or nothing gives the double, and takes back all on a letter that is not there. */
     values: Object.freeze({ vowel: 10, consonant: 10, common: 20, oulipo: 30, noe: 20, free: 10, double: 20, hint: 0 }),
-    /** How long a turn may wait before it passes by itself. */
-    turnSeconds: 60,
+    /** How long a turn may wait before it passes by itself. Two minutes since 2027-01-01, for it was one: on a telephone, typing a guess — a phrase of six to ten words, or a rule chosen in two lists — did not fit in it, and on 2027-01-01 the turn passed under the player's thumbs twice while they typed. */
+    turnSeconds: 120,
     /** How long a move by a player's hand that passes the turn — a letter asked for in vain, a phrase or a rule that was not it — stands as read by the whole table before the next turn's minute begins. */
     verdictMs: 5000,
+    /** How long the page waits for the room to answer one of its calls before it lets go, says so and asks again (src/lib/api.js: post). A request that hung on the road held the page’s one busy flag for ever: on 2027-01-01 a player’s guess on a telephone never came, the buttons stood dead and no word was said while the turn ran out. Less than goneSeconds, that a page is never counted away for a road that says nothing. */
+    callMs: 12000,
+    /** How long the page waits for the opening of a round, the one call that may honestly take long: Gulliver has a phrase to write, and another page’s write may be waited for — the server’s own patience (once.js), 45 s. */
+    openCallMs: 45000,
     /** How much of a phrase said is kept on the trail, for the table to read what was said. */
     saidChars: 80,
     /** How long a player's page must have been quiet for their turn to pass at once: a page that is open asks at least every half a minute. */
@@ -145,7 +149,7 @@ export const secondsSince = (when, now) => {
     return at === null ? Number.MAX_SAFE_INTEGER : Math.max(0, (now - at) / 1000);
 };
 
-/** Has a turn waited past its minute? @param {unknown} turnAt @param {number} now */
+/** Has a turn waited past its time? @param {unknown} turnAt @param {number} now */
 export const turnIsLate = (turnAt, now) => secondsSince(turnAt, now) >= ROOM.turnSeconds;
 
 /** Has a player's page been quiet long enough for their turn to pass at once? @param {unknown} seenAt @param {number} now */
@@ -169,7 +173,7 @@ export function saidKept(said) {
 }
 
 /**
- * Whether a turn must pass now: its minute is spent, or its player's page has
+ * Whether a turn must pass now: its time is spent, or its player's page has
  * been quiet long enough; a player no longer in the room loses it at once.
  * @param {{ member: boolean, seenAt: unknown, turnAt: unknown }} turn
  * @param {number} now

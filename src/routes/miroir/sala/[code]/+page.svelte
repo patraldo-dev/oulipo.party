@@ -23,6 +23,7 @@
     import RoomVoice from '#lib/components/RoomVoice.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import RoomMembers from '#lib/components/RoomMembers.svelte';
+    import RoomShare from '#lib/components/RoomShare.svelte';
     import MiroirRoomLines from '#lib/components/MiroirRoomLines.svelte';
     import { MIROIR, MIRRORS, miroirTerms } from '#lib/oulipo/miroir-rules.js';
     import { ROOM, mirrorOfRound, pipsOf } from '#lib/oulipo/miroir-room-rules.js';
@@ -691,6 +692,8 @@
                     <button class="btn-secondary small" type="button" onclick={copyLink} disabled={busy !== ''}>
                         {$t('siege.copy_link')}
                     </button>
+                    <!-- The code, shared from here (RoomShare.svelte): the phone's own sheet of sharing with the game, the code and the address. -->
+                    <RoomShare code={CODE} path={`${HERE}/${CODE}`} game="hub.miroir_title" disabled={busy !== ''} onsaid={(key) => (notice = key)} />
                     {#if view.canTakeHost}
                         <button class="btn-secondary small" type="button" onclick={takeOver} disabled={busy !== ''}>
                             {$t('sneak.take')}

@@ -5,11 +5,17 @@
      the panel when it may be used and whose turn it is, and under it what a
      guess is worth and what a miss costs; the words are the page's, as a room
      differs from the day's round. While it may not be used, the panel folds to
-     its line. Choosing is all that happens here: the page sends. -->
+     its line. Choosing is all that happens here: the page sends.
+     The two lists wear a badge of their own that says they open, for the
+     arrow a browser draws is a grey hair on a field that looks like a place to
+     type. And where a rule is named the panel reads the tiles for the eye —
+     the first letter of each word and the letters that have come to light —
+     for on a telephone the phrase stands a screen above the lists, and a rule
+     that lives in its first letters cannot be seen from here. -->
 <script>
     import { tick, untrack } from 'svelte';
     import { t } from '#lib/i18n/index.js';
-    import { KINDS, isParam, kindOf, parametersOf } from '#lib/oulipo/ruleta-rules.js';
+    import { KINDS, VOWELS, isParam, kindOf, parametersOf, readPhrase } from '#lib/oulipo/ruleta-rules.js';
 
     /**
      * @type {{
@@ -23,13 +29,14 @@
      *   tried?: ReadonlySet<string>,
      *   resetKey?: string | number,
      *   hint?: string,
+     *   words?: string[],
      *   ids?: string,
      *   onsay: (text: string) => void,
      *   onname: (kind: string, param: string) => void,
      *   children?: import('svelte').Snippet
      * }}
      */
-    let { lang, on, lead, sayNote, ruleNote, maySay = true, busy = false, tried = new Set(), resetKey = '', hint = '', ids = 'ruleta', onsay, onname, children } = $props();
+    let { lang, on, lead, sayNote, ruleNote, maySay = true, busy = false, tried = new Set(), resetKey = '', hint = '', words = [], ids = 'ruleta', onsay, onname, children } = $props();
     // `lang`: the language the secret's kinds and parameters go by.
     // `on`: a guess may be made now.
     // `lead`: the line over the panel: when it may be used, and whose turn it is when it may not.
@@ -38,6 +45,7 @@
     // `tried`: what was named already and was not the secret, as `kind:param`.
     // `resetKey`: what begins the panel anew: a round.
     // `hint`: the hint the round holds, as its key — it names the kind of the secret, which comes forward on the list.
+    // `words`: the phrase as its tiles hold it — a string a word, a letter not yet asked for a line.
     // `ids`: the first part of the fields' ids, that a page's labels find their own.
     // `onsay`, `onname`: the page sends.
 
@@ -55,6 +63,39 @@
     const params = $derived(parametersOf(kind, lang));
     /** The naming is whole, and was not tried already. */
     const ready = $derived(isParam(kind, param, lang) && !tried.has(`${kind}:${String(param).toLowerCase()}`));
+    /** What the tiles show so far: the initials and the letters come to light. */
+    const reading = $derived(readPhrase(words));
+
+    /** The list of the kinds, to measure the name chosen against the room the list keeps for it. @type {HTMLElement | null} */
+    let kindList = $state(null);
+    /** The name chosen as a share of the list's own size: 1 when it stands whole, less when it would be cut. */
+    let fit = $state(1);
+
+    // The longest name of a kind does not stand whole in its list on a telephone,
+    // where the list keeps room for its badge: the name is measured with the page's
+    // own letter, and takes the size that lets it stand whole. A list is not a
+    // place to read a name cut short, when the name is what is being looked for.
+    $effect(() => {
+        const name = $t(kindOf(kind).name);
+        const list = kindList;
+        if (!list) return;
+        const measure = () => {
+            const select = list.querySelector('select');
+            if (!(select instanceof HTMLSelectElement)) return;
+            // Through `unknown`: the page's own Element and the select's are not one type to the checker.
+            const style = getComputedStyle(/** @type {Element} */ (/** @type {unknown} */ (select)));
+            const ctx = document.createElement('canvas').getContext('2d');
+            if (!ctx) return;
+            const base = 0.95 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+            ctx.font = `${style.fontStyle} ${style.fontWeight} ${base}px ${style.fontFamily}`;
+            const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            const needed = ctx.measureText(name).width;
+            fit = needed > room ? Math.max(0.78, Math.min(1, (room * 0.97) / needed)) : 1;
+        };
+        measure();
+        window.addEventListener('resize', measure);
+        return () => window.removeEventListener('resize', measure);
+    });
 
     /** A word of the acrostic as it is shown: OULIPO keeps its capitals; the others are ordinary words. @param {string} word */
     const shown = (word) => (word.toUpperCase() === 'OULIPO' ? 'OULIPO' : word.toLowerCase());
@@ -160,22 +201,50 @@
         {:else}
             <form class="ruleta-guess-form" onsubmit={submitName}>
                 <p class="note">{ruleNote}</p>
+                {#if reading.initials.length > 0}
+                    <dl class="ruleta-reading" aria-label={$t('ruleta.reading_label')}>
+                        <div class="ruleta-reading-row">
+                            <dt>{$t('ruleta.reading_initials')}</dt>
+                            <dd class="ruleta-reading-chips">
+                                {#each reading.initials as one, at (at)}
+                                    <b class:unknown={one === ''}>{one === '' ? '·' : one}</b>
+                                {/each}
+                            </dd>
+                        </div>
+                        <div class="ruleta-reading-row">
+                            <dt>{$t('ruleta.reading_letters')}</dt>
+                            <dd class="ruleta-reading-chips">
+                                {#each reading.letters as one (one)}
+                                    <b class:vowel={VOWELS.includes(one)}>{one}</b>
+                                {:else}
+                                    <span class="ruleta-reading-none">{$t('ruleta.reading_none')}</span>
+                                {/each}
+                            </dd>
+                        </div>
+                    </dl>
+                {/if}
                 <div class="ruleta-name-row">
                     <label for={`${ids}-kind`}>{$t('ruleta.kind_label')}</label>
-                    <select id={`${ids}-kind`} value={kind} onchange={(event) => pickKind(event.currentTarget.value)} disabled={busy}>
-                        {#each KINDS as one (one.id)}
-                            <option value={one.id}>{$t(one.name)}</option>
-                        {/each}
-                    </select>
+                    <span class="ruleta-list" bind:this={kindList}>
+                        <select id={`${ids}-kind`} value={kind} onchange={(event) => pickKind(event.currentTarget.value)} disabled={busy} style={fit < 1 ? `font-size: ${(0.95 * fit).toFixed(3)}rem` : null}>
+                            {#each KINDS as one (one.id)}
+                                <option value={one.id}>{$t(one.name)}</option>
+                            {/each}
+                        </select>
+                        <svg class="ruleta-list-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 8.5l7 7 7-7" /></svg>
+                    </span>
                     <span class="ruleta-kind-note">{$t(kindOf(kind).note)}</span>
                     {#if params.length > 1 || params[0] !== ''}
                         <label for={`${ids}-param`}>{$t(kindOf(kind).param === 'word' ? 'ruleta.param_word' : kindOf(kind).param === 'vowel' ? 'ruleta.param_vowel' : 'ruleta.param_letter')}</label>
-                        <select id={`${ids}-param`} bind:value={param} disabled={busy}>
-                            {#each params as one (one)}
-                                {@const was = tried.has(`${kind}:${one.toLowerCase()}`)}
-                                <option value={one} disabled={was}>{kind === 'acrostic' ? shown(one) : one}{was ? ` · ${$t('ruleta.tried')}` : ''}</option>
-                            {/each}
-                        </select>
+                        <span class="ruleta-list">
+                            <select id={`${ids}-param`} bind:value={param} disabled={busy}>
+                                {#each params as one (one)}
+                                    {@const was = tried.has(`${kind}:${one.toLowerCase()}`)}
+                                    <option value={one} disabled={was}>{kind === 'acrostic' ? shown(one) : one}{was ? ` · ${$t('ruleta.tried')}` : ''}</option>
+                                {/each}
+                            </select>
+                            <svg class="ruleta-list-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 8.5l7 7 7-7" /></svg>
+                        </span>
                     {/if}
                 </div>
                 <div class="ruleta-guess-actions">

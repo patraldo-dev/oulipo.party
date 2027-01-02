@@ -231,6 +231,15 @@ describe('ruleta-room-rules: the same wheel, worth points', () => {
         assert.equal(turnIsLate(until, now), false);
     });
 
+    it('lets a hung call go before the page is counted away or its turn is spent: the page waits twelve seconds for an answer, and asks again', () => {
+        assert.equal(ROOM.callMs, 12000);
+        assert.ok(ROOM.callMs < ROOM.goneSeconds * 1000, 'a page is gone only after forty seconds without an asking: a call let go is asked again before that');
+        assert.ok(ROOM.callMs < ROOM.turnSeconds * 1000, 'and before the turn’s clock is spent');
+        // The opening of a round alone may take long: Gulliver writes a phrase, and another page’s write may be waited for.
+        assert.equal(ROOM.openCallMs, 45000);
+        assert.ok(ROOM.openCallMs > ROOM.callMs, 'and waits longer than the rest');
+    });
+
     it('keeps of a phrase said what the table may read: its words on one line, and no more than eighty marks', () => {
         assert.equal(saidKept('  We went   walking\n with wild winds '), 'We went walking with wild winds');
         assert.equal(saidKept('x'.repeat(100)).length, ROOM.saidChars);
@@ -667,7 +676,7 @@ describe('saying the phrase and naming the secret', () => {
         const vain = await ask(db, 'ana', code, round.id, ABSENT);
         assert.equal(vain.round.turn.name, 'BO');
         assert.equal(vain.round.turn.holds, ROOM.verdictMs / 1000, 'the verdict stands before the next turn begins');
-        assert.equal(vain.round.turn.left, ROOM.turnSeconds, 'and the next turn keeps its whole minute');
+        assert.equal(vain.round.turn.left, ROOM.turnSeconds, 'and the next turn keeps its whole time');
         landed(db, code, 'free');
         await refuses(spin(db, 'bo', code, round.id), 409, 'verdict_standing');
         await refuses(ask(db, 'bo', code, round.id, 'a'), 409, 'verdict_standing');

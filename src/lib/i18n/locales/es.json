@@ -1286,7 +1286,7 @@
   "ruleta.room_trail_phrase_wrong": "{name} dice la frase: no era",
   "ruleta.room_trail_weaker": "{name} nombra «{named}»: se cumple, pero no es la secreta",
   "ruleta.room_trail_wrong": "{name} nombra «{named}»: no se cumple",
-  "ruleta.room_trail_pass_time": "El turno de {name} pasó: se acabó su minuto",
+  "ruleta.room_trail_pass_time": "El turno de {name} pasó: se acabó su tiempo",
   "ruleta.room_trail_pass_gone": "El turno de {name} pasó: no está jugando",
   "ruleta.room_end_rule": "{name} nombró la restricción secreta: se lleva la ronda, con +{n} puntos",
   "ruleta.room_end_phrase": "{name} dijo la frase: se lleva la ronda, con +{n} puntos",
@@ -1430,5 +1430,14 @@
   "ruleta.reveal_says_mine": "Dices la frase…",
   "ruleta.reveal_names_mine": "Das con la regla…",
   "ruleta.guess_slice": "Primero juega lo que dio la rueda; después, adivina.",
-  "ruleta.secret_back": "La regla"
+  "ruleta.secret_back": "La regla",
+  "ruleta.reading_label": "Lo que la frase muestra hasta ahora",
+  "ruleta.reading_initials": "Iniciales",
+  "ruleta.reading_letters": "Letras que aparecen",
+  "ruleta.reading_none": "Ninguna todavía",
+  "basta.room_sending": "Tu hoja no llegó todavía. Probando otra vez…",
+  "sneak.share_room": "Compartir",
+  "sneak.share_room_text": "A jugar {game} en oulipo.party · Sala {code}: {url}",
+  "sneak.room_shared_copy": "Enlace y código copiados.",
+  "ruleta.room_not_arrived": "Lo que enviaste no llegó. Vuelve a intentarlo."
 }

@@ -26,6 +26,7 @@
     import RoomVoice from '#lib/components/RoomVoice.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import RoomMembers from '#lib/components/RoomMembers.svelte';
+    import RoomShare from '#lib/components/RoomShare.svelte';
     import BastaSheet from '#lib/components/BastaSheet.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import { BASTA, BASTA_ROOM, LIVE_VARIANTS, keyOf, linesOf, namedVariant } from '#lib/oulipo/basta-rules.js';
@@ -339,30 +340,101 @@
         askAgain();
     }
 
+    /** True while a sheet is on its way to the room, so that a second asking — the clock under a button — waits for it and is not lost. */
+    let sending = false;
+    /** A sheet that waits to be sent: asked for while a sending or another act was on its way. @type {Record<string, string> | null} */
+    let waiting = null;
+
+    /**
+     * An answer that does not come in time is no answer: the page lets go of
+     * a call that says nothing, and will try again. `post` never throws, so
+     * the promise left behind is only ever late.
+     * @param {Promise<{ ok: boolean, payload: any }>} call
+     * @param {number} ms
+     */
+    const within = (call, ms) =>
+        new Promise((resolve) => {
+            const timer = window.setTimeout(() => resolve({ ok: false, payload: { error: 'slow' } }), ms);
+            call.then(
+                (answer) => {
+                    window.clearTimeout(timer);
+                    resolve(answer);
+                },
+                () => {
+                    window.clearTimeout(timer);
+                    resolve({ ok: false, payload: { error: 'slow' } });
+                }
+            );
+        });
+
+    /** Whether the round shown still takes this player's sheet: the grace after its clock is not spent. @param {{ id: string, endsAt: number }} shown */
+    const takesSheets = (shown) => clock + offset < shown.endsAt + BASTA_ROOM.graceSeconds * 1000;
+
     /**
      * Close this player's sheet with what is on it: by «¡Basta!» before the
      * clock, or by the clock itself. Only their own: the others keep their
-     * whole minute.
+     * whole minute. A sending that does not take — a road that says nothing,
+     * an answer that did not come, another act on its way — is tried again
+     * while the round still takes sheets, and said in words meanwhile: a
+     * sheet is never dropped in silence, for on a telephone it is a minute of
+     * typing (on 2027-01-01 one was, and its writer was told nothing).
      * @param {Record<string, string>} sent
      */
     async function close(sent) {
         const shown = view?.round;
-        if (!shown || shown.mine?.closed || busy !== '') return;
+        if (!shown || shown.mine?.closed) return;
+        // Something else is on its way for this page: the sheet waits for it.
+        if (sending || busy !== '') {
+            waiting = sent;
+            window.setTimeout(() => {
+                if (!waiting) return;
+                const next = waiting;
+                waiting = null;
+                const now = view?.round;
+                if (!now || now.id !== shown.id || now.mine?.closed) return;
+                if (!takesSheets(now)) {
+                    notice = 'basta.room_too_late';
+                    return;
+                }
+                void close(next);
+            }, BASTA_ROOM.retryMs);
+            return;
+        }
+        sending = true;
         busy = 'close';
         const used = Math.max(1, Math.min(shown.seconds, Math.round((clock + offset - shown.startsAt) / 1000)));
-        const { ok, payload } = await call('close', { code: CODE, roundId: shown.id, answers: sent, seconds: used });
+        const { ok, payload } = await within(call('close', { code: CODE, roundId: shown.id, answers: sent, seconds: used }), BASTA_ROOM.callMs);
+        sending = false;
         busy = '';
+        let again = false;
         if (ok && payload?.code) {
             take(payload);
             draft = {};
+            notice = '';
         } else if (payload?.error === 'not_a_member') {
             setApart();
         } else {
             // A sheet that came too late, or a round that is not this player's, is read off the room as it now stands; anything else is worth trying again.
-            notice = ERROR_KEYS[String(payload?.error ?? '')] ?? 'duel.error';
+            const settled = ['round_closed', 'round_not_started', 'not_in_round', 'no_round'].includes(String(payload?.error));
+            again = !settled;
+            notice = again ? 'basta.room_sending' : (ERROR_KEYS[String(payload?.error ?? '')] ?? 'duel.error');
             await ask();
         }
         askAgain();
+        // The sheet is sent again while the round still takes it: the one that waited, or this one.
+        if (waiting || again) {
+            const next = waiting ?? sent;
+            waiting = null;
+            window.setTimeout(() => {
+                const now = view?.round;
+                if (!now || now.id !== shown.id || now.mine?.closed) return;
+                if (!takesSheets(now)) {
+                    notice = 'basta.room_too_late';
+                    return;
+                }
+                void close(next);
+            }, BASTA_ROOM.retryMs);
+        }
     }
 
     async function leave() {
@@ -473,7 +545,13 @@
     });
 
     const onVisibility = () => {
-        if (!document.hidden) void ask();
+        if (document.hidden) return;
+        // A page that comes back after its clock was spent sends its sheet at once: a page in the background does not tick.
+        if (phase === 'write' && left <= 0 && !sentByClock) {
+            sentByClock = true;
+            void close(draft);
+        }
+        void ask();
     };
 
     onMount(() => {
@@ -575,6 +653,8 @@
                     <button class="btn-secondary small" type="button" onclick={copyLink} disabled={busy !== ''}>
                         {$t('siege.copy_link')}
                     </button>
+                    <!-- The code, shared from here (RoomShare.svelte): the phone's own sheet of sharing with the game, the code and the address. -->
+                    <RoomShare code={CODE} path={ROOM} game="hub.basta_title" disabled={busy !== ''} onsaid={(key) => (notice = key)} />
                     {#if view.canTakeHost}
                         <button class="btn-secondary small" type="button" onclick={takeOver} disabled={busy !== ''}>
                             {$t('sneak.take')}

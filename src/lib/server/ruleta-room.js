@@ -7,7 +7,7 @@
 // room; the slice says which letter may be asked for. A letter found keeps the
 // turn and is worth points; one asked for in vain passes the turn. Saying the
 // phrase or naming the secret ends the round; a wrong naming passes the turn.
-// A turn passes by itself when its minute is spent or its player is gone.
+// A turn passes by itself when its time is spent or its player is gone.
 // Whoever runs the room may close the round.
 //
 // The room itself — its code, who is in it, who runs it — is in rooms.js.

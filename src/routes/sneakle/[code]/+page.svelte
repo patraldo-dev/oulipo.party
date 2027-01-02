@@ -11,6 +11,7 @@
     import GameBar from '#lib/components/GameBar.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import RoomMembers from '#lib/components/RoomMembers.svelte';
+    import RoomShare from '#lib/components/RoomShare.svelte';
     import ReadablePiece from '#lib/components/ReadablePiece.svelte';
     import SneakPiece from '#lib/components/SneakPiece.svelte';
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
@@ -770,6 +771,8 @@
                     <button class="btn-secondary small" type="button" onclick={copyLink} disabled={busy !== ''}>
                         {$t('siege.copy_link')}
                     </button>
+                    <!-- The code, shared from here (RoomShare.svelte): the phone's own sheet of sharing with the game, the code and the address. -->
+                    <RoomShare code={CODE} path={HERE} game="hub.sneak_title" disabled={busy !== ''} onsaid={(key) => (notice = key)} />
                     {#if view.canTakeHost}
                         <button class="btn-secondary small" type="button" onclick={takeOver} disabled={busy !== ''}>
                             {$t('sneak.take')}

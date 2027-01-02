@@ -1286,7 +1286,7 @@
   "ruleta.room_trail_phrase_wrong": "{name} dit la phrase : ce n’était pas elle",
   "ruleta.room_trail_weaker": "{name} nomme « {named} » : vrai aussi, mais ce n’est pas la secrète",
   "ruleta.room_trail_wrong": "{name} nomme « {named} » : ce n’est pas vrai",
-  "ruleta.room_trail_pass_time": "Le tour de {name} est passé : sa minute est écoulée",
+  "ruleta.room_trail_pass_time": "Le tour de {name} est passé : son temps est écoulé",
   "ruleta.room_trail_pass_gone": "Le tour de {name} est passé : cette personne ne joue pas",
   "ruleta.room_end_rule": "{name} a nommé la restriction secrète : la manche lui revient, avec +{n} points",
   "ruleta.room_end_phrase": "{name} a dit la phrase : la manche lui revient, avec +{n} points",
@@ -1430,5 +1430,14 @@
   "ruleta.reveal_says_mine": "Tu dis la phrase…",
   "ruleta.reveal_names_mine": "Tu trouves la règle…",
   "ruleta.guess_slice": "Joue d’abord ce que la roue a donné ; devine ensuite.",
-  "ruleta.secret_back": "La règle"
+  "ruleta.secret_back": "La règle",
+  "ruleta.reading_label": "Ce que la phrase montre pour l’instant",
+  "ruleta.reading_initials": "Initiales",
+  "ruleta.reading_letters": "Lettres présentes",
+  "ruleta.reading_none": "Aucune pour l’instant",
+  "basta.room_sending": "Ta feuille n’est pas encore arrivée. On réessaie…",
+  "sneak.share_room": "Partager",
+  "sneak.share_room_text": "On joue à {game} sur oulipo.party · Salle {code} : {url}",
+  "sneak.room_shared_copy": "Lien et code copiés.",
+  "ruleta.room_not_arrived": "Ce que tu as envoyé n’est pas arrivé. Réessaie."
 }

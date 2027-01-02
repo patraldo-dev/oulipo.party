@@ -66,6 +66,10 @@ export const BASTA_ROOM = Object.freeze({
     openSeconds: 60,
     /** How long a sheet may take to arrive once the clock has stopped. */
     graceSeconds: 10,
+    /** How long the page waits for the room to answer the sending of a sheet before it lets go and tries again: a road that says nothing says no. */
+    callMs: 12000,
+    /** How soon the page tries again with a sheet that did not take. */
+    retryMs: 1500,
     /** How often Gulliver is asked to read a sheet before it stands as unread. */
     judgeTries: 3
 });

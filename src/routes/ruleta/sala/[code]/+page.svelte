@@ -4,7 +4,7 @@
      phrase under a secret restriction. The players spin the wheel one after
      another, in the order they entered the room; a letter found keeps the turn
      and is worth points, and saying the phrase or naming the secret ends the
-     round. A turn passes by itself when its minute is spent. Whoever runs the
+     round. A turn passes by itself when its time is spent. Whoever runs the
      room may close the round.
 
      The room itself — its code, who is in it, who runs it — is as Sneakle's,
@@ -20,6 +20,7 @@
     import RoomVoice from '#lib/components/RoomVoice.svelte';
     import GameIcon from '#lib/components/GameIcon.svelte';
     import RoomMembers from '#lib/components/RoomMembers.svelte';
+    import RoomShare from '#lib/components/RoomShare.svelte';
     import RuletaTiles from '#lib/components/RuletaTiles.svelte';
     import RuletaWheel from '#lib/components/RuletaWheel.svelte';
     import RuletaGuess from '#lib/components/RuletaGuess.svelte';
@@ -202,7 +203,7 @@
     /** The verdict says whose turn comes next. */
     const verdictNext = $derived(fill($t('ruleta.verdict_next'), { name: round?.turn?.name ?? '' }));
     /** The seconds the turn has left, counted here between two asks, and as a clock reads them. */
-    /** While a verdict holds the next turn its minute has not begun: the clock stands still. */
+    /** While a verdict holds the next turn its time has not begun: the clock stands still. */
     const turnLeft = $derived(held ? (round?.turn?.left ?? 0) : Math.max(0, Math.round((round?.turn?.left ?? 0) - (tock - (view?.now ?? tock)) / 1000)));
     const clock = $derived(`${Math.floor(turnLeft / 60)}:${String(turnLeft % 60).padStart(2, '0')}`);
     /** What the trail shows: the round's last moves, the newest first, and never a naming that was right (its ending says it). */
@@ -240,7 +241,10 @@
     }
 
     /** Call one of the room's endpoints. @param {string} path @param {unknown} [body] */
-    const call = (path, body) => post(`/api/ruleta/room/${path}`, body);
+    // Every call of the page waits no longer than ROOM.callMs: one that hangs on the road is let go, and comes back as nothing.
+    // The opening of a round may honestly take long, and waits ROOM.openCallMs.
+    /** @param {string} path @param {Record<string, unknown>} body @param {number} [ms] How long to wait for the answer */
+    const call = (path, body, ms = ROOM.callMs) => post(`/api/ruleta/room/${path}`, body, ms);
 
     /** True until the room has been taken for the first time: what stands then was there already. */
     let prime = true;
@@ -407,10 +411,12 @@
         notice = ERROR_KEYS[error] ?? 'duel.error';
     }
 
-    /** Read the room as it now stands, after a move that did not go through. @param {string} error */
+    /** Read the room as it now stands, after a move that did not go through — or whose answer never came. @param {string} error What the room said; nothing, when nothing came */
     async function refused(error) {
         if (error === 'not_a_member') return setApart();
-        notice = ERROR_KEYS[error] ?? 'duel.error';
+        // A call let go on the road (ROOM.callMs) comes back as no error at all. It is said in words: while it hung the panel’s
+        // buttons were dead, and on 2027-01-01 a player who pressed «Decirla» on a telephone was told nothing and saw the turn run out.
+        notice = error === '' ? 'ruleta.room_not_arrived' : (ERROR_KEYS[error] ?? 'duel.error');
         noticeIsNews = false;
         await ask();
     }
@@ -445,7 +451,7 @@
         if (!view?.canOpen || busy !== '') return;
         busy = 'open';
         notice = '';
-        const { ok, payload } = await call('open', { code: CODE });
+        const { ok, payload } = await call('open', { code: CODE }, ROOM.openCallMs);
         busy = '';
         if (ok && payload?.code) take(payload);
         else failed(String(payload?.error ?? ''));
@@ -933,6 +939,8 @@
                     <button class="btn-secondary small" type="button" onclick={copyLink} disabled={busy !== ''}>
                         {$t('siege.copy_link')}
                     </button>
+                    <!-- The code, shared from here (RoomShare.svelte): the phone's own sheet of sharing with the game, the code and the address. -->
+                    <RoomShare code={CODE} path={`${HERE}/${CODE}`} game="hub.ruleta_title" disabled={busy !== ''} onsaid={(key) => (notice = key)} />
                     {#if view.canTakeHost}
                         <button class="btn-secondary small" type="button" onclick={takeOver} disabled={busy !== ''}>
                             {$t('sneak.take')}
@@ -1026,6 +1034,7 @@
                     lead={guessLead}
                     sayNote={fill($t('ruleta.room_say_note'), { n: ROOM.phraseBonus })}
                     ruleNote={fill($t('ruleta.room_name_note'), { n: ROOM.ruleBonus })}
+                    words={round?.words ?? []}
                     {tried}
                     busy={busy !== ''}
                     resetKey={round?.id ?? ''}
