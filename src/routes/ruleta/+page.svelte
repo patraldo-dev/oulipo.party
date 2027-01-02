@@ -28,9 +28,10 @@
     import ShareDiscord from '#lib/components/ShareDiscord.svelte';
     import { post } from '#lib/api.js';
     import { resultCame } from '#lib/announce.js';
+    import { intoView } from '#lib/into-view.js';
     import { leave, toast } from '#lib/toasts.js';
-    import { ring, ticking } from '#lib/sound.js';
-    import { SPIN_MS, angleOf, angleTo, colourOf, turnTo } from '#lib/oulipo/ruleta-wheel.js';
+    import { ring } from '#lib/sound.js';
+    import { REST_MS, SPIN_MS, angleOf, angleTo, colourOf, turnTo } from '#lib/oulipo/ruleta-wheel.js';
     import { DAYS_OWN, RULETA, SLICES, allowedLetters, folded, isParam, isSlice, kindOf, sliceOf, trailGlyphs } from '#lib/oulipo/ruleta-rules.js';
     import { REVEAL, revealFrom } from '#lib/oulipo/ruleta-reveal.js';
 
@@ -106,8 +107,12 @@
     let still = $state(false);
     /** The wheel is turning. */
     let spinning = $state(false);
-    /** What stops the ticks of the wheel, while it turns. @type {(() => void) | null} */
-    let stopTicks = null;
+    /** The wheel stands out over the screen: a player’s own spin (RuletaWheel.svelte). */
+    let pop = $state(false);
+    /** What the wheel says under itself while it stands out: the slice's name, its note and the place of its colour. @type {{ name: string, note: string, colour: number } | null} */
+    let caption = $state(/** @type {{ name: string, note: string, colour: number } | null} */ (null));
+    /** What sends the wheel back into its place once it has rested there. */
+    let rest = 0;
     /** The panel of guessing (RuletaGuess.svelte): it holds the kind, the parameter and the phrase; its field takes the cursor when a guess is all that remains. @type {{ focus: () => void } | null} */
     let guess = $state(/** @type {{ focus: () => void } | null} */ (null));
     /** Where the reveal of a result stands while it is played: 0 the guess standing, 1 the first secret, 2 the second, 3 the rest; 3 before any, and once whole. */
@@ -349,29 +354,43 @@
         void prepare();
     }
 
-    /** Spin the wheel: the server draws the slice, and the wheel turns here until it is under the pointer. */
+    /** Spin the wheel: the server draws the slice, and the wheel turns here until it is under the pointer — standing out over the screen, for a player's own spin. */
     async function spin() {
         if (!maySpin) return;
         spinning = true;
         landed = '';
+        caption = null;
+        // The wheel comes out to the middle of the screen while the server draws, unless the player asked for no movement.
+        const turning = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : SPIN_MS + 150;
+        window.clearTimeout(rest);
+        pop = turning > 0;
         const { ok, payload } = await post('/api/ruleta/spin', { replay: playing });
         const sent = /** @type {RuletaRoundView | null} */ (ok ? (payload?.round ?? null) : null);
-        const given = String(sent?.slice ?? '');
+        // The slice that loses the turn is taken back as it is given: the round has spent the turn already, and says which slice it was (`gave`, '' for any other slice).
+        const given = String(sent?.gave || sent?.slice || '');
         if (sent?.replay === playing && isSlice(given)) {
             if (!sameDay(sent)) return;
             keep(sent);
-            // The wheel speaks while it turns, unless the player asked for no movement.
-            const turning = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : SPIN_MS + 150;
-            stopTicks?.();
-            stopTicks = turning ? ticking(turning) : null;
-            // Never a shorter way back: at least two whole turns ahead of where the wheel stands.
-            wheelTurns = turnTo(wheelTurns, angleTo(given));
+            const lost = sent.gave === 'lose';
+            caption = { name: $t(sliceOf(given).name), note: $t(sliceOf(given).note), colour: colourOf(given) };
+            // Never a shorter way back: SPIN.turns whole turns ahead of where the wheel stands. The wheel turns itself (RuletaWheel.svelte), and the page hears its pegs.
+            if (turning) wheelTurns = turnTo(wheelTurns, angleTo(given));
+            else {
+                still = true;
+                wheelTurns = angleTo(given);
+                window.requestAnimationFrame(() => window.requestAnimationFrame(() => (still = false)));
+            }
             window.setTimeout(
                 () => {
-                    stopTicks?.();
-                    stopTicks = null;
                     spinning = false;
                     landed = given;
+                    // The wheel takes the turn itself: said aloud, and heard.
+                    if (lost) {
+                        tell($t('ruleta.toast_lose'), 'bad');
+                        ring('lost');
+                    }
+                    // After a rest there, big, the wheel goes back into its place.
+                    rest = window.setTimeout(() => (pop = false), turning ? REST_MS : 0);
                     // The keys take the focus from here: whoever turned the wheel may go on by keyboard.
                     void tick().then(focusAKey);
                 },
@@ -379,6 +398,7 @@
             );
             return;
         }
+        pop = false;
         spinning = false;
         complain(payload);
     }
@@ -406,6 +426,8 @@
             landed = '';
             saidOfMove(sent);
             if (lastChance) tell($t('ruleta.last_toast'), 'bad');
+            // The hint just taken is brought into view when it began under the fold: on a telephone the wheel’s row may end at the very edge of the screen.
+            if (letter === '' && sent.hint) void tick().then(() => intoView('.ruleta-hint'));
             return;
         }
         complain(payload);
@@ -581,7 +603,7 @@
         window.addEventListener('keydown', typedKey);
         if (!rounds.some((one) => one.replay === DAYS_OWN)) void prepare();
         return () => {
-            stopTicks?.();
+            window.clearTimeout(rest);
             for (const timer of revealTimers) window.clearTimeout(timer);
             window.removeEventListener('keydown', typedKey);
         };
@@ -728,7 +750,7 @@
                 </p>
             {:else if !round.phraseSaid}
                 <div class="ruleta-top">
-                    <RuletaWheel turns={wheelTurns} {still} />
+                    <RuletaWheel turns={wheelTurns} {still} {pop} {caption} onpeg={() => ring('tick')} />
 
                     <div class="ruleta-side">
                         <p class="ruleta-says" aria-live="polite">
@@ -750,6 +772,11 @@
                         {/if}
                     </div>
                 </div>
+
+                {#if round.hint}
+                    <!-- The hint beside the button that took it, under the wheel: on a telephone it stood below the keys, a scroll away (the user, 2027-01-01). -->
+                    <p class="ruleta-hint"><b>{$t('ruleta.hint_label')}</b><span>{$t(round.hint)}</span></p>
+                {/if}
 
                 <!-- What the wheel holds, so a player knows what a turn may ask of them. -->
                 <ul class="ruleta-legend" aria-label={$t('ruleta.wheel_label')}>
@@ -781,10 +808,6 @@
                 {:else if waiting !== 'hint'}
                     <p class="ruleta-key-note">{$t('ruleta.ask_letter')}</p>
                 {/if}
-            {/if}
-
-            {#if round.hint}
-                <p class="ruleta-hint"><b>{$t('ruleta.hint_label')}</b><span>{$t(round.hint)}</span></p>
             {/if}
 
             <!-- Guessing, in one panel (RuletaGuess.svelte): the phrase said or the secret named, one field and one button for each, and Enter sends. With the phrase said, the way to keep the bronze; on the last chance, the way to the answer. -->

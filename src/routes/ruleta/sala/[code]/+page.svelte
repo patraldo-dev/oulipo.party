@@ -25,14 +25,15 @@
     import RuletaWheel from '#lib/components/RuletaWheel.svelte';
     import RuletaGuess from '#lib/components/RuletaGuess.svelte';
     import { resultCame } from '#lib/announce.js';
+    import { intoView } from '#lib/into-view.js';
     import { SLICES, allowedLetters, isSlice, kindOf, sliceOf } from '#lib/oulipo/ruleta-rules.js';
     import { REVEAL, revealFrom } from '#lib/oulipo/ruleta-reveal.js';
     import { ROOM, bonusOf, valueOf } from '#lib/oulipo/ruleta-room-rules.js';
     import { SNEAK } from '#lib/oulipo/sneak-rules.js';
-    import { SPIN_MS, angleOf, angleTo, colourOf, turnTo } from '#lib/oulipo/ruleta-wheel.js';
+    import { REST_MS, SPIN_MS, angleOf, angleTo, colourOf, turnTo } from '#lib/oulipo/ruleta-wheel.js';
     import { post } from '#lib/api.js';
     import { toast } from '#lib/toasts.js';
-    import { ring, ticking } from '#lib/sound.js';
+    import { ring } from '#lib/sound.js';
 
     /** @typedef {import('#lib/oulipo/types.js').RuletaRoomView} RuletaRoomView */
     /** @typedef {NonNullable<RuletaRoomView['round']>} Round */
@@ -116,8 +117,12 @@
     let still = $state(false);
     /** The wheel is turning. */
     let spinning = $state(false);
-    /** What stops the ticks of the wheel, while it turns. @type {(() => void) | null} */
-    let stopTicks = null;
+    /** The wheel stands out over the screen: a player’s own spin (RuletaWheel.svelte). */
+    let pop = $state(false);
+    /** What the wheel says under itself while it stands out: the slice's name, its note and the place of its colour. @type {{ name: string, note: string, colour: number } | null} */
+    let caption = $state(/** @type {{ name: string, note: string, colour: number } | null} */ (null));
+    /** What sends the wheel back into its place once it has rested there. */
+    let rest = 0;
     /** The last move the page has spoken for, as the round, the length of the trail and the move's own mark. */
     let markShown = '';
     /** A move's points on their way from the cards to the table: where they start, and how far they go, in the screen's own measure. @type {{ id: number, points: number, x: number, y: number, dx: number, dy: number }[]} */
@@ -190,8 +195,8 @@
     const mayName = $derived(quiet && myTurn && !held);
     /** The move whose verdict stands; null when none does. */
     const standing = $derived(held ? (round?.trail?.at(-1) ?? null) : null);
-    /** It is a move by a hand that passed the turn: a letter asked for in vain, a phrase or a rule that was not it. */
-    const standingPass = $derived(Boolean(standing && ((standing.type === 'letter' && !standing.found) || (standing.type === 'guess' && !standing.ok))));
+    /** It is a move that passed the turn: a letter asked for in vain, a phrase or a rule that was not it — or the wheel's own, the slice that loses the turn. */
+    const standingPass = $derived(Boolean(standing && ((standing.type === 'letter' && !standing.found) || (standing.type === 'guess' && !standing.ok) || (standing.type === 'pass' && standing.why === 'wheel'))));
     /** What stands over the guessing panel: whose guesses they are, or an invitation. */
     const guessLead = $derived.by(() => {
         if (held) return $t('ruleta.room_guess_standing');
@@ -328,7 +333,7 @@
         if (first || !last || mark === before || room.status !== 'playing') return;
         if (last.type !== 'letter' || !last.found) {
             // A move by a hand that passed the turn stands as a verdict on every page; the others at the table hear of it.
-            if (!last.mine && (last.type === 'letter' || last.type === 'guess')) toast(trailText(last), 'bad');
+            if (!last.mine && (last.type === 'letter' || last.type === 'guess' || (last.type === 'pass' && last.why === 'wheel'))) toast(trailText(last), 'bad');
             return;
         }
         // A ding for each place the letter has, as each of its cards turns over — as in the day's round; one at the least, and ten at the most.
@@ -464,23 +469,34 @@
         notice = '';
         spinning = true;
         landed = '';
+        caption = null;
+        // The wheel comes out to the middle of the screen while the server draws, unless the player asked for no movement.
+        const turning = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : SPIN_MS + 150;
+        window.clearTimeout(rest);
+        pop = turning > 0;
         const { ok, payload } = await call('spin', { code: CODE, roundId: round?.id });
-        const given = String(payload?.round?.slice ?? '');
-        if (ok && payload?.code && isSlice(given) && payload.round.turn?.mine) {
+        // The slice that loses the turn is taken back as it is given — the move stands on the trail — and the wheel still shows it.
+        const last = payload?.round?.trail?.at(-1);
+        const lost = Boolean(ok && payload?.code && last?.mine && last.type === 'pass' && last.why === 'wheel');
+        const given = lost ? 'lose' : String(payload?.round?.slice ?? '');
+        if (ok && payload?.code && isSlice(given) && (lost || payload.round.turn?.mine)) {
             take(payload);
-            // The wheel speaks while it turns, unless the player asked for no movement.
-            const turning = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : SPIN_MS + 150;
-            stopTicks?.();
-            stopTicks = turning ? ticking(turning) : null;
-            // Never a shorter way back: at least two whole turns ahead of where the wheel stands.
-            wheelTurns = turnTo(wheelTurns, angleTo(given));
+            caption = { name: $t(sliceOf(given).name), note: $t(sliceOf(given).note), colour: colourOf(given) };
+            // Never a shorter way back: SPIN.turns whole turns ahead of where the wheel stands. The wheel turns itself (RuletaWheel.svelte), and the page hears its pegs.
+            if (turning) wheelTurns = turnTo(wheelTurns, angleTo(given));
+            else {
+                still = true;
+                wheelTurns = angleTo(given);
+                window.requestAnimationFrame(() => window.requestAnimationFrame(() => (still = false)));
+            }
             window.setTimeout(
                 () => {
-                    stopTicks?.();
-                    stopTicks = null;
                     spinning = false;
                     landed = given;
                     askAgain();
+                    if (lost) ring('lost');
+                    // After a rest there, big, the wheel goes back into its place.
+                    rest = window.setTimeout(() => (pop = false), turning ? REST_MS : 0);
                     // The keys take the focus from here: whoever turned the wheel may go on by keyboard.
                     void tick().then(focusAKey);
                 },
@@ -488,6 +504,7 @@
             );
             return;
         }
+        pop = false;
         spinning = false;
         await refused(String(payload?.error ?? ''));
         askAgain();
@@ -517,6 +534,8 @@
             if (mine?.type === 'hint') {
                 notice = String(payload?.round?.hint ?? '');
                 noticeIsNews = true;
+                // The hint just taken is brought into view when it began under the fold: on a telephone the wheel’s row may end at the very edge of the screen.
+                void tick().then(() => intoView('.ruleta-hint'));
             } else if (mine?.type === 'letter' && payload?.round?.phase !== 'done') {
                 noticePoints = Number(mine.points ?? 0);
                 // A letter in vain is not said here: it stands as a verdict before the whole table (the banner of the stage).
@@ -562,12 +581,14 @@
 
     /** What the one who made the move did, in a word. @param {Move} one */
     function verdictWho(one) {
+        if (one.type === 'pass') return fill($t('ruleta.verdict_spun'), { name: one.by });
         if (one.type === 'letter') return fill($t('ruleta.verdict_asked'), { name: one.by });
         return fill($t(one.phrase ? 'ruleta.verdict_said' : 'ruleta.verdict_named'), { name: one.by });
     }
 
     /** What they asked for, said or named. @param {Move} one */
     function verdictWhat(one) {
+        if (one.type === 'pass') return $t('ruleta.slice_lose');
         if (one.type === 'letter') return fill($t('ruleta.the_letter'), { letter: one.letter.toUpperCase() });
         if (one.phrase) return one.said;
         const [which, value = ''] = one.why.split(':');
@@ -576,6 +597,7 @@
 
     /** What it came to. @param {Move} one */
     function verdictSay(one) {
+        if (one.type === 'pass') return $t('ruleta.verdict_lose');
         if (one.type === 'letter') return $t(one.slice === 'double' ? 'ruleta.verdict_absent_double' : 'ruleta.verdict_absent');
         if (one.phrase) return $t('ruleta.verdict_phrase_wrong');
         return $t(one.weaker ? 'ruleta.verdict_weaker' : 'ruleta.verdict_wrong');
@@ -787,7 +809,7 @@
             const [which, value = ''] = one.why.split(':');
             return fill($t(one.weaker ? 'ruleta.room_trail_weaker' : 'ruleta.room_trail_wrong'), { name: one.by, named: namedLabel(which, value) });
         }
-        if (one.type === 'pass') return fill($t(one.why === 'time' ? 'ruleta.room_trail_pass_time' : 'ruleta.room_trail_pass_gone'), { name: one.by });
+        if (one.type === 'pass') return fill($t(one.why === 'time' ? 'ruleta.room_trail_pass_time' : one.why === 'wheel' ? 'ruleta.room_trail_lose' : 'ruleta.room_trail_pass_gone'), { name: one.by });
         if (!one.by) return $t('ruleta.room_end_bygone');
         if (one.why === 'closed') return fill($t('ruleta.room_end_closed'), { name: one.by });
         return fill($t(`ruleta.room_end_${one.why}`), { name: one.by, n: bonusOf(one.why) });
@@ -844,7 +866,7 @@
         const ticking = window.setInterval(() => (tock = Date.now()), 1000);
         return () => {
             stopPolling();
-            stopTicks?.();
+            window.clearTimeout(rest);
             for (const timer of revealTimers) window.clearTimeout(timer);
             window.clearInterval(ticking);
             document.removeEventListener('visibilitychange', onVisibility);
@@ -998,7 +1020,7 @@
 
                 <div class="ruleta-top">
                     <!-- The wheel both pages turn (RuletaWheel.svelte): the server draws the slice. -->
-                    <RuletaWheel turns={wheelTurns} {still} />
+                    <RuletaWheel turns={wheelTurns} {still} {pop} {caption} onpeg={() => ring('tick')} />
                     <div class="ruleta-side">
                         <p class="ruleta-says" aria-live="polite">
                             {#if spinning}
@@ -1008,7 +1030,7 @@
                                 <span class="ruleta-label">{$t('ruleta.slice_label')}</span>
                                 <b><i style="background: var(--ruleta-c-{colourOf(landed)})" aria-hidden="true"></i>{$t(given.name)}</b>
                                 <span>{$t(given.note)}</span>
-                                {#if landed !== 'hint'}
+                                {#if landed !== 'hint' && landed !== 'lose'}
                                     <span class="worth">{fill($t('ruleta.room_slice_worth'), { n: valueOf(landed) })}</span>
                                 {/if}
                             {:else if !myTurn}
@@ -1026,6 +1048,11 @@
                         {/if}
                     </div>
                 </div>
+
+                {#if round.hint}
+                    <!-- The hint beside the button that took it, under the wheel (the user, 2027-01-01): this player’s alone, for the server gives it to whoever took it. -->
+                    <p class="ruleta-hint"><b>{$t('ruleta.hint_label')}</b><span>{$t(round.hint)}</span></p>
+                {/if}
 
                 <!-- Guessing, in one panel (RuletaGuess.svelte): the phrase said or the secret named, awake through a turn of this player’s, before the wheel or after it. The panel begins again with each round. -->
                 <RuletaGuess
@@ -1077,11 +1104,6 @@
                     <p class="ruleta-key-note">{$t('ruleta.slice_hint_note')}</p>
                 {:else}
                     <p class="ruleta-key-note">{myTurn ? $t('ruleta.ask_letter') : fill($t('ruleta.room_keys_other'), { name: round.turn?.name ?? '' })}</p>
-                {/if}
-
-                {#if round.hint}
-                    <!-- The hint is this player's alone: the server gives it to whoever took it. -->
-                    <p class="ruleta-hint"><b>{$t('ruleta.hint_label')}</b><span>{$t(round.hint)}</span></p>
                 {/if}
 
 

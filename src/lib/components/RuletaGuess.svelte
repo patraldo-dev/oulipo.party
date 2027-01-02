@@ -6,6 +6,10 @@
      guess is worth and what a miss costs; the words are the page's, as a room
      differs from the day's round. While it may not be used, the panel folds to
      its line. Choosing is all that happens here: the page sends.
+     The phrase may also be said aloud (dictate.js): a microphone at the
+     end of the field writes what is heard into it, as it comes, after what
+     stands there — to be seen and set right; it is sent only by the hand.
+     And the hint, when the round holds one, stands over the lists it is used with.
      The two lists wear a badge of their own that says they open, for the
      arrow a browser draws is a grey hair on a field that looks like a place to
      type. And where a rule is named the panel reads the tiles for the eye —
@@ -16,6 +20,7 @@
     import { tick, untrack } from 'svelte';
     import { t } from '#lib/i18n/index.js';
     import { KINDS, VOWELS, isParam, kindOf, parametersOf, readPhrase } from '#lib/oulipo/ruleta-rules.js';
+    import { canDictate, dictate } from '#lib/dictate.js';
 
     /**
      * @type {{
@@ -58,6 +63,44 @@
     let param = $state('');
     /** Where the phrase is typed. @type {HTMLInputElement | null} */
     let field = $state(null);
+    /** Whether this browser listens: known once the page is on its feet. */
+    let mayDictate = $state(false);
+    /** The browser is listening to the player. */
+    let listening = $state(false);
+    /** What the listening came to, in words, when it was not words. */
+    let said = $state('');
+    /** @type {{ stop: () => void } | null} */
+    let ear = null;
+    $effect(() => {
+        mayDictate = canDictate();
+    });
+    $effect(() => {
+        // The panel folded (the turn passed, a slice waits to be played): the listening ends with it, and what was heard stays in the field.
+        if (!on) ear?.stop();
+    });
+
+    /** Say the phrase aloud: it is written into the field as it is heard, after what stands there, to be seen and set right; a second touch ends the listening. */
+    function speak() {
+        if (listening) {
+            ear?.stop();
+            return;
+        }
+        if (busy) return;
+        const before = text.trim();
+        said = '';
+        listening = true;
+        ear = dictate(lang, {
+            heard: (words, final) => (text = [before, words.trim()].filter(Boolean).join(' ') + (final ? '' : ' ')),
+            done: (why) => {
+                listening = false;
+                ear = null;
+                text = text.trim();
+                if (why === 'refused') said = 'ruleta.dictate_refused';
+                else if (why === 'failed' || why === 'gone') said = 'ruleta.dictate_failed';
+                else if (why === 'quiet' && text === before) said = 'ruleta.dictate_none';
+            }
+        });
+    }
 
     /** The parameters the kind chosen may be named with. */
     const params = $derived(parametersOf(kind, lang));
@@ -194,13 +237,30 @@
             <form class="ruleta-guess-form" onsubmit={submitPhrase}>
                 <p class="note">{sayNote}</p>
                 <div class="ruleta-guess-row">
-                    <input type="text" bind:this={field} bind:value={text} placeholder={$t('ruleta.phrase_placeholder')} autocomplete="off" autocapitalize="off" spellcheck="false" aria-label={$t('ruleta.phrase_placeholder')} />
+                    {#if mayDictate}
+                        <!-- The microphone at the right end of the field (dictate.js): what is heard is written here as it comes. -->
+                        <div class="ruleta-dictate" class:listening>
+                            <input type="text" bind:this={field} bind:value={text} placeholder={$t('ruleta.phrase_placeholder')} autocomplete="off" autocapitalize="off" spellcheck="false" aria-label={$t('ruleta.phrase_placeholder')} />
+                            <button type="button" class="ruleta-mic" class:listening onclick={speak} disabled={busy} aria-pressed={listening} aria-label={$t(listening ? 'ruleta.listening' : 'ruleta.dictate')} title={$t(listening ? 'ruleta.listening' : 'ruleta.dictate')}>
+                                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3" fill="currentColor" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+                            </button>
+                        </div>
+                    {:else}
+                        <input type="text" bind:this={field} bind:value={text} placeholder={$t('ruleta.phrase_placeholder')} autocomplete="off" autocapitalize="off" spellcheck="false" aria-label={$t('ruleta.phrase_placeholder')} />
+                    {/if}
                     <button type="submit" class="btn-primary" disabled={busy || text.trim() === ''}>{$t('ruleta.say_it')}</button>
                 </div>
+                {#if said}
+                    <p class="note ruleta-said" aria-live="polite">{$t(said)}</p>
+                {/if}
             </form>
         {:else}
             <form class="ruleta-guess-form" onsubmit={submitName}>
                 <p class="note">{ruleNote}</p>
+                {#if hint}
+                    <!-- The hint over the lists it is used with: it names the class of the secret, which comes forward on the list below. -->
+                    <p class="ruleta-hint ruleta-hint-panel"><b>{$t('ruleta.hint_label')}</b><span>{$t(hint)}</span></p>
+                {/if}
                 {#if reading.initials.length > 0}
                     <dl class="ruleta-reading" aria-label={$t('ruleta.reading_label')}>
                         <div class="ruleta-reading-row">

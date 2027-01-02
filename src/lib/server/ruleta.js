@@ -20,7 +20,7 @@
 /** @typedef {import('./word-tables.js').Assets} Assets */
 
 import { isLang } from '#lib/oulipo/engine.js';
-import { DAYS_OWN, HARD_KINDS, RULETA, SLICES, isDayNumber, isKind, isLetter, isParam, judgeSecret, kindOf, letterAllowed, letterIn, masked, medalOf, phraseWords, ruletaSecret, saidPhrase, sliceAt, slicePlayable } from '#lib/oulipo/ruleta-rules.js';
+import { DAYS_OWN, HARD_KINDS, RULETA, SLICES, drawSlice, isDayNumber, isKind, isLetter, isParam, judgeSecret, kindOf, letterAllowed, letterIn, masked, medalOf, phraseWords, ruletaSecret, saidPhrase } from '#lib/oulipo/ruleta-rules.js';
 import { reservePhrase } from '#lib/oulipo/ruleta-reserves.js';
 import { unknownWords } from '#lib/words.js';
 import { getToday } from './day.js';
@@ -128,11 +128,14 @@ export async function ensureRuletaDay(db, ai, day, locale, no = DAYS_OWN, assets
 /**
  * A player's round as a page may have it. While the round is open, the phrase
  * comes with its letters hidden and nothing tells the secret; once it is over,
- * the phrase is whole and the secret is told.
+ * phrase and whole with its secret once it is over. `gave` is the slice the
+ * wheel gave with this very answer and took back at once, when it was the one
+ * that loses the turn; '' in any other answer.
  * @param {Row} row
+ * @param {string} [gave]
  * @returns {RuletaRoundView}
  */
-function roundView(row) {
+function roundView(row, gave = '') {
     const asked = read(row.asked, /** @type {{ letter: string, found: boolean }[]} */ ([])).map((one) => ({ letter: String(one.letter), found: Boolean(one.found) }));
     const over = Number(row.over) === 1;
     const said = Number(row.phrase_said) === 1;
@@ -148,6 +151,7 @@ function roundView(row) {
         turns,
         left: Math.max(0, RULETA.turns - turns),
         slice: String(row.slice ?? ''),
+        gave,
         // The hint names the kind of the secret, and only once the wheel has given it.
         hint: Number(row.hints) > 0 ? kindOf(String(row.kind)).hint : '',
         phraseSaid: said,
@@ -280,7 +284,7 @@ export async function prepareRuletaReplay(db, { userId, locale, day, anonymousIp
  * the hint that spends the last turn leaves it open for that chance.
  * @param {Db} db
  * @param {Row} row
- * @param {{ asked?: { letter: string, found: boolean }[], trail?: Mark[], hints?: number, turns: number, refunded?: number, slice?: string, phrase_said?: number, over?: number, won?: number, medal?: number, how?: string, ended_left?: number }} stood
+ * @param {{ asked?: { letter: string, found: boolean }[], trail?: Mark[], hints?: number, turns: number, refunded?: number, slice?: string, gave?: string, phrase_said?: number, over?: number, won?: number, medal?: number, how?: string, ended_left?: number }} stood
  * @returns {Promise<RuletaRoundView>}
  */
 async function keepTurn(db, row, stood) {
@@ -317,33 +321,39 @@ async function keepTurn(db, row, stood) {
     if (Number(kept?.meta?.changes) !== 1) throw new DuelError(409, 'turn_conflict');
     const saved = await db.prepare('SELECT * FROM ruleta_rounds WHERE id = ?').bind(String(row.id)).first();
     if (!saved) throw new DuelError(500, 'server_error');
-    return roundView(saved);
+    return roundView(saved, stood.gave ?? '');
 }
 
 /**
  * Spin the wheel for a round's next turn: a slice is given and waits to be
- * played. Nothing is spent until it is. Never a slice that could not be
- * played for anything — one whose every letter was asked for already, the
- * hint once it was taken — nor one with no letter of the phrase left to
- * find: the wheel draws again. With the turns spent there is the last
- * chance, and the wheel is done. No model is asked.
+ * played. Drawn among the slices that may be given now, each as likely as
+ * another (ruleta-rules.js: drawSlice): never one whose every letter was asked
+ * for already, nor the hint once it was taken, nor one with no letter of the
+ * phrase left to find. The slice that loses the turn is taken back as it is
+ * given: nothing waits to be played, the turn is spent here, and the view says
+ * which slice it was (`gave`). With the turns spent there is the last chance,
+ * and the wheel is done. No model is asked. `wheel` is a variable of the Worker's
+ * own for the walks (drawSlice); '' is the game.
  * @param {Db} db
  * @param {{ userId: string, locale: string, day: string, replay: unknown }} round
+ * @param {string} [wheel]
  * @returns {Promise<RuletaRoundView>}
  */
-export async function spinRuleta(db, round) {
+export async function spinRuleta(db, round, wheel = '') {
     const row = await openRound(db, round);
     if (Number(row.phrase_said) === 1) throw new DuelError(409, 'only_name');
     if (Number(row.turns) >= RULETA.turns) throw new DuelError(409, 'no_turns_left');
     const asked = read(row.asked, /** @type {{ letter: string, found: boolean }[]} */ ([])).map((one) => String(one.letter));
     const locale = /** @type {Lang} */ (round.locale);
     const hinted = Number(row.hints) > 0;
-    let slice = '';
-    for (let tries = 0; tries < SLICES.length * 2 && !slice; tries++) {
-        const drawn = sliceAt(crypto.getRandomValues(new Uint8Array(1))[0]).id;
-        if (slicePlayable(drawn, asked, locale, row.phrase, hinted)) slice = drawn;
+    const drawn = drawSlice(crypto.getRandomValues(new Uint8Array(1))[0], asked, locale, row.phrase, hinted, wheel);
+    if (drawn === 'lose') {
+        // The wheel takes the turn itself: nothing waits to be played. The turn is spent here, and the view says which slice it was.
+        const trail = read(row.trail, /** @type {Mark[]} */ ([]));
+        trail.push({ type: 'lose' });
+        return keepTurn(db, row, { trail, turns: Number(row.turns) + 1, slice: '', gave: 'lose' });
     }
-    return keepTurn(db, row, { turns: Number(row.turns), slice: slice || 'free' });
+    return keepTurn(db, row, { turns: Number(row.turns), slice: drawn });
 }
 
 /**

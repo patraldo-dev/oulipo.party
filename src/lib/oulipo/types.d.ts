@@ -1054,7 +1054,8 @@ export interface ShareCard {
 
 /** A turn's mark on a round's trail. */
 export interface RuletaMark {
-    type: 'letter' | 'hint' | 'guess';
+    /** A letter asked for, a hint taken, a naming — or the turn the wheel took (2027-01-01). */
+    type: 'letter' | 'hint' | 'guess' | 'lose';
     letter?: string;
     found?: boolean;
     /** The slice was double or nothing, and the letter was in the phrase: the turn was not spent. */
@@ -1088,6 +1089,8 @@ export interface RuletaRoundView {
     left: number;
     /** The slice the wheel gave and nobody has played yet; '' while none is pending. */
     slice: string;
+    /** The slice the wheel gave with this very answer and took back at once — the one that loses the turn, spent already; '' in any other answer. */
+    gave: string;
     /** A key of the page's language naming the kind of the secret, once the wheel has given a hint; '' before. */
     hint: string;
     phraseSaid: boolean;

@@ -458,10 +458,10 @@ export async function openRound(db, ai, { userId, code, day = today(), assets = 
  * to be played. Nothing is scored until it is. Never a slice whose every
  * letter was asked for already, nor the hint to one who took it. No model is asked.
  * @param {Db} db
- * @param {{ userId: string, code: unknown, roundId: unknown, day?: string }} move
+ * @param {{ userId: string, code: unknown, roundId: unknown, day?: string, wheel?: string }} move `wheel`: RULETA_WHEEL as the route read it, for the walks
  * @returns {Promise<RuletaRoomView>}
  */
-export async function spinWheel(db, { userId, code, roundId, day = today() }) {
+export async function spinWheel(db, { userId, code, roundId, day = today(), wheel = '' }) {
     const { room, round } = await playing(db, { userId, code, roundId, day });
     const id = String(round.id);
     if (String(round.turn_user) !== userId) throw new DuelError(409, 'not_your_turn');
@@ -470,8 +470,18 @@ export async function spinWheel(db, { userId, code, roundId, day = today() }) {
     const moves = await movesOf(db, id);
     const asked = lettersAsked(moves);
     const hinted = moves.some((one) => one.type === 'hint' && String(one.user_id) === userId);
-    let slice = '';
-    for (let tries = 0; tries < 16 && !slice; tries++) slice = sliceFor(crypto.getRandomValues(new Uint8Array(1))[0], asked, locale, String(round.phrase), hinted);
+    const slice = sliceFor(crypto.getRandomValues(new Uint8Array(1))[0], asked, locale, String(round.phrase), hinted, wheel);
+    if (slice === 'lose') {
+        // The wheel takes the turn itself: nothing waits to be played. The move stands on the trail as a pass by the wheel, and holds the next turn as a miss does.
+        const next = after((await seatsOf(db, String(room.id), locale)).map((one) => one.userId), userId);
+        const taken = await db
+            .prepare("UPDATE ruleta_room_rounds SET slice = '', turn_user = ?, turn_at = ?, turn_no = turn_no + 1 WHERE id = ? AND phase = 'playing' AND turn_user = ? AND slice = ''")
+            .bind(next, heldUntil(Date.now()), id, userId)
+            .run();
+        if (Number(taken.meta?.changes) !== 1) throw new DuelError(409, 'not_your_turn');
+        await db.prepare("INSERT INTO ruleta_room_moves (round_id, user_id, type, why, slice) VALUES (?, ?, 'pass', 'wheel', 'lose')").bind(id, userId).run();
+        return viewOf(db, room, userId, day, await roundById(db, id));
+    }
     const moved = await db
         .prepare("UPDATE ruleta_room_rounds SET slice = ?, turn_at = ? WHERE id = ? AND phase = 'playing' AND turn_user = ? AND slice = ''")
         .bind(slice || 'free', new Date().toISOString(), id, userId)

@@ -19,7 +19,7 @@
 /** @typedef {import('./types.js').Row} Row */
 
 import { lettersOf } from './miroir-rules.js';
-import { letterAllowed, masked, phraseWords, saidPhrase, sliceAt, slicePlayable } from './ruleta-rules.js';
+import { drawSlice, letterAllowed, masked, phraseWords, saidPhrase } from './ruleta-rules.js';
 
 export const ROOM = Object.freeze({
     /** The players with the room open that a round needs to open. (The room holds SNEAK.maxPlayers.) */
@@ -31,9 +31,9 @@ export const ROOM = Object.freeze({
     /** What naming the secret restriction is worth. */
     ruleBonus: 250,
     /** What a place of a letter is worth under each slice. Double or nothing gives the double, and takes back all on a letter that is not there. */
-    values: Object.freeze({ vowel: 10, consonant: 10, common: 20, oulipo: 30, noe: 20, free: 10, double: 20, hint: 0 }),
-    /** How long a turn may wait before it passes by itself. Two minutes since 2027-01-01, for it was one: on a telephone, typing a guess — a phrase of six to ten words, or a rule chosen in two lists — did not fit in it, and on 2027-01-01 the turn passed under the player's thumbs twice while they typed. */
-    turnSeconds: 120,
+    values: Object.freeze({ vowel: 10, consonant: 10, common: 20, oulipo: 30, noe: 20, free: 10, double: 20, hint: 0, lose: 0 }),
+    /** How long a turn may wait before it passes by itself. A minute. (From the afternoon to the evening of 2027-01-01 it was two, and the user took it back the same evening — "a lo mejor es demasiado": better a chance to see and set right what was heard, which the microphone by the field now gives.) */
+    turnSeconds: 60,
     /** How long a move by a player's hand that passes the turn — a letter asked for in vain, a phrase or a rule that was not it — stands as read by the whole table before the next turn's minute begins. */
     verdictMs: 5000,
     /** How long the page waits for the room to answer one of its calls before it lets go, says so and asks again (src/lib/api.js: post). A request that hung on the road held the page’s one busy flag for ever: on 2027-01-01 a player’s guess on a telephone never came, the buttons stood dead and no word was said while the turn ran out. Less than goneSeconds, that a page is never counted away for a road that says nothing. */
@@ -77,22 +77,19 @@ export function pointsForLetter(phrase, letter, slice) {
 export const isComplete = (phrase, asked) => masked(phrase, asked).every((word) => !word.includes('_'));
 
 /**
- * The slice the wheel gives for a byte, when it can be played: never one
- * whose every letter was asked for already, nor the hint to one who took it,
- * nor one with no letter of the phrase left to find — none of them could be
- * played for anything, and the turn would stand still. Empty when the byte's
- * slice is spent, and the wheel is asked again.
+ * The slice the wheel gives in a room for a byte, among the slices that may be
+ * given now: never one whose every letter was asked for already, nor the hint to
+ * one who took it, nor one with no letter of the phrase left to find. Since
+ * 2027-01-01 the draw is exact (ruleta-rules.js: drawSlice).
  * @param {number} byte
  * @param {string[]} asked
  * @param {string} locale
  * @param {string} phrase
  * @param {boolean} [hinted]
+ * @param {string} [wheel]
  * @returns {string}
  */
-export function sliceFor(byte, asked, locale, phrase, hinted = false) {
-    const drawn = sliceAt(byte).id;
-    return slicePlayable(drawn, asked, locale, phrase, hinted) ? drawn : '';
-}
+export const sliceFor = (byte, asked, locale, phrase, hinted = false, wheel = '') => drawSlice(byte, asked, locale, phrase, hinted, wheel);
 
 /** May this letter be asked for now: one the slice allows and nobody has asked for. @param {string} slice @param {string} letter @param {string} locale @param {string[]} asked */
 export const letterOpen = (slice, letter, locale, asked) => letterAllowed(slice, letter, locale) && !asked.includes(letter);

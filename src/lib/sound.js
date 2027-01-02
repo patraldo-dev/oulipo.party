@@ -1,8 +1,8 @@
 // src/lib/sound.js
 // What the site's timers say aloud: a ding when a sheet opens under the
 // clock, three when the clock runs out. Nothing between — no tick-tock.
-// Ruleta alone speaks as it goes: a tick for each slice that passes under
-// the pointer while its wheel turns, a note for each card as it turns over,
+// Ruleta alone speaks as it goes: a tick for each peg that strikes the flap
+// while its wheel turns, a note for each card as it turns over,
 // two low notes when the card of its rule turns over whole, and a chord for
 // a medal.
 // The tones are the browser's own, so no file is carried; they are off when
@@ -21,7 +21,7 @@
  * won that is no first place.
  * @typedef {'open' | 'end' | 'stop' | 'won' | 'lost' | 'join' | 'pop' | 'resolve' | 'win' | 'tick' | 'hit' | 'secret' | 'medal'} Ring
  */
-/** One tone: when it starts after the ring begins, how long it sounds, how high, how loud. @typedef {{ at: number, seconds: number, hz: number, gain: number }} Tone */
+/** A note as the sheet keeps it: when it is struck after the ring begins, how long it sounds, how high, how loud, and how fast it is struck (a twelfth of a second unless said: a peg on a flap is one). @typedef {[number, number, number, number, number?]} Note */
 
 /** Where the browser keeps whether the timers may ring: '0' for never. */
 const KEY = 'oulipo.party:sound';
@@ -30,7 +30,7 @@ const KEY = 'oulipo.party:sound';
  * The notes of each ring, counted in seconds from when it begins: when each
  * is struck, how long it sounds, how high, how loud. Each is a note with its
  * octave under it, which is what makes a ding a ding.
- * @type {Record<Ring, [number, number, number, number][]>}
+ * @type {Record<Ring, Note[]>}
  */
 const NOTES = {
     open: [[0, 0.26, 1174.66, 0.085]],
@@ -70,8 +70,11 @@ const NOTES = {
         [0.22, 0.24, 783.99, 0.085],
         [0.33, 0.5, 1046.5, 0.1]
     ],
-    // A slice passing under the pointer of Ruleta's wheel: a tick, short and soft.
-    tick: [[0, 0.03, 1567.98, 0.03]],
+    // A peg of Ruleta’s wheel striking the flap: a click of metal and the knock under it, short and soft.
+    tick: [
+        [0, 0.014, 2200, 0.05, 0.002],
+        [0.004, 0.034, 698.46, 0.036, 0.003]
+    ],
     // A letter of Ruleta's phrase found: a ding for each of its places, struck as each of its cards turns over.
     hit: [[0, 0.22, 1174.66, 0.09]],
     // The rule of Ruleta, turned over whole: two notes low, the second a fifth above the first and held — no ding, for the cards are the dings.
@@ -91,13 +94,13 @@ const NOTES = {
 /**
  * The tones of a ring. Pure: nothing here is the browser's.
  * @param {Ring} kind
- * @returns {{ at: number, seconds: number, hz: number, gain: number }[]}
+ * @returns {{ at: number, seconds: number, hz: number, gain: number, attack?: number }[]}
  */
 export function tones(kind) {
-    /** @param {[number, number, number, number]} note */
-    const voice = ([at, seconds, hz, gain]) => [
-        { at, seconds, hz, gain },
-        { at, seconds: seconds * 0.7, hz: hz * 2, gain: gain * 0.28 }
+    /** @param {[number, number, number, number, number?]} note */
+    const voice = ([at, seconds, hz, gain, attack]) => [
+        { at, seconds, hz, gain, attack },
+        { at, seconds: seconds * 0.7, hz: hz * 2, gain: gain * 0.28, attack }
     ];
     return (NOTES[kind] ?? NOTES.open).flatMap(voice);
 }
@@ -150,7 +153,7 @@ export function unlock() {
  * Strike the tones, each at its moment. Says whether anything sounded:
  * nothing does when the site is muted, or when the player has not touched
  * the page.
- * @param {{ at: number, seconds: number, hz: number, gain: number }[]} list
+ * @param {{ at: number, seconds: number, hz: number, gain: number, attack?: number }[]} list
  * @returns {boolean}
  */
 function strike(list) {
@@ -158,7 +161,7 @@ function strike(list) {
     if (!soundOn() || !audio || audio.state !== 'running') return false;
     try {
         const now = audio.currentTime;
-        for (const { at, seconds, hz, gain } of list) {
+        for (const { at, seconds, hz, gain, attack } of list) {
             const osc = audio.createOscillator();
             const loud = audio.createGain();
             const start = now + at + 0.01;
@@ -166,7 +169,7 @@ function strike(list) {
             osc.frequency.value = hz;
             // A strike and a fade, never a click.
             loud.gain.setValueAtTime(0.0001, start);
-            loud.gain.exponentialRampToValueAtTime(gain, start + 0.012);
+            loud.gain.exponentialRampToValueAtTime(gain, start + (attack ?? 0.012));
             loud.gain.exponentialRampToValueAtTime(0.0001, start + seconds);
             osc.connect(loud);
             loud.connect(audio.destination);
@@ -211,28 +214,6 @@ export function note(step) {
         { at: 0, seconds: 0.16, hz, gain: 0.06 },
         { at: 0, seconds: 0.11, hz: hz * 2, gain: 0.017 }
     ]);
-}
-
-/**
- * The wheel of Ruleta turning: a tick now, and others slower and slower for
- * as long as the wheel turns. Nothing is kept when the site is muted. The
- * page stops the ticks when the wheel has stopped.
- * @param {number} ms how long the wheel turns
- * @returns {() => void} to stop the ticks
- */
-export function ticking(ms) {
-    let at = 0;
-    let wait = 55;
-    let timer = 0;
-    const step = () => {
-        // Muted, or not woken by a touch: nothing to keep counting.
-        if (!ring('tick')) return;
-        at += wait;
-        wait *= 1.08;
-        if (at < ms) timer = window.setTimeout(step, wait);
-    };
-    step();
-    return () => window.clearTimeout(timer);
 }
 
 /**

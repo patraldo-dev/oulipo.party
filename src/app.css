@@ -4329,11 +4329,15 @@ a.basta-variant:focus-visible {
 
 /* ── Ruleta: the wheel of the restrictions ────────────────────────────── */
 
-/* The wheel's eight slices, in the site's own pastels: the same in both
-   themes, as the tiles keep their colours. The tiles of the phrase are sized
-   to its longest word where the phrase stands (.ruleta-words), so that a word
-   of twelve letters fits the column whole on a telephone. */
-.ruleta-page {
+/* The wheel's nine slices, in the site's own pastels: the same in both
+   themes, as the tiles keep their colours. They are set on the page's column
+   and on the screen that holds a spin standing out over it (.ruleta-pop),
+   which is carried to the body of the page and would else draw the wheel
+   black. The tiles of the phrase are sized to its longest word where the
+   phrase stands (.ruleta-words), so that a word of twelve letters fits the
+   column whole on a telephone. */
+.ruleta-page,
+.ruleta-pop {
   --ruleta-c-1: #f7da21;
   --ruleta-c-2: #9ec2ff;
   --ruleta-c-3: #cbb2e8;
@@ -4342,6 +4346,7 @@ a.basta-variant:focus-visible {
   --ruleta-c-6: #f5c182;
   --ruleta-c-7: #f2b5cf;
   --ruleta-c-8: #c9e5b0;
+  --ruleta-c-9: #d9d9d9;
   --ruleta-wheel: 15rem;
 }
 /* The head of /ruleta holds the door to the rooms beside the title, as Miroir's does. */
@@ -4520,9 +4525,15 @@ a.basta-variant:focus-visible {
   align-items: center;
   margin: 0 0 0.9rem;
 }
-.ruleta-wheel {
+/* The wheel, in its place and standing out over the screen (RuletaWheel.svelte): its place keeps its size while it is away. */
+.ruleta-wheel,
+.ruleta-wheel-big {
   position: relative;
   width: var(--ruleta-wheel);
+  aspect-ratio: 1;
+}
+.ruleta-wheel.away {
+  visibility: hidden;
 }
 .ruleta-disc {
   display: block;
@@ -4532,7 +4543,6 @@ a.basta-variant:focus-visible {
   box-shadow:
     0 0 0 2px var(--text),
     0 10px 24px rgba(0, 0, 0, 0.14);
-  transition: transform 2.8s cubic-bezier(0.12, 0.66, 0.08, 1);
 }
 .ruleta-disc.still,
 .ruleta-mark.still {
@@ -4557,7 +4567,6 @@ a.basta-variant:focus-visible {
   line-height: 1;
   color: #121212;
   pointer-events: none;
-  transition: transform 2.8s cubic-bezier(0.12, 0.66, 0.08, 1);
 }
 .ruleta-mark-4 {
   font-size: calc(var(--ruleta-wheel) * 0.045);
@@ -4566,6 +4575,7 @@ a.basta-variant:focus-visible {
 .ruleta-hub {
   fill: #121212;
 }
+/* The flap over the top: struck by each peg that passes, it gives and springs back. */
 .ruleta-pointer {
   position: absolute;
   top: -0.25rem;
@@ -4573,12 +4583,23 @@ a.basta-variant:focus-visible {
   width: 1.7rem;
   height: 2.1rem;
   transform: translateX(-50%);
+  transform-origin: 50% 15%;
+  transition: transform 0.07s ease-out;
+}
+.ruleta-pointer.struck {
+  transform: translateX(-50%) rotate(17deg);
 }
 .ruleta-pointer path {
   fill: #121212;
   stroke: var(--bg);
   stroke-width: 2;
   stroke-linejoin: round;
+}
+/* A peg at the edge of every slice, turning with the wheel. */
+.ruleta-peg {
+  fill: var(--bg);
+  stroke: #121212;
+  stroke-width: 1.5;
 }
 .ruleta-side {
   display: grid;
@@ -4617,7 +4638,7 @@ a.basta-variant:focus-visible {
   text-transform: uppercase;
   color: var(--text-muted);
 }
-/* What the wheel holds: eight chips, and the one it came to lit. */
+/* What the wheel holds: nine chips, and the one it came to lit. */
 .ruleta-legend {
   display: flex;
   flex-wrap: wrap;
@@ -4763,6 +4784,140 @@ a.basta-variant:focus-visible {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+/* The hint stands also where a rule is named, over the lists (RuletaGuess.svelte): it is there that it is used. */
+.ruleta-hint-panel {
+  margin: 0.55rem 0 0;
+}
+/* A player’s own spin: the wheel stands out over the whole screen, grows out
+   of its place and goes back into it, and says under itself what it came
+   to (RuletaWheel.svelte). The veil is colour alone, near opaque: a blur of
+   the whole screen behind it cost every frame its time (63 frames in a turn
+   where sixty a second belong), on a telephone too. */
+.ruleta-pop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  animation: ruleta-veil-in 0.3s ease-out both;
+}
+.ruleta-pop.receding {
+  pointer-events: none;
+  animation: ruleta-veil-out 0.4s ease-in both;
+}
+.ruleta-wheel-big {
+  --ruleta-wheel: min(84vw, 60vh, 30rem);
+}
+.ruleta-pop-says {
+  margin: 1rem 0 0;
+  text-align: center;
+  font-size: 1.1rem;
+  line-height: 1.4;
+  color: var(--text-dim);
+  animation: ruleta-rise 0.35s ease-out both;
+}
+.ruleta-pop-says i {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  margin-right: 0.45rem;
+  border-radius: 50%;
+  border: 1.5px solid rgba(18, 18, 18, 0.35);
+  vertical-align: -0.04em;
+}
+.ruleta-pop-says strong {
+  font-size: 1.3rem;
+  font-weight: 800;
+  color: var(--text);
+}
+.ruleta-pop-says span {
+  display: block;
+  margin-top: 0.15rem;
+}
+@keyframes ruleta-veil-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ruleta-veil-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+/* Saying the phrase aloud (RuletaGuess.svelte, dictate.js): the microphone
+   at the right end of the field; what is heard is written into the field as
+   it comes, to be seen and set right before it is sent. */
+.ruleta-dictate {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.ruleta-dictate input {
+  padding-right: 3.4rem;
+}
+/* The touch is a finger wide — 44 px — whoever listens on a telephone. */
+.ruleta-mic {
+  position: absolute;
+  top: 50%;
+  right: 0.2rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-top: -1.375rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.ruleta-mic:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+}
+.ruleta-mic:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+  color: var(--text);
+}
+.ruleta-mic:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ruleta-mic svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+/* Listening: the microphone and the field’s line in the warm red of a recording, and the microphone breathing. */
+.ruleta-mic.listening {
+  color: #c2410c;
+  animation: ruleta-hear 1s ease-in-out infinite;
+}
+.ruleta-dictate.listening input {
+  border-color: #c2410c;
+}
+@keyframes ruleta-hear {
+  0%,
+  100% {
+    background: transparent;
+  }
+  50% {
+    background: color-mix(in srgb, #c2410c 18%, transparent);
+  }
+}
+.ruleta-said {
+  margin: 0;
+  color: var(--text-muted);
 }
 
 /* Guessing, in one panel (RuletaGuess.svelte): the phrase said or the secret
@@ -5373,6 +5528,7 @@ a.basta-variant:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .ruleta-disc,
   .ruleta-mark,
+  .ruleta-pointer,
   .ruleta-tile {
     transition: none;
   }
@@ -5390,6 +5546,9 @@ a.basta-variant:focus-visible {
   .ruleta-verdict-bar,
   .ruleta-says b,
   .ruleta-hint,
+  .ruleta-pop,
+  .ruleta-pop-says,
+  .ruleta-mic.listening,
   .ruleta-last,
   .ruleta-side .btn-primary.ready {
     animation: none;

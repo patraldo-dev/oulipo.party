@@ -9,9 +9,9 @@ import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 
 import { lettersOf } from '../src/lib/oulipo/miroir-rules.js';
-import { ROOM_POOL, SLICES, ruletaSecret } from '../src/lib/oulipo/ruleta-rules.js';
+import { ROOM_POOL, SLICES, letterAllowed, playableSlices, ruletaSecret } from '../src/lib/oulipo/ruleta-rules.js';
 import { HOW, ROOM, after, bonusOf, heldSeconds, heldUntil, isComplete, isGone, momentOf, pointsForLetter, saidKept, saidRight, scoresOf, secondsLeft, secondsSince, sliceFor, starterOf, turnIsLate, valueOf, verdictStands } from '../src/lib/oulipo/ruleta-room-rules.js';
-import { SLICE_MARKS, angleOf, colourOf, turnTo } from '../src/lib/oulipo/ruleta-wheel.js';
+import { SLICE_DEG, SLICE_MARKS, SPIN, angleOf, colourOf, spinFraction, turnTo } from '../src/lib/oulipo/ruleta-wheel.js';
 import { reservePhrases } from '../src/lib/oulipo/ruleta-reserves.js';
 import { askLetter, closeRound, createRoom, joinRoom, kickPlayer, leaveRoom, listRooms, makeHost, nameInRound, openRound, readRoom, spinWheel, stateOf } from '../src/lib/server/ruleta-room.js';
 import { createRoom as startMiroirRoom } from '../src/lib/server/miroir-room.js';
@@ -72,7 +72,7 @@ async function room(players = ['ana', 'bo'], { phrases = POOL, day = DAY } = {})
 
 const open = (db, id, code, ai = fakeAi(), day = DAY) => openRound(db, ai, { userId: id, code, day });
 const state = (db, id, code, day = DAY) => stateOf(db, { userId: id, code, day });
-const spin = (db, id, code, roundId) => spinWheel(db, { userId: id, code, roundId, day: DAY });
+const spin = (db, id, code, roundId) => spinWheel(db, { userId: id, code, roundId, day: DAY, wheel: 'no-lose' });
 const ask = (db, id, code, roundId, letter) => askLetter(db, { userId: id, code, roundId, letter, day: DAY });
 const say = (db, id, code, roundId, phrase) => nameInRound(db, { userId: id, code, roundId, phrase, day: DAY });
 const name = (db, id, code, roundId, kind, param) => nameInRound(db, { userId: id, code, roundId, kind, param, day: DAY });
@@ -118,9 +118,9 @@ function dayDrawing(secret) {
 // ── The rules ───────────────────────────────────────────────────────────
 
 describe('ruleta-room-rules: the same wheel, worth points', () => {
-    it('gives every slice of the wheel a value, and the hint none', () => {
+    it('gives every slice of the wheel a value, and the hint and the slice that loses the turn none', () => {
         for (const one of SLICES) assert.equal(typeof valueOf(one.id), 'number', one.id);
-        assert.deepEqual(SLICES.map((one) => valueOf(one.id)), [10, 10, 20, 30, 20, 10, 20, 0]);
+        assert.deepEqual(SLICES.map((one) => valueOf(one.id)), [10, 10, 20, 30, 20, 10, 20, 0, 0]);
         assert.equal(valueOf('no-slice'), 0);
         assert.equal(bonusOf(HOW.rule), ROOM.ruleBonus);
         assert.equal(bonusOf(HOW.phrase), ROOM.phraseBonus);
@@ -143,29 +143,37 @@ describe('ruleta-room-rules: the same wheel, worth points', () => {
         assert.equal(isComplete(phrase, [...FROG_LETTERS, 'q']), true, 'a letter asked for in vain changes nothing');
     });
 
-    it('never gives a slice whose every letter was asked for, nor the hint to one who took it', () => {
+    it('draws a slice by the byte among the ones that may be given now: never one whose every letter was asked for, nor the hint to one who took it', () => {
         const every = [...'abcdefghijklmnopqrstuvwxyz'];
         const phrase = FROGS.phrase;
-        assert.equal(sliceFor(0, [], 'en', phrase), 'vowel', 'the first byte is the first slice');
-        assert.equal(sliceFor(0, every, 'en', phrase), '', 'a slice with no letter left is spent');
-        assert.equal(sliceFor(7, [], 'en', phrase), 'hint');
-        assert.equal(sliceFor(7, [], 'en', phrase, true), '', 'the hint is not given twice to one player');
-        assert.equal(sliceFor(5, every, 'en', phrase), '', 'and so is free when every letter was asked for');
-        assert.equal(sliceFor(5, every.slice(0, 25), 'en', 'a lazy dog rests'), 'free', 'free asks any letter, and the one left is in the phrase');
-        assert.equal(sliceFor(5, every.slice(0, 25), 'en', 'a red cat sat near a fresh warm cake'), '', 'and tells nothing when the one letter left is not in the phrase');
+        assert.equal(playableSlices([], 'en', phrase).length, 9, 'at the start every slice may come, the one that loses the turn too');
+        assert.equal(sliceFor(0, [], 'en', phrase), 'vowel', 'the first byte is the first of the ones that may come');
+        assert.deepEqual(playableSlices(every, 'en', phrase), ['hint', 'lose'], 'with every letter asked for, the hint and the slice that loses the turn remain');
+        assert.equal(sliceFor(0, every, 'en', phrase), 'hint');
+        assert.equal(sliceFor(1, every, 'en', phrase), 'lose');
+        assert.equal(sliceFor(255, every, 'en', phrase, true), 'lose', 'the hint is not given twice to one player');
+        // The Z of lazy is the one letter left, and it is in the phrase: a consonant, not one of the five of always, and a letter any slice may ask for.
+        assert.deepEqual(playableSlices(every.slice(0, 25), 'en', 'a lazy dog rests'), ['consonant', 'common', 'free', 'double', 'hint', 'lose']);
+        assert.equal(sliceFor(1, every.slice(0, 25), 'en', 'a lazy dog rests'), 'common', 'the byte among the ones that may come');
+        assert.deepEqual(playableSlices(every.slice(0, 25), 'en', 'a red cat sat near a fresh warm cake'), ['hint', 'lose'], 'and no slice of letters may come when the one letter left is not in the phrase');
+        assert.equal(sliceFor(3, every.slice(0, 25), 'en', 'a red cat sat near a fresh warm cake'), 'lose');
+        assert.equal(sliceFor(2, every.slice(0, 25), 'en', 'a red cat sat near a fresh warm cake'), 'hint');
     });
 
     it('never a slice with no letter of the phrase left to find: the one the wheel stops on always holds a letter', () => {
         // No letter of OULIPO in it, and no vowel but E.
         const plain = 'she sent her men there';
-        assert.equal(sliceFor(3, [], 'en', plain), '', 'De OULIPO would ask for a letter the phrase has not');
-        assert.equal(sliceFor(4, [], 'en', plain), '', 'and Sin la E a vowel the phrase has not');
-        assert.equal(sliceFor(4, [], 'en', 'a red cat sat near a fresh warm cake'), 'noe', 'a phrase with an A has a vowel for Sin la E');
-        assert.equal(sliceFor(3, [], 'en', 'kind purple frogs'), 'oulipo', 'the I, the P, the U, the L and the O are there to find');
-        assert.equal(sliceFor(3, [...'kinp'], 'en', 'kind purple frogs'), 'oulipo', 'and still, with the U, the L and the O unasked');
-        assert.equal(sliceFor(3, [...'kinpulo'], 'en', 'kind purple frogs'), '', 'every letter of OULIPO in the phrase was asked for');
-        assert.equal(sliceFor(2, [...'dfg'], 'en', 'kind purple frogs'), 'common', 'the K, the D, the P, the F and the G are not among the five of always');
-        assert.equal(sliceFor(2, [...'dfgkp'], 'en', 'kind purple frogs'), '', 'and none of them is left unasked');
+        const live = (/** @type {string[]} */ asked, /** @type {string} */ said) => playableSlices(asked, 'en', said);
+        assert.equal(live([], plain).includes('oulipo'), false, 'De OULIPO would ask for a letter the phrase has not');
+        assert.equal(live([], plain).includes('noe'), false, 'and Sin la E a vowel the phrase has not');
+        assert.equal(live([], plain).length, 7, 'the rest may come');
+        assert.ok(live([], 'a red cat sat near a fresh warm cake').includes('noe'), 'a phrase with an A has a vowel for Sin la E');
+        assert.ok(live([], 'kind purple frogs').includes('oulipo'), 'the I, the P, the U, the L and the O are there to find');
+        assert.ok(live([...'kinp'], 'kind purple frogs').includes('oulipo'), 'and still, with the U, the L and the O unasked');
+        assert.equal(live([...'kinpulo'], 'kind purple frogs').includes('oulipo'), false, 'every letter of OULIPO in the phrase was asked for');
+        assert.ok(live([...'dfg'], 'kind purple frogs').includes('common'), 'the K, the D, the P, the F and the G are not among the five of always');
+        assert.equal(live([...'dfgkp'], 'kind purple frogs').includes('common'), false, 'and none of them is left unasked');
+        assert.equal(letterAllowed('lose', 'a', 'en'), false, 'and no letter is asked under the slice that loses the turn');
     });
 
     it('counts the points of a round from its moves: letters add, a letter in vain under double or nothing takes all back, and an ending gives its bonus', () => {
@@ -249,14 +257,35 @@ describe('ruleta-room-rules: the same wheel, worth points', () => {
 
     it('turns the wheel to a slice and never a shorter way back', () => {
         assert.equal(SLICE_MARKS.length, SLICES.length);
-        for (const one of SLICES) assert.ok(colourOf(one.id) >= 1 && colourOf(one.id) <= 8, one.id);
-        assert.equal(angleOf('vowel'), 337.5, 'the first slice is the first eighth, its middle brought under the pointer');
-        assert.equal(angleOf('hint'), 22.5, 'the last slice, beside it on the other side');
+        for (const one of SLICES) assert.ok(colourOf(one.id) >= 1 && colourOf(one.id) <= SLICES.length, one.id);
+        assert.equal(SLICE_DEG, 40, 'nine slices of forty degrees');
+        assert.equal(angleOf('vowel'), 340, 'the first slice is the first ninth, its middle brought under the pointer');
+        assert.equal(angleOf('hint'), 60, 'the one before the last');
+        assert.equal(angleOf('lose'), 20, 'the last slice, beside the first on the other side');
         assert.equal(angleOf('no-slice'), 0);
-        assert.equal(turnTo(0, 337.5), 720 + 337.5);
-        assert.equal(turnTo(337.5, 337.5), 337.5 + 720, 'two whole turns ahead, never none');
-        assert.ok(turnTo(100, 50) - 100 >= 720);
+        assert.equal(turnTo(0, 340), 360 * SPIN.turns + 340);
+        assert.equal(turnTo(340, 340), 340 + 360 * SPIN.turns, 'SPIN.turns whole turns ahead, never none');
+        assert.ok(turnTo(100, 50) - 100 >= 360 * SPIN.turns);
         assert.ok(Math.abs(((turnTo(100, 50) % 360) - 50 + 360) % 360) < 1e-9);
+    });
+
+    it('turns as the wheel of a fairground does: pushed, it gathers speed for a moment and then only slows, a long way through its last slices', () => {
+        assert.equal(spinFraction(0), 0);
+        assert.equal(spinFraction(1), 1);
+        assert.equal(spinFraction(-1), 0);
+        assert.equal(spinFraction(2), 1);
+        let before = 0;
+        for (let at = 1; at <= 200; at++) {
+            const now = spinFraction(at / 200);
+            assert.ok(now > before, `it never stands still nor goes back: ${now} after ${before}`);
+            before = now;
+        }
+        assert.ok(spinFraction(0.5) > 0.7, 'more than half the way in half the time: the slowing is long');
+        assert.ok(spinFraction(SPIN.push) < 0.08, 'and little of it while the push lasts');
+        const gone = (/** @type {number} */ from, /** @type {number} */ to) => spinFraction(to) - spinFraction(from);
+        assert.ok(gone(0.1, 0.2) > gone(0.2, 0.3) && gone(0.2, 0.3) > gone(0.3, 0.4) && gone(0.6, 0.7) > gone(0.8, 0.9), 'it goes slower and slower once the push is over');
+        assert.ok(gone(0, SPIN.push / 2) < gone(SPIN.push / 2, SPIN.push), 'and faster and faster while the push lasts');
+        assert.ok(SPIN.ms >= 4000 && SPIN.turns >= 3, 'a turn long enough, and with turns enough, for the slowing to be seen');
     });
 });
 
@@ -438,6 +467,29 @@ describe('the turn: the wheel, a letter, the clock', () => {
         assert.equal(movesOf(db, code).length, 0, 'a spin is no move: nothing is scored until the slice is played');
     });
 
+    it('the slice that loses the turn takes it at once: the move stands on the trail as a pass made by the wheel, the next turn is held as after a letter in vain, and no letter is asked', async () => {
+        const { db, code } = await room();
+        const { round } = await open(db, 'ana', code);
+        const taken = await spinWheel(db, { userId: 'ana', code, roundId: round.id, day: DAY, wheel: 'lose' });
+        assert.equal(taken.round.slice, '', 'nothing waits to be played');
+        assert.equal(taken.round.turn.name, 'BO', 'the turn went at once to the next in the order of the room');
+        assert.equal(taken.round.turn.mine, false);
+        assert.equal(taken.round.turn.holds, ROOM.verdictMs / 1000, 'and the verdict stands before the next turn begins');
+        assert.equal(taken.round.turnNo, 2);
+        assert.equal(pointsOf(taken, 'ana'), 0, 'and it costs nothing');
+        assert.deepEqual(movesOf(db, code).map((one) => [one.type, one.user_id, one.why, one.slice]), [['pass', 'ana', 'wheel', 'lose']]);
+        assert.deepEqual(taken.round.trail.map((one) => [one.type, one.by, one.why, one.slice, one.mine]), [['pass', 'ANA', 'wheel', 'lose', true]]);
+        // While the verdict stands nothing moves, whoever asks; once the next turn has begun, whoever lost theirs may not even ask a letter.
+        await refuses(ask(db, 'ana', code, round.id, 'a'), 409, 'verdict_standing');
+        await refuses(spin(db, 'bo', code, round.id), 409, 'verdict_standing');
+        assert.equal((await state(db, 'bo', code)).round.trail.at(-1).mine, false, 'and the others at the table see whose it was');
+        assert.equal((await state(db, 'bo', code)).round.turn.mine, true);
+        turned(db, code, 1);
+        await refuses(ask(db, 'ana', code, round.id, 'a'), 409, 'not_your_turn', 'no letter is asked');
+        const next = await spin(db, 'bo', code, round.id);
+        assert.ok(SLICES.some((one) => one.id === next.round.slice) && next.round.slice !== 'lose', 'and the wheel is turned again as after any move');
+    });
+
     it('asks for a letter under the slice only: a letter found keeps the turn and is worth its places, one in vain passes the turn', async () => {
         const { db, code } = await room();
         const { round } = await open(db, 'ana', code);
@@ -531,8 +583,8 @@ describe('the turn: the wheel, a letter, the clock', () => {
         assert.equal(other.round.hint, '');
         assert.equal(other.round.secret, null);
         assert.deepEqual(other.round.trail.map((one) => [one.type, one.by, one.mine]), [['hint', 'ANA', false]]);
-        // The wheel never gives the hint again to one who took it: the byte of the hint gives nothing.
-        assert.equal(sliceFor(7, [], 'en', FROGS.phrase, true), '');
+        // The wheel never gives the hint again to one who took it: it is not among the slices that may come.
+        assert.equal(playableSlices([], 'en', FROGS.phrase, true).includes('hint'), false);
     });
 
     it('passes by itself when its minute is spent, or its player is gone, and stands still while nobody is at the table', async () => {

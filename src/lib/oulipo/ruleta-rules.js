@@ -317,7 +317,7 @@ export function alsoKeeps(words, kind, param, locale) {
  * A mark a turn leaves on the round's trail: a letter asked for, the hint
  * taken, or a naming — of the phrase, or of a secret with its kind and its
  * parameter. A naming of the last chance says so (`last`): it cost no turn.
- * @typedef {{ type: 'letter' | 'hint' | 'guess', letter?: string, found?: boolean, refunded?: boolean, right?: boolean, weaker?: boolean, phrase?: boolean, kind?: string, param?: string, last?: boolean }} Mark
+ * @typedef {{ type: 'letter' | 'hint' | 'guess' | 'lose', letter?: string, found?: boolean, refunded?: boolean, right?: boolean, weaker?: boolean, phrase?: boolean, kind?: string, param?: string, last?: boolean }} Mark
  */
 
 /**
@@ -418,8 +418,10 @@ export const isLetter = (letter) => typeof letter === 'string' && /^[a-z]$/.test
 export const letterIn = (phrase, letter) => lettersOf(phrase).includes(letter);
 
 /**
- * The eight slices of the wheel, each a restriction on the letter asked for
- * next. `name` and `note` are keys of the page's language.
+ * The nine slices of the wheel: each a restriction on the letter asked for
+ * next, the one that gives a hint, and — since 2027-01-01 — the one that
+ * loses the turn, as a wheel of fortune has. `name` and `note` are keys of
+ * the page's language.
  */
 export const SLICES = Object.freeze([
     Object.freeze({ id: 'vowel', name: 'ruleta.slice_vowel', note: 'ruleta.slice_vowel_note' }),
@@ -429,7 +431,8 @@ export const SLICES = Object.freeze([
     Object.freeze({ id: 'noe', name: 'ruleta.slice_noe', note: 'ruleta.slice_noe_note' }),
     Object.freeze({ id: 'free', name: 'ruleta.slice_free', note: 'ruleta.slice_free_note' }),
     Object.freeze({ id: 'double', name: 'ruleta.slice_double', note: 'ruleta.slice_double_note' }),
-    Object.freeze({ id: 'hint', name: 'ruleta.slice_hint', note: 'ruleta.slice_hint_note' })
+    Object.freeze({ id: 'hint', name: 'ruleta.slice_hint', note: 'ruleta.slice_hint_note' }),
+    Object.freeze({ id: 'lose', name: 'ruleta.slice_lose', note: 'ruleta.slice_lose_note' })
 ]);
 
 /** Is this one of the slices? @param {unknown} slice */
@@ -445,21 +448,22 @@ export const COMMON = Object.freeze({ en: Object.freeze(['r', 's', 't', 'n', 'l'
 export const OF_OULIPO = Object.freeze(['o', 'u', 'l', 'i', 'p']);
 
 /**
- * The slice of a turn, drawn by eight equal bytes: 0 to 7.
+ * The slice at a byte's place among the slices, round and round.
  * @param {number} byte
  */
 export const sliceAt = (byte) => SLICES[Math.abs(Math.floor(Number(byte) || 0)) % SLICES.length];
 
 /**
  * May this letter be asked for under this slice? Never one that is not a
- * letter; never anything under the slice that gives a hint.
+ * letter; never anything under the slice that gives a hint or the one that
+ * loses the turn.
  * @param {string} slice
  * @param {string} letter
  * @param {string} locale
  * @returns {boolean}
  */
 export function letterAllowed(slice, letter, locale) {
-    if (!isLetter(letter) || slice === 'hint') return false;
+    if (!isLetter(letter) || slice === 'hint' || slice === 'lose') return false;
     const vowel = VOWELS.includes(letter);
     switch (slice) {
         case 'vowel':
@@ -489,8 +493,9 @@ export function allowedLetters(slice, locale) {
 }
 
 /**
- * May the wheel give this slice now? Never one that could not be played —
- * the hint to one who took it already — nor one that would tell nothing:
+ * May the wheel give this slice now? The slice that loses the turn always may,
+ * for it asks nothing. Never one that could not be played — the hint to one
+ * who took it already — nor one that would tell nothing:
  * some letter the slice lets be asked for must be in the phrase and not
  * asked for yet, so that the slice the wheel stops on always holds a letter
  * to find. The slice that asks any letter stands or falls with the phrase
@@ -503,9 +508,46 @@ export function allowedLetters(slice, locale) {
  * @returns {boolean}
  */
 export function slicePlayable(slice, asked, locale, phrase, hinted = false) {
+    if (slice === 'lose') return true;
     if (slice === 'hint') return !hinted;
     const had = new Set(asked);
     return allowedLetters(slice, locale).some((one) => !had.has(one) && letterIn(phrase, one));
+}
+
+/**
+ * The slices the wheel may give now, in the order they stand on it.
+ * @param {string[]} asked
+ * @param {string} locale
+ * @param {string} phrase
+ * @param {boolean} [hinted]
+ * @returns {string[]}
+ */
+export function playableSlices(asked, locale, phrase, hinted = false) {
+    return SLICES.map((one) => one.id).filter((one) => slicePlayable(one, asked, locale, phrase, hinted));
+}
+
+/**
+ * The slice of a turn, drawn by a byte among the slices the wheel may give
+ * now: each as likely as another, and never one that could not be played. (Until
+ * 2027-01-01 the byte named a slice among the eight, and a spent one was drawn
+ * again up to sixteen times — and «Libre» given when none came, which made it
+ * come more often than its share.) The slice that asks any letter stands when
+ * none could. `wheel` is a variable of the Worker's own for the walks (never
+ * in production): 'no-lose' keeps the slice that loses the turn out of the
+ * wheel, and the name of a slice gives that slice alone while it may come —
+ * 'lose' always may, and so it always comes; '' is the game.
+ * @param {number} byte
+ * @param {string[]} asked
+ * @param {string} locale
+ * @param {string} phrase
+ * @param {boolean} [hinted]
+ * @param {string} [wheel]
+ * @returns {string}
+ */
+export function drawSlice(byte, asked, locale, phrase, hinted = false, wheel = '') {
+    const live = playableSlices(asked, locale, phrase, hinted);
+    const held = wheel === 'no-lose' ? live.filter((one) => one !== 'lose') : isSlice(wheel) ? live.filter((one) => one === wheel) : live;
+    return held.length ? held[Math.abs(Math.floor(Number(byte) || 0)) % held.length] : 'free';
 }
 
 /**
@@ -533,7 +575,7 @@ export function medalOf(how, left) {
 export function trailGlyphs(trail) {
     return trail
         .map((one) =>
-            one.type === 'hint' ? '💡' : one.type === 'letter' ? (one.refunded ? '🔄' : one.found ? '🟩' : '⬜') : one.right ? (one.phrase ? '📝' : '🎯') : one.weaker ? '↩️' : '✖'
+            one.type === 'lose' ? '✖' : one.type === 'hint' ? '💡' : one.type === 'letter' ? (one.refunded ? '🔄' : one.found ? '🟩' : '⬜') : one.right ? (one.phrase ? '📝' : '🎯') : one.weaker ? '↩️' : '✖'
         )
         .join('');
 }

@@ -16,6 +16,8 @@ declare global {
 			REPORT_TO?: string;
 			/** A second lock on the night's warming, optional: when it is set, only the Worker's own clock may call it, carrying this. Without it the clock's call is still told from the world's. */
 			WARM_SECRET?: string;
+			/** For the walks of Ruleta only, and nowhere in production: ‘no-lose’ keeps the slice that loses the turn out of the wheel, and the name of a slice gives that slice alone while it may come (‘lose’ always may). */
+			RULETA_WHEEL?: string;
 			/** The voice of the rooms, carried by Cloudflare's Realtime SFU: offered only where its app and its secret are both set. */
 			REALTIME_SFU_APP_ID?: string;
 			REALTIME_SFU_BEARER_TOKEN?: string;
